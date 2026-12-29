@@ -12,6 +12,7 @@ import { log } from "../core/log";
 import { killTree, sleep } from "../core/processes";
 import { tr } from "../core/strings";
 import { dropCopyData, waitGone } from "../git/branchCopies";
+import { consultsClosed } from "../experts/consults";
 import { flowClosed } from "../flow/run";
 import * as Versions from "../git/versions";
 import { lastParts, treeCache } from "../git/gitPause";
@@ -50,6 +51,7 @@ export async function closeTab(id: string, atQuit = false, whole = false): Promi
   const tab = tabs.get(id), left: LeftCopy[] = [];
   if (!tab) return left;
   flowClosed(id, atQuit, (title) => tryAgain(tr("flow.notKept", { title })));
+  consultsClosed(id, atQuit);
   const pids = [...tab.members, ...(tab.workers ?? [])].flatMap(stopMember), talked = tab.members.some((m) => m.session && (m.kind !== "claude" || sessionExists(m.session, m.sub)));
   const empty = !atQuit && !talked && !!tabStates.get(id) && homeEmpty(tab.home, tabState(id));
   savedTabs.set(id, { key: id, home: tab.home, title: titleOf(tab), skin: tab.skin });

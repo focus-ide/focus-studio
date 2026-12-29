@@ -62,7 +62,7 @@ function ask(exe: string, sub?: string): Promise<CodexModel[]> {
 
 const asked = new Map<string, { exe: string; at: number; list: Promise<CodexModel[]> }>(); // by the subscription
 /** The models Claude offers under a subscription; asked again after a while and when the program was updated. */
-function claudeModels(sub?: string): Promise<CodexModel[]> {
+export function claudeModels(sub?: string): Promise<CodexModel[]> {
   const exe = findExecutable("claude", commonBinDirs);
   if (!exe) return Promise.resolve([]);
   let stamp = exe;

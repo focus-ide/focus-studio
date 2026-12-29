@@ -33,6 +33,8 @@ export interface ChatMsg {
   alarm?: string;
   /** How a workflow goes on: the AIs read it, the person sees it on the scheme and not in the chat. */
   onScheme?: true;
+  /** Focus's word that a consultation with an expert is over: the number of the question. */
+  consult?: number;
 }
 /** The model and effort the user picked for an agent of the tab (applied at its start and on the fly). */
 export interface ModelPick { model: string; effort: string }

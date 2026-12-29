@@ -3,6 +3,7 @@
 import { app, ipcMain } from "electron";
 import { repoWorkOver } from "../git/repoLock";
 import { servers } from "../servers/servers";
+import { waitsForAdvice } from "../experts/consults";
 import { isBusy } from "../members/memberState";
 import { cleanup, closeTab } from "../tabs/closeTab";
 import { everyoneIn, tabs } from "../tabs/tabs";
@@ -78,7 +79,7 @@ export function registerUpdateIpc() {
   ipcMain.handle("update-set-auto", (_e, on: boolean) => { saveSettings({ autoUpdate: !!on }); if (on) U.autoOn(); });
   ipcMain.handle("update-check", () => U.checkNow());
   // who would be cut off by an installation now
-  ipcMain.handle("update-busy", () => [...tabs.values()].flatMap((t) => everyoneIn(t).filter((m) => m.pty && isBusy(m)).map((m) => ({ kind: m.kind, name: m.name, tab: titleOf(t) }))));
+  ipcMain.handle("update-busy", () => [...tabs.values()].flatMap((t) => everyoneIn(t).filter((m) => (m.pty && isBusy(m)) || waitsForAdvice(m)).map((m) => ({ kind: m.kind, name: m.name, tab: titleOf(t) }))));
   // "Update": "changed" = another version is on the server now (the strip shows it, the next click is
   // awaited); "failed" = no answer or a broken download; "ok" = the installer starts.
   ipcMain.handle("update-install", async () => {

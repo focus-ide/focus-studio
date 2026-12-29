@@ -27,7 +27,7 @@ import { trustForClaude } from "./trust";
 // Claude
 
 /** A folder as Claude's permission rules name it: D:\\a\\b -> //d/a/b. */
-const ruleDir = (d: string) => `/${path.resolve(d).replace(/^([A-Za-z]):/, (_m, x: string) => `/${x.toLowerCase()}`).replace(/\\/g, "/")}`;
+export const ruleDir = (d: string) => `/${path.resolve(d).replace(/^([A-Za-z]):/, (_m, x: string) => `/${x.toLowerCase()}`).replace(/\\/g, "/")}`;
 
 /** Temp files of a Claude: the MCP config and its settings with hooks. They name Focus's fixed address, so they hold
  *  wherever the tab's tools look. */

@@ -11,6 +11,7 @@ import { projectKey } from "../core/folders";
 import { log, mark } from "../core/log";
 import { versionsOn, loadSettings, saveSettings } from "../core/settings";
 import { tr } from "../core/strings";
+import { wakeConsults } from "../experts/consults";
 import { wakeRuns } from "../flow/run";
 import * as Versions from "../git/versions";
 import { healLfs, lfsChecked } from "../git/lfsHeal";
@@ -110,6 +111,7 @@ async function prepareTab(tab: Tab, want: Partial<Place>, o: CreateOpts) {
   autoCheckAll();
   alarmsOpened(tab);
   void wakeRuns(tab);
+  wakeConsults(tab);
 }
 
 export const tabInfo = (t: Tab): TabInfo => ({

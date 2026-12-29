@@ -71,6 +71,10 @@ export const codexOwnMemories = (sub?: string) => /^\s*memories\s*=\s*true/m.tes
 /** The person's own Codex config says who answers its questions: that stands. */
 const codexOwnAsks = (sub?: string) => /^\s*(approvals_reviewer|approval_policy)\s*=/m.test(codexOwn("", sub));
 
+/** For a launch that leaves the person's Codex config out: what it says of the computer itself - where the login is kept, which kind of Windows sandbox is set up. */
+export const codexOwnGround = (sub?: string): { login?: string; sandbox?: string } => ({ login: /^\s*cli_auth_credentials_store\s*=\s*["'](\w+)["']/m.exec(codexOwn("", sub))?.[1],
+  sandbox: /^\s*sandbox\s*=\s*["'](\w+)["']/m.exec(codexOwn("windows", sub))?.[1] });
+
 /** Codex only reads in a folder without git, as a tab's own is, and asks for every change: here it works in the tab's
  *  folder and the projects (workDirs) without a question; the rest of the disk and the network stay closed. On Windows it
  *  does so only with its Windows sandbox on; the kind taken here needs no administrator. What it asks beyond that (another
@@ -87,7 +91,7 @@ export function codexMode(sub?: string): string[] {
 export interface CodexModel { slug: string; name: string; efforts: string[]; def?: string; input: string[]; runs?: string }
 const codexModelLists = new Map<string, Promise<CodexModel[]>>();
 /** The models Codex offers under a subscription ("codex debug models"), asked once per app start. */
-function codexModels(sub?: string): Promise<CodexModel[]> {
+export function codexModels(sub?: string): Promise<CodexModel[]> {
   const known = codexModelLists.get(sub ?? "");
   if (known) return known;
   const asked = new Promise<CodexModel[]>((resolve) => {

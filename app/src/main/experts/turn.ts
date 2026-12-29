@@ -1,0 +1,164 @@
+// One turn of one AI of an expert: its program is started without a terminal, reads what it is told from its input, thinks, and ends. The next turn goes on with the same conversation, by its number. There is no
+// window a question could come up in, and none may be asked: what is not allowed beforehand is refused by the program itself. It has no tools of Focus and none of the user's servers, writes nothing and runs nothing
+// that changes something. What the user's own settings allow or ask about does not count here: each program gets those of this launch.
+import { type ChildProcess, spawn } from "child_process";
+import { app } from "electron";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import type { MemberKind } from "../../tabTypes";
+import { isWin } from "../core/env";
+import { log } from "../core/log";
+import { commonBinDirs, findExecutable, killAll } from "../core/processes";
+import { tr } from "../core/strings";
+import { codexIsHere, codexOwnGround, findCodex } from "../members/codexProgram";
+import { findGemini } from "../members/geminiProgram";
+import { ruleDir } from "../members/startClaude";
+import { cliEnv } from "../members/startCommon";
+import { statusPort } from "../servers/toolAddress";
+
+/** talk: the conversation that goes on; rules: who it is (said once, at the beginning of a conversation); dirs: where it may read; ms: so long it may take. */
+export interface Turn { kind: MemberKind; sub?: string; model?: string; effort?: string; talk?: string; rules: string; text: string; dirs: string[]; ms: number }
+/** talk: the number of its conversation; lost: the one that was to go on is not there any more. */
+export type Said = { text: string; talk?: string } | { why: string; lost?: true };
+/** stop: its program ends with everything it started; done answers when it is gone. */
+export interface Thinking { done: Promise<Said>; stop(): void }
+
+/** What a program says in a line of its output. text: its last message so far; over: the turn has ended. */
+interface Heard { talk?: string; text?: string; over?: true; why?: string; hint?: string }
+interface Launch { args: string[]; input: string; env?: Record<string, string>; hear(j: any): Heard }
+
+const EXE: Record<MemberKind, () => string | null | undefined> = { claude: () => findExecutable("claude", commonBinDirs), codex: () => (codexIsHere() ? findCodex() : undefined), gemini: () => findGemini() };
+export const programOf = (kind: MemberKind): string | undefined => EXE[kind]() ?? undefined;
+
+/** An empty folder where all of them start: no settings, hooks, servers or rules of a project lie there, and their conversations are not among those of the tab. */
+export function room(): string {
+  const dir = path.join(app.getPath("userData"), "experts", "room");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/** Claude Code. --restricted leaves the user's and the project's settings out and keeps the file tools within the folders named; --tools: there are no other ones, so none that writes, runs or asks; dontAsk and
+ *  --permission-prompts none: what would be asked is refused. The user's servers, plugins, hooks, skills and its memory stay out too. */
+function claude(t: Turn, tmp: string): Launch {
+  const file = (name: string, text: string) => { const f = path.join(tmp, name); fs.writeFileSync(f, text); return f; };
+  return {
+    args: ["-p", "--output-format", "stream-json", "--verbose", "--restricted", "--tools", "Read,Glob,Grep,WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch", "--disallowedTools", "mcp__*",
+      "--permission-mode", "dontAsk", "--permission-prompts", "none", "--strict-mcp-config", "--mcp-config", file("mcp.json", '{"mcpServers":{}}'), "--disable-slash-commands", "--no-chrome",
+      "--settings", file("settings.json", JSON.stringify({ disableAllHooks: true, remoteControlAtStartup: false, permissions: { allow: ["WebSearch", "WebFetch", ...t.dirs.map((d) => `Read(${ruleDir(d)}/**)`)] } })),
+      "--append-system-prompt-file", file("rules.md", t.rules), ...t.dirs.flatMap((d) => ["--add-dir", d]),
+      ...(t.model ? ["--model", t.model] : []), ...(t.effort ? ["--effort", t.effort] : []), ...(t.talk ? ["--resume", t.talk] : [])],
+    input: t.text, env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_ARTIFACT: "1" },
+    hear: (j) => (j.type === "system" && j.subtype === "init" ? { talk: j.session_id }
+      : j.type === "result" ? { over: true, talk: j.session_id, ...(j.is_error || typeof j.result !== "string" ? { why: String(j.result || j.errors?.[0] || j.subtype || "?") } : { text: j.result }) } : {}),
+  };
+}
+
+/** What a Codex could do besides reading: everything of it is off. */
+const CODEX_OFF = ["apps", "plugins", "remote_plugin", "hooks", "multi_agent", "multi_agent_v2", "memories", "goals", "image_generation", "browser_use", "browser_use_external", "computer_use", "in_app_browser", "tool_suggest", "skill_mcp_dependency_install"];
+/** Codex. Its commands run in the read-only sandbox, and approval "never": what the sandbox stops is not asked about, it fails. Without the user's config.toml (their servers, their word on approvals) and without
+ *  their rules, which could let a command out of the sandbox. A sandbox that does not come up lets no command run. */
+function codex(t: Turn): Launch {
+  const own = codexOwnGround(t.sub), set = (k: string, v: string) => ["-c", `${k}=${v}`]; // (a bare word is a string to Codex: no quotes that a command line could lose)
+  const common = ["--json", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", ...set("approval_policy", "never"), ...set("sandbox_mode", "read-only"), ...set("web_search", "live"), ...CODEX_OFF.flatMap((f) => set(`features.${f}`, "false")),
+    ...(isWin ? set("windows.sandbox", own.sandbox ?? "unelevated") : []), ...(own.login ? set("cli_auth_credentials_store", own.login) : []),
+    ...(t.model ? ["-m", t.model] : []), ...(t.effort ? set("model_reasoning_effort", t.effort) : [])];
+  let last = "";
+  return {
+    args: ["exec", "--sandbox", "read-only", "-C", room(), ...(t.talk ? ["resume", ...common, t.talk] : common), "-"],
+    input: t.talk ? t.text : `${t.rules}\n\n${t.text}`,
+    hear: (j) => (j.type === "thread.started" ? { talk: j.thread_id }
+      : j.type === "item.completed" && j.item?.type === "agent_message" ? { text: (last = String(j.item.text ?? "")) }
+      : j.type === "turn.completed" ? { over: true, text: last }
+      : j.type === "turn.failed" ? { over: true, why: String(j.error?.message ?? "?") }
+      : j.type === "error" ? { hint: String(j.message ?? "") } : {}), // (it may be one it gets over by itself)
+  };
+}
+
+/** The tools an adviser on Gemini may use, by their names: the rules below do not know the ones that ask the user, start helpers or set timers. */
+const GEMINI_TOOLS = /^(read_(file|url\w*)|view_\w+|list_(dir|directory|files)|grep\w*|find_\w+|glob|search_\w+|fetch_url)$/;
+/** The answer to its hook before a tool: servers/toolAddress.ts, /expert. (No answer: its rules decide alone.) */
+export function expertHook(body: string): string {
+  let name = "";
+  try { name = String(JSON.parse(body)?.toolCall?.name ?? ""); } catch { /* no name: refused */ }
+  return GEMINI_TOOLS.test(name) ? "{}" : JSON.stringify({ decision: "deny", reason: "You advise here: you may read files and the web, nothing else. Nobody can be asked. Go on without it." });
+}
+/** Gemini (the Antigravity CLI). Its settings for this launch take the place of the user's: their modes and their lists of what is allowed and asked about do not count; deny goes before everything else. */
+function gemini(t: Turn, tmp: string): Launch {
+  const dir = path.join(tmp, ".agents", "plugins", "focus-expert"), settings = path.join(tmp, "settings.json"), json = (f: string, v: unknown) => fs.writeFileSync(f, JSON.stringify(v, null, 2));
+  fs.mkdirSync(dir, { recursive: true });
+  json(path.join(dir, "plugin.json"), { name: "focus-expert" });
+  json(path.join(dir, "hooks.json"), { "focus-expert": { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: `curl -s -m 5 -X POST --data-binary @- "http://127.0.0.1:${statusPort}/expert"`, timeout: 10 }] }] } });
+  json(settings, {
+    agentMode: "", toolPermission: "request-review", allowNonWorkspaceAccess: false, trustedWorkspaces: [room(), tmp],
+    permissions: { allow: ["read_url(*)", ...t.dirs.map((d) => `read_file(${d})`)], ask: [], deny: ["write_file(*)", "command(*)", "unsandboxed(*)", "execute_url(*)", "download_url(*)", "mcp(*)"] },
+  });
+  return {
+    args: ["--input-format", "stream-json", "--output-format", "stream-json", "--no-server", "--disable-slash-commands", "--settings", settings, "--add-dir", tmp,
+      ...(t.model ? ["--model", t.model] : []), ...(t.effort ? ["--effort", t.effort] : []), ...(t.talk ? ["--conversation", t.talk] : [])],
+    input: `${JSON.stringify({ event: "user", message: { content: t.talk ? t.text : `${t.rules}\n\n${t.text}` } })}\n`,
+    hear: (j) => (j.event === "init" ? { talk: j.conversation_id }
+      : j.event === "result" ? { over: true, ...(j.result?.conversation_id ? { talk: j.result.conversation_id } : {}), ...(j.result?.status === "SUCCESS" ? { text: String(j.result.response ?? "") } : { why: String(j.result?.error || j.result?.status || "?") }) } : {}),
+  };
+}
+
+/** Started as it is; what npm put there on Windows is a .cmd, which only the command line starts. */
+function start(exe: string, args: string[], env: Record<string, string>): ChildProcess {
+  const how = { cwd: room(), env, windowsHide: true, detached: !isWin }; // (elsewhere it leads its group: killAll ends that)
+  if (!isWin || !/\.(cmd|bat)$/i.test(exe)) return spawn(exe, args, how);
+  if ([exe, ...args].some((a) => /["%\r\n]/.test(a))) throw new Error(`${path.basename(exe)}: " %`);
+  return spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${[exe, ...args].map((a) => `"${a}"`).join(" ")}"`], { ...how, windowsVerbatimArguments: true });
+}
+
+/** It has said its last word and does not end: so long it may still take. */
+const LINGER_MS = 15_000;
+const LOST = /no (conversation|session|rollout|thread)\b[^\n]*\bfound|(conversation|session|thread)\b[^\n]*\bnot found/i;
+const brief = (s: string) => { const l = s.replace(/\x1b\[[0-9;]*m/g, "").replace(/\s+/g, " ").trim(); return l.length > 300 ? `${l.slice(0, 299)}…` : l; };
+
+export function think(t: Turn): Thinking {
+  let stop = () => { /* not started */ };
+  const done = new Promise<Said>((resolve) => {
+    const exe = programOf(t.kind);
+    if (!exe) { resolve({ why: tr("expertWhy.noProgram") }); return; }
+    let tmp = "", p: ChildProcess | undefined, over = false, ends = false, finished = false, talk: string | undefined, text: string | undefined, why = "", hint = "", err = "", rest = "", linger: NodeJS.Timeout | undefined;
+    const end = (said: Said) => {
+      if (over) return;
+      over = true;
+      clearTimeout(timer);
+      clearTimeout(linger);
+      try { if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* swept later with the other temporary folders */ }
+      if ("why" in said) log(`expert, ${t.kind}: ${said.why}`);
+      resolve(said);
+    };
+    const answer = (): Said => (finished && text?.trim() && !why ? // (a word on the way is not the answer)
+      { text: text.trim(), talk } : lost(brief(why || hint || err.trim().split("\n").at(-1) || "") || tr("expertWhy.noAnswer")));
+    const lost = (words: string): Said => ({ why: words, ...(t.talk && LOST.test(`${why}\n${hint}\n${err}`) ? { lost: true as const } : {}) });
+    /** Everything it started goes with it; only then it is told of. */
+    const kill = (said: () => Said) => { if (over || ends) return; ends = true; if (p?.pid) killAll(p.pid, () => end(said())); else end(said()); };
+    const timer = setTimeout(() => kill(() => ({ why: tr("expertWhy.timeout", { min: Math.max(1, Math.round(t.ms / 60_000)) }) })), t.ms);
+    stop = () => kill(() => ({ why: tr("expertWhy.byUser") }));
+    try {
+      tmp = fs.mkdtempSync(path.join(os.tmpdir(), "focus-"));
+      const l = { claude, codex, gemini }[t.kind](t, tmp);
+      p = start(exe, l.args, { ...cliEnv({ kind: t.kind, sub: t.sub }), ...l.env });
+      log(`expert, ${t.kind}${t.model ? ` ${t.model}` : ""}: ${t.talk ? `goes on with ${t.talk}` : "a new conversation"}, pid ${p.pid}`);
+      const line = (s: string) => {
+        let j: any;
+        try { j = JSON.parse(s); } catch { return; }
+        if (!j || typeof j !== "object") return;
+        const h = l.hear(j);
+        if (typeof h.talk === "string" && h.talk) talk = h.talk;
+        if (h.text !== undefined) text = h.text;
+        if (h.hint) hint = h.hint;
+        if (h.over) { finished = true; why = h.why ?? ""; linger ??= setTimeout(() => kill(answer), LINGER_MS); }
+      };
+      p.on("error", (e) => { if (!ends) end({ why: brief(e.message) }); });
+      p.on("close", () => { if (rest) line(rest); if (!ends) end(answer()); }); // after the last of its output
+      p.stdin!.on("error", () => { /* it has left: "close" says so */ });
+      p.stderr!.setEncoding("utf8").on("data", (d: string) => { err = (err + d).slice(-4000); });
+      p.stdout!.setEncoding("utf8").on("data", (d: string) => { const all = (rest + d).split("\n"); rest = all.pop() ?? ""; all.forEach(line); });
+      p.stdin!.end(l.input);
+    } catch (e) { end({ why: brief(e instanceof Error ? e.message : String(e)) }); }
+  });
+  return { done, stop: () => stop() };
+}

@@ -10,6 +10,7 @@ import type { SubsApi } from "./window/subsPage.js";
 import type { VoiceApi } from "./window/voiceModels.js";
 import type { ResultApi, ResultInfo } from "./window/resultFrame.js";
 import type { BoardApi } from "./window/boardFrame.js";
+import type { ExpertsApi } from "./expertTypes.js";
 import type { FlowApi } from "./window/flow/flowApi.js";
 import type { SkinInfo } from "./window/skins.js";
 import type { YtState } from "./window/youtube.js";
@@ -72,6 +73,8 @@ export interface ChatMsg {
   alarm?: string;
   /** How a workflow goes on: only the AIs read it here, the person sees it on the scheme. */
   onScheme?: boolean;
+  /** Focus's word that a consultation with an expert is over: the number of the question (Consult, ConsultAsk.no). */
+  consult?: number;
 }
 /** Whom the autopause holds: which limit, how full, until when (unix seconds). */
 export type AutoHolds = Record<string, { kind: "five" | "week"; pct: number; until: number; off?: true } | undefined>;
@@ -81,7 +84,7 @@ export type FileBytes = { data: Uint8Array } | { missing: true } | { tooBig: num
 
 export interface SlashItem { name: string; description?: string; source?: string }
 
-export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, SettingsApi, SubsApi, VoiceApi, ResultApi, BoardApi, FlowApi {
+export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, SettingsApi, SubsApi, VoiceApi, ResultApi, BoardApi, FlowApi, ExpertsApi {
   getConfig(): Promise<{ views: ViewInfo[]; strings: Record<string, string>; skins: SkinInfo[]; firstTime: boolean }>;
   startup(): Promise<{ project?: string; state?: UiState }>;
   saveState(s: UiState): void;
