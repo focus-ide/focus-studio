@@ -577,7 +577,8 @@ staged is staged, and leave the stash; files changed differently there are named
 "Discard for good?" on itself) and "×" (hides the notice; the changes stay in git stash).
 
 Safety: if anything fails before the main folder has its new branch, everything is put back as it was. A file another program
-holds is tried again for some seconds; still held, the jump is undone and the file is named under "Details". Work that did not
+holds is tried again for some seconds; still held, the jump is undone and the file is named under "Details". Only a new file that git does not
+have in either branch (a server's database) does not stop the jump: it stays in the main folder, is not put into the copy, and the chat names it. Work that did not
 get to its place is in git stash, and the message says so. A file that belongs to neither branch (git ignores it, or a program
 wrote it at that very moment) and lies where the branch has one of its own is moved to `.git/focus-kept` and named in the
 chat; Focus never deletes anything there. Focus does not close in the middle of a jump; one cut short by the computer is undone

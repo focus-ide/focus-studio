@@ -19,6 +19,8 @@ const LINK = "160000", NONE = "0".repeat(40);
 const isLink = (c: Change) => c.was?.mode === LINK || c.now?.mode === LINK;
 export const isDirtyState = (s: WorkState) => s.tree !== s.base || s.index !== s.base;
 const lines = (list: string[]) => list.map((l) => l + "\0").join("");
+/** The folders a file lies in, the nearest first. */
+const up = (p: string): string[] => { const d = path.posix.dirname(p); return d === "." ? [] : [d, ...up(d)]; };
 /** Commits made here are never of a branch: they need no name of the person's (who may have set none). */
 const BY = { GIT_AUTHOR_NAME: "Focus", GIT_AUTHOR_EMAIL: "focus@localhost", GIT_COMMITTER_NAME: "Focus", GIT_COMMITTER_EMAIL: "focus@localhost" };
 
@@ -47,6 +49,10 @@ export class HeldFolder {
   /** The project's git folder (that of a copy lies inside it and goes with the copy). */
   readonly common: string;
   private locked = true;
+  /** Files of nobody's commit that another program holds: they stay where they are and are no part of the folder's work. */
+  readonly inUse = new Set<string>();
+  /** Such ones nobody else may even read. */
+  readonly shut = new Set<string>();
   /** heldAt: when the lock was taken, by the clock of the drive. */
   constructor(readonly dir: string, readonly gd: string, readonly thin: boolean, private readonly heldAt: Date) {
     this.idx = path.join(gd, "focus-index");
@@ -175,18 +181,49 @@ export async function readAgain(f: HeldFolder, index: string, was = index, ahead
 }
 /** Everything in the folder comes into Focus's own index; the moment of the look. */
 async function addAll(f: HeldFolder): Promise<Date> {
-  const at = f.now(), args = ["-c", "advice.addEmbeddedRepo=false", "-c", "core.safecrlf=false", "add", "-A", "--ignore-errors", ...(f.thin ? ["--sparse"] : [])];
+  const at = f.now(), but = f.inUse.size ? lines([":/", ...[...f.inUse].map((p) => `:(top,exclude,literal)${p}`)]) : undefined;
+  const args = ["-c", "advice.addEmbeddedRepo=false", "-c", "core.safecrlf=false", "add", "-A", "--ignore-errors", ...(f.thin ? ["--sparse"] : []), ...(but ? ["--pathspec-from-file=-", "--pathspec-file-nul"] : [])];
   for (const ms of [300, 700, 1500, 3000, 0]) {
-    const r = await f.run(args);
+    const r = await f.run(args, but);
     if (r.code === 0) break;
     const shut = [...r.err.matchAll(/unable to index file '(.+)'/g)].map((x) => x[1]);
     if (!shut.length) throw new Error(`git add: ${r.err.trim()}`);
     const known = new Set((await f.ok(["ls-files", "-z", "--", ...shut.slice(0, 100).map((p) => `:(literal)${p}`)])).split("\0"));
-    if (!shut.some((p) => known.has(p))) { log(`files of ${f.dir} nobody else may read stay where they are: ${shut.join(", ")}`); break; }
+    if (!shut.some((p) => known.has(p))) { for (const p of shut) f.shut.add(p); log(`files of ${f.dir} nobody else may read stay where they are: ${shut.join(", ")}`); break; }
     if (!ms) throw new HeldFiles(f.dir, shut.filter((p) => known.has(p)));
     await sleep(ms);
   }
   return at;
+}
+/** Windows lets nobody move or delete a file that a program has open (unless that program allows it): asked by a renaming to its own name, which changes nothing. */
+const isHeld = (full: string) => { try { fs.renameSync(full, full); return false; } catch (e) { return /EBUSY|EPERM|EACCES/.test(String((e as NodeJS.ErrnoException).code)); } };
+/**
+ * New files of the folder's work that another program holds and does not let go in a moment (a server's database): they cannot leave
+ * with the branch, so they are left where they are and out of the work, before anything else is made of it. Not so one the branch that comes has
+ * itself, or needs the place of (to: its tree, asked for only when there is such a file). also: held by somebody a moment ago.
+ * Returned: whether the state is another one now.
+ */
+export async function leaveInUse(f: HeldFolder, s: WorkState, to: () => Promise<string>, also: ReadonlySet<string>, waits?: () => void): Promise<boolean> {
+  if (process.platform !== "win32" && !also.size) return false;
+  const known = new Set((await between(f.dir, s.base, s.index)).filter((c) => !c.now).map((c) => c.p)); // (git rm --cached: the commit has it)
+  let held = (await between(f.dir, s.index, s.tree)).filter((c) => !c.was && !isLink(c) && !known.has(c.p)).map((c) => c.p).filter((p) => also.has(p) || isHeld(path.join(f.dir, p)));
+  if (!held.length) return false;
+  const files = new Set((await f.ok(["ls-tree", "-r", "-z", "--name-only", await to()])).toLowerCase().split("\0").filter(Boolean)), dirs = new Set([...files].flatMap(up));
+  held = held.filter((p) => { const l = p.toLowerCase(); return !files.has(l) && !dirs.has(l) && !up(l).some((d) => files.has(d)); });
+  for (const ms of [300, 700, 1000]) { // (a virus scanner has a file for a moment)
+    if (held.every((p) => also.has(p))) break;
+    waits?.();
+    await sleep(ms);
+    held = held.filter((p) => also.has(p) || isHeld(path.join(f.dir, p)));
+  }
+  if (!held.length) return false;
+  for (const p of held) f.inUse.add(p);
+  const at = fs.statSync(f.idx).mtime;
+  await f.ok(["update-index", "-z", "--index-info"], lines(held.map((p) => infoLine(p))));
+  s.tree = (await f.ok(["write-tree"])).trim();
+  f.dated(at);
+  log(`files of ${f.dir} another program holds stay there: ${held.join(", ")}`);
+  return true;
 }
 /** Submodules stay as the index had them: where one stands is not a change of the folder's files (submodules.ts). */
 const linksOff = async (f: HeldFolder, index: string) => parseRaw(await f.ok(["diff-index", "--cached", "--raw", "-z", "--no-abbrev", "--no-renames", index])).filter(isLink);
@@ -357,7 +394,6 @@ export async function layState(f: HeldFolder, from: string, to: string, o: Lay =
     return { is, shut: new Set([...blind, ...odd.filter((p) => !known(p, bytes.get(p)) && !aside(p))]) };
   };
   // a file where the state has a folder
-  const up = (p: string): string[] => { const d = path.posix.dirname(p); return d === "." ? [] : [d, ...up(d)]; };
   for (const d of new Set(puts.flatMap(up))) if (!gone.has(d.toLowerCase()) && there(full(d)) && !isDir(d)) {
     if (o.stay) { strays.push(d); puts = puts.filter((p) => !p.startsWith(d + "/")); } else if (!aside(d)) return { held: [d], strays };
   }

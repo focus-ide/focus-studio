@@ -29,7 +29,7 @@ import { bigFiles, fetchLfs, healLfs, lfsWriting } from "./lfsHeal";
 import { type MoveNote, moveNotes, moving, noteKept, noteMove, withRepoLock } from "./repoLock";
 import { fillSubmodules, keepSubmodule, leavingSubmodules, moveOut } from "./submodules";
 import {
-  between, emptyBin, giveUp, HeldFiles, type HeldFolder, hide, holdFolder, isDirtyState, joinTrees, type Kept, KEPT, layState, readAgain,
+  between, emptyBin, giveUp, HeldFiles, type HeldFolder, hide, holdFolder, isDirtyState, joinTrees, type Kept, KEPT, layState, leaveInUse, readAgain,
   readState, settleIndex, showStaged, stashEntry, together, toStash, type WorkState,
 } from "./workState";
 
@@ -106,8 +106,8 @@ async function spotOf(repo: string, branch: string, from?: string): Promise<Spot
  *  before that, with the folders let go. */
 class Moved extends Error { constructor(readonly first?: () => Promise<void>) { super(); } }
 /** What the tries of one move tell each other. asked: commits whose big files were sent for; healed: the index of the copy was
- *  brought to its branch; from: where the copy lay. */
-interface Tries { n: number; asked: Set<string>; healed?: boolean; from?: string }
+ *  brought to its branch; from: where the copy lay; inUse: files of the main folder a program would not let go. */
+interface Tries { n: number; asked: Set<string>; inUse: Set<string>; healed?: boolean; from?: string }
 
 /** A move under way: its folders, held; what of their work is kept in git until it is in its place. */
 interface Move {
@@ -170,7 +170,7 @@ export async function takeMain(x: Tab, repo: string, branch: string, by: string 
   await undoCutMoves();
   const stuck = stuckMove(repo); // the folder is still between two branches: its files are no work of anybody
   if (stuck) return stuck;
-  for (const t: Tries = { n: 0, asked: new Set() }; t.n < 4; t.n++) {
+  for (const t: Tries = { n: 0, asked: new Set(), inUse: new Set() }; t.n < 4; t.n++) {
     wayStep(x.id, "");
     const r = await tryMove(x, repo, branch, t, place, by, own);
     if (r) return r;
@@ -282,6 +282,12 @@ async function tryMove(x: Tab, repo: string, branch: string, tries: Tries, place
  *  branch that left; held: the work of the folder did not get into git stash either, Focus keeps it and tries again. */
 interface Came { late: string[]; aside?: Took["aside"]; stuck?: string; loose?: string; subs?: boolean; held?: string }
 
+/** The new files of a work that the state to come has not. */
+async function newIn(repo: string, { index, tree }: WorkState, to: string) {
+  const go = new Set((await between(repo, tree, to)).filter((c) => !c.now).map((c) => c.p));
+  return new Set((await between(repo, index, tree)).filter((c) => !c.was && go.has(c.p)).map((c) => c.p));
+}
+
 async function carry(v: Move, tries: Tries): Promise<Came | JumpError> {
   const { repo, branch, at, cur, holder, main: m, old, copy } = v, already = cur === branch;
   const steady = async () => { if ((await spotOf(repo, branch, v.from)).all !== at.all) throw new Moved(); };
@@ -294,7 +300,9 @@ async function carry(v: Move, tries: Tries): Promise<Came | JumpError> {
   // joins them; where the two do not go together the copy's is there and the folder's own is set aside.
   let to = already ? ours.tree : text, index = already ? ours.index : text;
   const clash = new Set<string>();
-  const aim = async () => {
+  let aimed: Promise<void> | undefined;
+  const aim = () => (aimed ??= join());
+  const join = async () => {
     if (!theirs || !isDirtyState(theirs)) return;
     if (theirs.base === to) to = theirs.tree;
     else { const j = await joinTrees(repo, theirs.base, to, theirs.tree, "theirs"); to = j.tree; for (const p of j.clash) clash.add(p); }
@@ -308,6 +316,8 @@ async function carry(v: Move, tries: Tries): Promise<Came | JumpError> {
     if (tries.healed) throw stays("its index is behind its branch");
     throw new Moved(async () => { tries.healed = true; try { await G.healStaleIndex(old!.dir, branch); } catch (e) { throw stays(e); } });
   };
+  if (!already && ours.tree !== ours.index) await leaveInUse(m, ours, async () => { await aim(); return to; }, tries.inUse, () => wayStep(v.x.id, "held"));
+  wayStep(v.x.id, "");
   const subs = ours.nested.length > 0 || fs.existsSync(path.join(repo, ".gitmodules")); // (their folders may change under a look at the files)
   const opening = copy && holder ? { tree: ours.tree, done: openCopy(copy, ours).catch(() => undefined) } : undefined;
   const works = [{ name: "main", s: ours }, ...(theirs ? [{ name: "copy", s: theirs }] : [])];
@@ -366,7 +376,9 @@ async function carry(v: Move, tries: Tries): Promise<Came | JumpError> {
       if (left.length) log(`not put back: ${left.join(", ")}`);
       v.half = v.touched = left.length > 0;
     }
+    const news = started && !v.half && !already && e instanceof HeldFiles && e.dir === repo ? await newIn(repo, ours, to) : undefined;
     if (leaving.length) { const bad = await fillSubmodules(repo, ours.head, own, true).catch((u) => [String(u)]); if (bad.length) log(`submodules of ${repo}: ${bad.join("; ")}`); } // what waited in them
+    if (news && (e as HeldFiles).files.every((p) => news.has(p) && !tries.inUse.has(p))) throw new Moved(async () => { for (const p of (e as HeldFiles).files) tries.inUse.add(p); }); // taken by a program meanwhile: once more without them
     throw e;
   }
   if (already && !clash.size) placed(v, "main"); // it is in the folder, joined with what came
@@ -433,6 +445,8 @@ async function tellOthers(v: Move, came: Came, out: string) {
   if (came.subs) tellMoved(holder ?? x, tr("main.subsWait", { branch: v.cur ?? came.loose ?? "" }));
   for (const b of [came.loose, v.loose]) if (b) tellMoved(x, tr("main.looseKept", { branch: b }));
   if (v.aside.length || v.outAside.length) tellMoved(x, asideWord(v));
+  const stay = [...v.main.inUse, ...v.main.shut];
+  if (stay.length && v.cur !== branch) for (const t of new Set([x, holder ?? x])) tellMoved(t, tr("main.inUseStay", { files: stay.slice(0, 8).join(", ") + (stay.length > 8 ? ` +${stay.length - 8}` : ""), path: repo }));
 }
 
 /** What could not get into git stash (another git was at it all the time) gets there a little later. */

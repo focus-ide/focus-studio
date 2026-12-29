@@ -849,6 +849,7 @@
   "main.openElsewhere": "A tab of this branch is already open: “{title}”.",
   "acc.unread": "Focus's accounts file cannot be read now, so nothing was written. Try again a little later.",
   "main.jumpFailedHeld": "The jump failed: another program holds files (see the details for which). Everything is back as it was. Close them there and try again.",
+  "main.inUseStay": "In use by another program, left in the main folder {path}: {files}.",
   "main.jumpFailedHuman": "The jump failed - everything is back as it was.",
   "menu.plus": "New tab",
   "chat.you": "You",
