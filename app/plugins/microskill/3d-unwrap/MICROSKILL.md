@@ -166,4 +166,4 @@ Numbers: pieces; share taken; D, lowest and highest; average and worst stretch; 
 | mirrored pieces | lettering reversed, relief turned inside out |
 | judging by the average | 1.03 on average and a smear in the most visible place |
 
-**Hand over** the file, the scripts, the pictures and the numbers, and for each part: where it is cut and why, which way its pattern runs, what density it has if not the common one, what is stacked. Name the faults you left and why.
+**Hand over** the file, `layout-N.png`, your `marks.json` if you made one, what else the task asks for, and for each part: where it is cut and why, which way its pattern runs, what density it has if not the common one, what is stacked. Name the faults you left and why.
