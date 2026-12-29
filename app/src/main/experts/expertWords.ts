@@ -38,7 +38,7 @@ export function turnWords(a: ConsultAsk, seat: number, k: ConsultSay["k"], o: { 
   return [
     ...(told.length ? ["The same AI has asked before:", ...told] : []),
     ...(!own.length || o.anew ? [`QUESTION #${a.no}`, a.question, a.files.length ? `Look at these files:\n${a.files.map((f) => `- ${f}`).join("\n")}` : "",
-      o.dirs.length ? `The work lies in: ${o.dirs.join(", ")}. You may read there, by full paths; a project's own rules are in its CLAUDE.md or AGENTS.md. The web is open to you.` : "No folder is open to you, the question is all there is. The web is open to you."] : []),
+      o.dirs.length ? `The work lies in: ${o.dirs.join(", ")}. You may read there, by full paths; a project's own rules are in its CLAUDE.md or AGENTS.md. Into the git repositories there you look with the tool git: history, branches, differences, who wrote a line. The web is open to you.` : "No folder is open to you, the question is all there is. The web is open to you."] : []),
     ...(o.anew ? [...heard, ...own].sort((x, y) => x.round - y.round).map((s) => (s.seat === seat ? block("what you said yourself", s.text || "You agreed.") : say(s))) : []),
     ...unseen(a, seat).map(say),
     k === "first" ? ALONE : k === "reply" ? REPLY : a.says.some((s) => s.seat !== seat) ? ANSWER : SOLO,

@@ -18,7 +18,7 @@ process.stdin.setEncoding("utf8").on("data", (d) => { input += d; }).on("end", (
   const old = kind === "claude" ? has("--resume") && after("--resume") : kind === "gemini" ? has("--conversation") && after("--conversation") : has("resume") && args.at(-2), talk = old || kind + "-" + process.pid;
   const part = text.includes("Think it over alone first") ? "first" : text.includes("The others have thought it over") ? "reply" : "answer";
   const kid = how.hang === part ? spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" }).pid : 0;
-  const dir = has("--add-dir") && kind === "gemini" ? after("--add-dir") + "/.agents/plugins/focus-expert/hooks.json" : "";
+  const dir = has("--add-dir") && kind === "gemini" ? after("--add-dir") + "/.agents/plugins/focus/hooks.json" : "";
   fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ kind, args, text, part, old, talk, cwd: process.cwd(), pids: [process.pid, kid].filter(Boolean), settings: file("--settings"), mcp: file("--mcp-config"), rules: file("--append-system-prompt-file"), hooks: dir && fs.readFileSync(dir, "utf8") }) + "\\n");
   if (kid) return void setInterval(() => {}, 1000);
   if (how.lost && old) { process.stderr.write("No conversation found with session ID: " + old + "\\n"); process.exit(1); }
@@ -130,16 +130,19 @@ test("all three answer: the one who asked gets it, nobody else; the programs may
   assert.ok(of("claude", "first")[0].text.includes(file) && of("claude", "first")[0].text.includes("Which way?"));
   for (const kind of ["claude", "codex", "gemini"]) assert.equal(of(kind, "reply")[0].old, of(kind, "first")[0].talk);
   const claude = of("claude", "first")[0], after = (c, k) => c.args[c.args.indexOf(k) + 1], codex = of("codex", "reply")[0], gemini = of("gemini", "first")[0];
-  assert.deepEqual([after(claude, "--tools"), after(claude, "--permission-mode"), after(claude, "--permission-prompts"), after(claude, "--disallowedTools"), after(claude, "--model"), after(claude, "--effort")], ["Read,Glob,Grep,WebSearch,WebFetch", "dontAsk", "none", "mcp__*", "opus", "xhigh"]);
+  assert.deepEqual([after(claude, "--tools"), after(claude, "--permission-mode"), after(claude, "--permission-prompts"), after(claude, "--allowedTools"), after(claude, "--model"), after(claude, "--effort")], ["Read,Glob,Grep,WebSearch,WebFetch", "dontAsk", "none", "WebSearch,WebFetch,mcp__focus__git", "opus", "xhigh"]);
   for (const k of ["--restricted", "--strict-mcp-config", "--disable-slash-commands"]) assert.ok(claude.args.includes(k));
-  assert.deepEqual([JSON.parse(claude.mcp), JSON.parse(claude.settings).disableAllHooks], [{ mcpServers: {} }, true]);
+  const servers = JSON.parse(claude.mcp).mcpServers;
+  assert.deepEqual([Object.keys(servers), JSON.parse(claude.settings).disableAllHooks], [["focus"], true]);
+  assert.match(servers.focus.url, /\/expert-git\?t=\d+$/);
+  assert.ok(codex.args.some((a) => /^mcp_servers\.focus\.url=http:\S+\/expert-git\?t=\d+$/.test(a)));
   assert.match(claude.rules, /This is a technical review[\s\S]*=== advise ===/);
   assert.deepEqual(codex.args.slice(0, 7), ["exec", "--sandbox", "read-only", "-C", turn.room(), "resume", "--json"]);
   for (const k of ["--ignore-user-config", "--ignore-rules", "approval_policy=never", "sandbox_mode=read-only", "features.apps=false", "features.hooks=false", "features.multi_agent=false"]) assert.ok(codex.args.includes(k), k);
   const set = JSON.parse(gemini.settings);
-  assert.deepEqual([set.permissions.ask, set.permissions.deny.includes("write_file(*)"), set.permissions.deny.includes("command(*)"), set.permissions.deny.includes("mcp(*)"), set.permissions.allow], [[], true, true, true, ["read_url(*)", `read_file(${t.home})`]]);
+  assert.deepEqual([set.permissions.ask, set.permissions.deny.includes("write_file(*)"), set.permissions.deny.includes("command(*)"), set.permissions.allow], [[], true, true, ["read_url(*)", "mcp(focus_focus/git)", `read_file(${t.home})`]]);
   assert.match(gemini.hooks, /\/expert/);
-  for (const [name, ok] of [["read_file", true], ["search_web", true], ["run_command", false], ["write_file", false], ["ask_question", false], ["invoke_subagent", false], ["call_mcp_tool", false], ["read_resource", false], ["", false]])
+  for (const [name, ok] of [["read_file", true], ["search_web", true], ["run_command", false], ["write_file", false], ["ask_question", false], ["invoke_subagent", false], ["call_mcp_tool", false], ["read_resource", false], ["mcp_focus_focus_git", true], ["mcp_other_other_git", false], ["", false]])
     assert.equal(turn.expertHook(JSON.stringify({ toolCall: { name } }), "") === "{}", ok, name);
 });
 

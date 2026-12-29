@@ -7,14 +7,14 @@ import * as fs from "fs";
 import type { IncomingMessage, ServerResponse } from "http";
 import * as path from "path";
 import { isWin } from "../core/env";
-import { realPath } from "../core/folders";
+import { isWide, realPath } from "../core/folders";
 import { log } from "../core/log";
 import { loadSettings, saveSettings } from "../core/settings";
 import { tr } from "../core/strings";
 import { statusPort } from "../servers/toolAddress";
 import { isOn } from "./cards";
 import { askExpert, consultsOf, outside, OUTSIDE, type Outsider, ownAsk, release, stopConsult } from "./consults";
-import { begun, ended, help, isWide, questionFiles } from "./expertCalls";
+import { begun, ended, help, questionFiles } from "./expertCalls";
 
 const BODY_MOST = 1_000_000, DIRS_MOST = 10, NAME_MOST = 60;
 const COMMAND = "focus-experts", folder = () => path.join(app.getPath("userData"), "experts"), file = (ext: string) => path.join(folder(), COMMAND + ext);
@@ -72,6 +72,7 @@ ${isWin ? "\nIn PowerShell put & before the command.\n" : ""}
 - Ask at a fork that matters, not for every trifle: it is several strong AIs, minutes, and the user's limits.
 - They see nothing of your work. Write the whole question into a UTF-8 file: what is to be decided, what the user has already decided, what you lean to and why.
 - --dir: a folder they may read, --file: what they are to look at. Without --dir only the folders of the files named are open to them; without both they have the question alone. What matters elsewhere has to be named. (ChatGPT is not held within these folders: it cannot write, but it could read other files of this computer. The others cannot.)
+- They can look into the git repositories of these folders themselves (log, diff, show, blame), but fetch and change nothing: for a review name the folder with --dir and in the question the branch or the commits.
 - --as: always the same name for yourself. The user sees it, the experts remember what was asked under it, and only it gets the answers.
 - --minutes: the term, 2 to 25, 25 without it. Up to 5 there is no discussion: the first thoughts, then the answer.
 - With --wait the command ends with the answer. Without it you get a number at once; if a command of yours may not run that long, ask without --wait and come back with answer <number>. The consultation goes on in either case.

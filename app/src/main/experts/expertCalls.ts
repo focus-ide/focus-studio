@@ -1,8 +1,7 @@
 // The experts as the AIs of the chat call them: expert_help, ask_expert, expert_answer, release_expert; and what the rules of an AI say of them. The calls come as those of the chat do (servers/toolAddress.ts).
 import * as fs from "fs";
 import * as path from "path";
-import { inFolder, projectKey } from "../core/folders";
-import { home } from "../core/processes";
+import { inFolder, isWide } from "../core/folders";
 import { MINUTES } from "../flow/graph";
 import { answerForWorker, askByWorker, expertsFor, releaseByWorker } from "../flow/run";
 import { aiOf, homeOf, type Member, projectDirs, TAB_GONE, tabs } from "../tabs/tabs";
@@ -19,7 +18,7 @@ export function expertWords(): string {
   const all = expertsHere();
   return !all.length ? "" : "EXPERTS: strong AIs that give advice: they read, think alone, talk it over among themselves and give you one answer; they change nothing. Ask at a fork that matters - a plan before it is built, a choice that is dear to undo, " +
     "a problem that does not give in - or when the user says so; not for every trifle: it is several strong AIs, minutes, and the user's limits. ask_expert(expert, question, files, minutes): they see neither the chat nor your work, so put in the whole question, the full paths, " +
-    "what the user has already decided, what you lean to and why; files: what matters outside of your tab's folder and project, they do not see the rest; minutes, 2 to 25, when you need it soon (up to 5: no discussion). Then end your turn: a line in your terminal wakes you, expert_answer(number) gives the answer. The advice is yours to weigh, the user's word goes before it. They remember your earlier questions; " +
+    "what the user has already decided, what you lean to and why; files: what matters outside of your tab's folder and project, they do not see the rest; they can look into the git repositories there themselves, but fetch nothing: for a change to code name the branch or the commits; minutes, 2 to 25, when you need it soon (up to 5: no discussion). Then end your turn: a line in your terminal wakes you, expert_answer(number) gives the answer. The advice is yours to weigh, the user's word goes before it. They remember your earlier questions; " +
     `release_expert(expert) once the subject is closed. expert_help(name) tells more. There are: ${all.map((x) => `${x.id} - ${x.about}`).join("; ")}.`;
 }
 
@@ -48,8 +47,6 @@ export function questionFiles(question: string, list: string[], minutes: number 
   if (wide.length) return `Not asked: ${wide.join(", ")} would open the whole disk or the user's whole folder to them. ${near}`;
   return files as string[];
 }
-/** A folder that holds everything: a disk, the user's own folder or what it lies in. */
-export const isWide = (d: string) => path.dirname(d) === d || inFolder(d, home) || projectKey(d) === projectKey(home);
 /** What the one who asked hears at once; files: how it names more. */
 export function begun(r: Put, minutes?: number, files = "files"): string {
   const here = r.seats.filter((s) => !s.missing).map((s) => s.name), out = r.seats.filter((s) => s.missing).map((s) => `${s.name} (${s.missing})`);

@@ -1,6 +1,6 @@
 // One turn of one AI of an expert: its program is started without a terminal, reads what it is told from its input, thinks, and ends. The next turn goes on with the same conversation, by its number. There is no
-// window a question could come up in, and none may be asked: what is not allowed beforehand is refused by the program itself. It has no tools of Focus and none of the user's servers, writes nothing and runs nothing
-// that changes something. What the user's own settings allow or ask about does not count here: each program gets those of this launch.
+// window a question could come up in, and none may be asked: what is not allowed beforehand is refused by the program itself. Of Focus it has one tool, git to look only (readGit.ts), and none of the user's servers; it writes nothing and
+// runs nothing that changes something. What the user's own settings allow or ask about does not count here: each program gets those of this launch.
 import { type ChildProcess, spawn } from "child_process";
 import { app } from "electron";
 import * as fs from "fs";
@@ -13,7 +13,7 @@ import { log } from "../core/log";
 import { commonBinDirs, findExecutable, killAll } from "../core/processes";
 import { tr } from "../core/strings";
 import { codexIsHere, codexOwnGround, findCodex } from "../members/codexProgram";
-import { findGemini } from "../members/geminiProgram";
+import { findGemini, GEMINI_SERVER } from "../members/geminiProgram";
 import { ruleDir } from "../members/startClaude";
 import { cliEnv } from "../members/startCommon";
 import { statusPort } from "../servers/toolAddress";
@@ -27,7 +27,14 @@ export interface Thinking { done: Promise<Said>; stop(): void }
 
 /** What a program says in a line of its output. text: its last message so far; over: the turn has ended. */
 interface Heard { talk?: string; text?: string; over?: true; why?: string; hint?: string }
-interface Launch { args: string[]; input: string; env?: Record<string, string>; hear(j: any): Heard; /** It has ended. */ over?(): void }
+interface Launch { args: string[]; input: string; env?: Record<string, string>; hear(j: any): Heard }
+
+/** Those at work, by the number their programs call Focus with. dirs: what is open to them; reads: where a Gemini may read. */
+const turns = new Map<string, { dirs: string[]; reads: string[] }>();
+let count = 0;
+/** What is open to a turn; undefined: it is over. */
+export const openTo = (no: string): string[] | undefined => turns.get(no)?.dirs;
+const gitAt = (no: string) => `http://127.0.0.1:${statusPort}/expert-git?t=${no}`;
 
 const EXE: Record<MemberKind, () => string | null | undefined> = { claude: () => findExecutable("claude", commonBinDirs), codex: () => (codexIsHere() ? findCodex() : undefined), gemini: () => findGemini() };
 export const programOf = (kind: MemberKind): string | undefined => EXE[kind]() ?? undefined;
@@ -39,17 +46,17 @@ export function room(): string {
   return dir;
 }
 
-/** Claude Code. --restricted leaves the user's and the project's settings out and keeps the file tools within the folders named; --tools: there are no other ones, so none that writes, runs or asks; dontAsk and
+/** Claude Code. --restricted leaves the user's and the project's settings out and keeps the file tools within the folders named; --tools: there are no other ones, so none that writes, runs or asks, and of servers only the one with git; dontAsk and
  *  --permission-prompts none: what would be asked is refused. The user's servers, plugins, hooks, skills and its memory stay out too. */
-function claude(t: Turn, tmp: string): Launch {
+function claude(t: Turn, tmp: string, no: string): Launch {
   const file = (name: string, text: string) => { const f = path.join(tmp, name); fs.writeFileSync(f, text); return f; };
   return {
-    args: ["-p", "--output-format", "stream-json", "--verbose", "--restricted", "--tools", "Read,Glob,Grep,WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch", "--disallowedTools", "mcp__*",
-      "--permission-mode", "dontAsk", "--permission-prompts", "none", "--strict-mcp-config", "--mcp-config", file("mcp.json", '{"mcpServers":{}}'), "--disable-slash-commands", "--no-chrome",
-      "--settings", file("settings.json", JSON.stringify({ disableAllHooks: true, remoteControlAtStartup: false, permissions: { allow: ["WebSearch", "WebFetch", ...t.dirs.map((d) => `Read(${ruleDir(d)}/**)`)] } })),
+    args: ["-p", "--output-format", "stream-json", "--verbose", "--restricted", "--tools", "Read,Glob,Grep,WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch,mcp__focus__git",
+      "--permission-mode", "dontAsk", "--permission-prompts", "none", "--strict-mcp-config", "--mcp-config", file("mcp.json", JSON.stringify({ mcpServers: { focus: { type: "http", url: gitAt(no) } } })), "--disable-slash-commands", "--no-chrome",
+      "--settings", file("settings.json", JSON.stringify({ disableAllHooks: true, remoteControlAtStartup: false, permissions: { allow: ["WebSearch", "WebFetch", "mcp__focus__git", ...t.dirs.map((d) => `Read(${ruleDir(d)}/**)`)] } })),
       "--append-system-prompt-file", file("rules.md", t.rules), ...t.dirs.flatMap((d) => ["--add-dir", d]),
       ...(t.model ? ["--model", t.model] : []), ...(t.effort ? ["--effort", t.effort] : []), ...(t.talk ? ["--resume", t.talk] : [])],
-    input: t.text, env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_ARTIFACT: "1" },
+    input: t.text, env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_ARTIFACT: "1", ENABLE_TOOL_SEARCH: "false" },
     hear: (j) => (j.type === "system" && j.subtype === "init" ? { talk: j.session_id }
       : j.type === "result" ? { over: true, talk: j.session_id, ...(j.is_error || typeof j.result !== "string" ? { why: String(j.result || j.errors?.[0] || j.subtype || "?") } : { text: j.result }) } : {}),
   };
@@ -59,9 +66,9 @@ function claude(t: Turn, tmp: string): Launch {
 const CODEX_OFF = ["apps", "plugins", "remote_plugin", "hooks", "multi_agent", "multi_agent_v2", "memories", "goals", "image_generation", "browser_use", "browser_use_external", "computer_use", "in_app_browser", "tool_suggest", "skill_mcp_dependency_install"];
 /** Codex. Its commands run in the read-only sandbox, and approval "never": what the sandbox stops is not asked about, it fails. Without the user's config.toml (their servers, their word on approvals) and without
  *  their rules, which could let a command out of the sandbox. A sandbox that does not come up lets no command run. */
-function codex(t: Turn): Launch {
+function codex(t: Turn, _tmp: string, no: string): Launch {
   const own = codexOwnGround(t.sub), set = (k: string, v: string) => ["-c", `${k}=${v}`]; // (a bare word is a string to Codex: no quotes that a command line could lose)
-  const common = ["--json", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", ...set("approval_policy", "never"), ...set("sandbox_mode", "read-only"), ...set("web_search", "live"), ...CODEX_OFF.flatMap((f) => set(`features.${f}`, "false")),
+  const common = ["--json", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", ...set("approval_policy", "never"), ...set("sandbox_mode", "read-only"), ...set("web_search", "live"), ...CODEX_OFF.flatMap((f) => set(`features.${f}`, "false")), ...set("mcp_servers.focus.url", gitAt(no)), ...set("mcp_servers.focus.default_tools_approval_mode", "approve"),
     ...(isWin ? set("windows.sandbox", own.sandbox ?? "unelevated") : []), ...(own.login ? set("cli_auth_credentials_store", own.login) : []),
     ...(t.model ? ["-m", t.model] : []), ...(t.effort ? set("model_reasoning_effort", t.effort) : [])];
   let last = "";
@@ -78,9 +85,8 @@ function codex(t: Turn): Launch {
 
 /** The tools an adviser on Gemini may use, by their names: the rules below do not know the ones that ask the user, start helpers or set timers. */
 const GEMINI_TOOLS = /^(read_(file|url\w*)|view_\w+|list_(dir|directory|files)|grep\w*|find_\w+|glob|search_\w+|fetch_url)$/;
-/** Where each of those at work may read, by the number its hook calls with. */
-const reads = new Map<string, string[]>();
-let hooks = 0;
+/** The tool of Focus as the CLI calls it: by the plugin and the server it comes from. */
+const GEMINI_GIT = { server: GEMINI_SERVER, tool: "git" };
 const deny = (reason: string) => JSON.stringify({ decision: "deny", reason });
 const pathsIn = (v: unknown): string[] => (typeof v === "string" ? (path.isAbsolute(v) || /^file:/i.test(v) ? [v] : []) : v && typeof v === "object" ? Object.values(v).flatMap(pathsIn) : []);
 /** The answer to its hook before a tool: servers/toolAddress.ts, /expert?t=. (No answer: its rules decide alone.) What the hook refuses it goes on without; what only its rules refuse ends its turn, when there is
@@ -88,24 +94,25 @@ const pathsIn = (v: unknown): string[] => (typeof v === "string" ? (path.isAbsol
 export function expertHook(body: string, turn: string): string {
   let name = "", args: unknown;
   try { ({ name = "", args } = JSON.parse(body)?.toolCall ?? {}); } catch { /* no name: refused */ }
-  if (!GEMINI_TOOLS.test(String(name))) return deny("You advise here: you may read files and the web, nothing else. Nobody can be asked. Go on without it.");
-  const dirs = reads.get(turn) ?? [], far = pathsIn(args).find((p) => !dirs.some((d) => inFolder(d, p)));
+  const call = args as { ServerName?: string; ToolName?: string } | undefined;
+  if (name === `mcp_${GEMINI_GIT.server}_${GEMINI_GIT.tool}` || (name === "call_mcp_tool" && call?.ServerName === GEMINI_GIT.server && call.ToolName === GEMINI_GIT.tool)) return "{}"; // (it looks at the folders itself)
+  if (!GEMINI_TOOLS.test(String(name))) return deny("You advise here: you may read files, git with its tool, and the web, nothing else. Nobody can be asked. Go on without it.");
+  const dirs = turns.get(turn)?.reads ?? [], far = pathsIn(args).find((p) => !dirs.some((d) => inFolder(d, p)));
   return far ? deny(`${far} is outside of what you may read here: ${dirs.join(", ")}. Go on without it; if it matters, say in your answer that you have not seen it.`) : "{}";
 }
 /** Gemini (the Antigravity CLI). Its settings for this launch take the place of the user's: their modes and their lists of what is allowed and asked about do not count; deny goes before everything else. */
-function gemini(t: Turn, tmp: string): Launch {
-  const dir = path.join(tmp, ".agents", "plugins", "focus-expert"), settings = path.join(tmp, "settings.json"), json = (f: string, v: unknown) => fs.writeFileSync(f, JSON.stringify(v, null, 2));
-  const no = String(++hooks);
-  reads.set(no, [...t.dirs, tmp, room()]);
+function gemini(t: Turn, tmp: string, no: string): Launch {
+  const dir = path.join(tmp, ".agents", "plugins", "focus"), settings = path.join(tmp, "settings.json"), json = (f: string, v: unknown) => fs.writeFileSync(f, JSON.stringify(v, null, 2));
+  turns.get(no)!.reads.push(tmp, room());
   fs.mkdirSync(dir, { recursive: true });
-  json(path.join(dir, "plugin.json"), { name: "focus-expert" });
-  json(path.join(dir, "hooks.json"), { "focus-expert": { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: `curl -s -m 5 -X POST --data-binary @- "http://127.0.0.1:${statusPort}/expert?t=${no}"`, timeout: 10 }] }] } });
+  json(path.join(dir, "plugin.json"), { name: "focus" });
+  json(path.join(dir, "mcp_config.json"), { mcpServers: { focus: { url: gitAt(no) } } });
+  json(path.join(dir, "hooks.json"), { focus: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: `curl -s -m 5 -X POST --data-binary @- "http://127.0.0.1:${statusPort}/expert?t=${no}"`, timeout: 10 }] }] } });
   json(settings, {
     agentMode: "", toolPermission: "request-review", allowNonWorkspaceAccess: false, trustedWorkspaces: [room(), tmp],
-    permissions: { allow: ["read_url(*)", ...t.dirs.map((d) => `read_file(${d})`)], ask: [], deny: ["write_file(*)", "command(*)", "execute_url(*)", "download_url(*)", "mcp(*)"] },
+    permissions: { allow: ["read_url(*)", `mcp(${GEMINI_GIT.server}/${GEMINI_GIT.tool})`, ...t.dirs.map((d) => `read_file(${d})`)], ask: [], deny: ["write_file(*)", "command(*)", "execute_url(*)", "download_url(*)"] },
   });
   return {
-    over: () => reads.delete(no),
     args: ["--input-format", "stream-json", "--output-format", "stream-json", "--no-server", "--disable-slash-commands", "--settings", settings, "--add-dir", tmp,
       ...(t.model ? ["--model", t.model] : []), ...(t.effort ? ["--effort", t.effort] : []), ...(t.talk ? ["--conversation", t.talk] : [])],
     input: `${JSON.stringify({ event: "user", message: { content: t.talk ? t.text : `${t.rules}\n\n${t.text}` } })}\n`,
@@ -132,13 +139,14 @@ export function think(t: Turn): Thinking {
   const done = new Promise<Said>((resolve) => {
     const exe = programOf(t.kind);
     if (!exe) { resolve({ why: tr("expertWhy.noProgram") }); return; }
-    let tmp = "", p: ChildProcess | undefined, l: Launch | undefined, over = false, ends = false, finished = false, talk: string | undefined, text: string | undefined, why = "", hint = "", err = "", rest = "", linger: NodeJS.Timeout | undefined;
+    const no = String(++count);
+    let tmp = "", p: ChildProcess | undefined, over = false, ends = false, finished = false, talk: string | undefined, text: string | undefined, why = "", hint = "", err = "", rest = "", linger: NodeJS.Timeout | undefined;
     const end = (said: Said) => {
       if (over) return;
       over = true;
       clearTimeout(timer);
       clearTimeout(linger);
-      l?.over?.();
+      turns.delete(no);
       try { if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* swept later with the other temporary folders */ }
       if ("why" in said) log(`expert, ${t.kind}: ${said.why}`);
       resolve(said);
@@ -152,7 +160,8 @@ export function think(t: Turn): Thinking {
     stop = () => kill(() => ({ why: tr("expertWhy.byUser") }));
     try {
       tmp = fs.mkdtempSync(path.join(os.tmpdir(), "focus-"));
-      const how = (l = { claude, codex, gemini }[t.kind](t, tmp));
+      turns.set(no, { dirs: t.dirs, reads: [...t.dirs] });
+      const how = { claude, codex, gemini }[t.kind](t, tmp, no);
       p = start(exe, how.args, { ...cliEnv({ kind: t.kind, sub: t.sub }), ...how.env });
       log(`expert, ${t.kind}${t.model ? ` ${t.model}` : ""}: ${t.talk ? `goes on with ${t.talk}` : "a new conversation"}, pid ${p.pid}`);
       const line = (s: string) => {

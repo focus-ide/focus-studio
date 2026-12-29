@@ -1,6 +1,7 @@
 // Folders compared: the key a folder is known by, whether one lies inside another.
 import * as fs from "fs";
 import * as path from "path";
+import { home } from "./processes";
 
 export const projectKey = (p: string) => (process.platform === "win32" || process.platform === "darwin" ? path.resolve(p).toLowerCase() : path.resolve(p));
 
@@ -9,6 +10,8 @@ export function inFolder(dir: string, p: string): boolean {
   const d = projectKey(dir), k = projectKey(p);
   return k === d || k.startsWith(d.endsWith(path.sep) ? d : d + path.sep);
 }
+/** A folder that holds everything: a disk, the user's own folder or what it lies in. */
+export const isWide = (d: string) => path.dirname(d) === d || inFolder(d, home) || projectKey(d) === projectKey(home);
 /** The path with its links followed as far as it exists. */
 export function realPath(p: string): string {
   for (let d = p, rest = ""; ; ) {
