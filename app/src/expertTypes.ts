@@ -22,7 +22,8 @@ export interface ConsultAsk {
   seats: { kind: MemberKind; name: string; state: "waits" | "thinks" | "said" | "out"; why?: string }[];
 }
 /** An expert as one of the tab's AIs has it: it remembers what that AI asked before, until it is let go. */
-export interface Consult { by: { id: string; name: string }; expert: { id: string; name: string }; asks: ConsultAsk[]; gone?: true }
+/** step: it was asked by a step of a workflow that is its own, name: what the step does. */
+export interface Consult { by: { id: string; name: string; step?: true }; expert: { id: string; name: string }; asks: ConsultAsk[]; gone?: true }
 
 export interface ExpertsApi {
   expertsGet(): Promise<ExpertInfo[]>;

@@ -4,8 +4,11 @@ import * as fs from "fs";
 import type { FlowAnswer, FlowFate, FlowLet, FlowPut, FlowSlot } from "../../flowTypes";
 import { inFolder } from "../core/folders";
 import { tabs } from "../tabs/tabs";
+import { takeOver } from "../experts/cards";
+import { expertsChanged } from "../experts/expertIpc";
+import { carriedWords } from "./flowExperts";
 import { prepareOwn } from "./places";
-import { answerBegun, cutCalls, flowClose, flowHold, flowMicroskill, flowPast, flowSeen, flowShot, flowShow, giveByPerson, letByPerson, resumeRun, sayByPerson, setPlaces, stopRun, tellByPerson } from "./run";
+import { answerBegun, cutCalls, flowClose, flowFolder, flowHold, flowMicroskill, flowPast, flowSeen, flowShot, flowShow, giveByPerson, letByPerson, resumeRun, sayByPerson, setPlaces, stopRun, swapExpert, tellByPerson } from "./run";
 
 /** Files put beside the user's words, as the window tells of them. */
 const puts = (v: unknown): FlowPut[] => (Array.isArray(v) ? v as FlowPut[] : []).map((f) => ({ path: String(f?.path ?? ""), ...(Number(f?.sec) > 0 ? { sec: Number(f.sec) } : {}),
@@ -35,6 +38,10 @@ export function registerFlowIpc() {
   // the first lines of a text of the tab, for its small picture in a step
   ipcMain.handle("flow-lines", (_e, id: string, file: string) => { const t = tabs.get(String(id)); return t && inFolder(t.home, String(file)) ? firstLines(String(file)) : []; });
   ipcMain.handle("flow-microskill", (_e, id: string, name: string) => flowMicroskill(String(id), String(name)));
+  // the experts of the scheme: the card one came with, for the user to read; it becomes theirs; another one takes the place of one
+  ipcMain.handle("flow-expert-card", (_e, id: string, expert: string) => carriedWords(flowFolder(String(id)), String(expert)));
+  ipcMain.handle("flow-expert-add", (_e, id: string, expert: string) => { const why = takeOver(flowFolder(String(id)), String(expert)); expertsChanged(); return why; });
+  ipcMain.handle("flow-expert-swap", (_e, id: string, expert: string, by?: string) => swapExpert(String(id), String(expert), by ? String(by) : undefined));
   ipcMain.on("flow-reveal", (_e, id: string, file: string) => { const t = tabs.get(String(id)); if (t && inFolder(t.home, String(file))) shell.showItemInFolder(String(file)); });
   ipcMain.on("flow-show", (_e, id: string, no: number) => flowShow(String(id), Number(no)));
   ipcMain.on("flow-close", (_e, id: string, no: number) => flowClose(String(id), Number(no)));

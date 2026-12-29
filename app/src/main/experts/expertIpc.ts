@@ -5,6 +5,7 @@ import { win } from "../core/appState";
 import { log } from "../core/log";
 import { uiLang } from "../core/strings";
 import { microskillList } from "../flow/microskills";
+import { flowExpertsNew } from "../flow/run";
 import { claudeVersionNow } from "../members/programs";
 import { deleteExpert, saveExpert, switchExpert } from "./cards";
 import { consultsOf, stopConsult } from "./consults";
@@ -14,7 +15,9 @@ import { programOf } from "./turn";
 
 /** The page does not wait longer for the lists of models: they come after it. */
 const SOON_MS = 150;
-const tell = (l: ExpertInfo[]) => win?.webContents.send("experts", l);
+const tell = (l: ExpertInfo[]) => { win?.webContents.send("experts", l); flowExpertsNew(); };
+/** The list is another one: the page and the schemes hear it. */
+export const expertsChanged = () => show();
 const show = () => void expertList().then(tell).catch((e) => log(`experts: ${e}`));
 
 /** Which programs are there, as the window was told last: one that was installed or removed changes who can be asked. */

@@ -1,5 +1,5 @@
 // A scheme and its run told in words, for the AIs: they do not see the Workflow frame.
-import type { FlowAi, FlowArrow, FlowBuild, FlowCall, FlowCopy, FlowFault, FlowGiven, FlowPlaces, FlowRun, FlowScheme } from "../../flowTypes";
+import type { FlowAi, FlowArrow, FlowBuild, FlowCall, FlowCopy, FlowFault, FlowGiven, FlowPlaces, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes";
 import { begin, give, givenOf, holds, squareOf, toAsk, waysOut } from "./engine";
 import { above, allAis, allSquares, doneBy, seatOf, stagesAround, stagesInOrder } from "./graph";
 
@@ -8,6 +8,7 @@ export const SORT = { ...KIND, program: "programs" };
 /** A square by its participant and what it does. */
 export const label = (s: FlowScheme, id: string) => { const q = squareOf(s, id); return q ? `"${q.each ? "for each" : doneBy(q) || "user"}: ${q.what}"` : id; };
 
+const label_ = (q: FlowSquare) => `"${doneBy(q)}: ${q.what}"`;
 const arrowLine = (s: FlowScheme, a: FlowArrow) => `${label(s, a.from)} -> ${label(s, a.to)} [${a.parcel}]` +
   [a.back ? "back" : "", a.context ? "context, wakes nobody" : "", a.rounds ? `at most ${a.rounds} round(s), then ${[a.then!, ...(a.thenAlso ?? [])].map((x) => label(s, x)).join(" and ")}` : "", a.button ? `button "${a.button}"` : ""]
     .filter(Boolean).map((x) => `, ${x}`).join("");
@@ -25,6 +26,8 @@ export function schemeWords(s: FlowScheme): string {
     ...s.arrows.map((a) => arrowLine(s, a)),
     ...allSquares(s).flatMap((q) => (q.gate ? [`"Focus: ${q.what}" is a gate: while something it found is open the work goes back with [${q.gate.back}]; what its author disputes, or the user lets be, goes on with [${q.gate.on}].`] : q.code?.gives ? [`"Focus: ${q.what}" only says what it found, in [${q.code.gives}]; it sends nothing back.`] : [])),
     ...allSquares(s).flatMap((q) => (q.sees ? [`"${doneBy(q)}: ${q.what}" sees only what it is handed: what came, what is in its shows and what the user says in its own chat. Words to the whole run do not reach it; when it asks you, do not tell it of the rest.`] : [])),
+    ...allSquares(s).flatMap((q) => (q.expert ? [`${label_(q)} is a step the expert "${q.expert}" does itself: several strong AIs think it over, minutes and a good deal of the limits each time. It gives words alone.`] : [])),
+    ...allSquares(s).flatMap((q) => (q.advice ?? []).map((x) => `${label_(q)} ${x.must ? `HAS TO ask the expert "${x.expert}" in every call: nothing is taken before its answer is there` : `may ask the expert "${x.expert}"`}.`)),
     ...allSquares(s).flatMap((q) => (q.microskills ? [`"${doneBy(q)}: ${q.what}" is handed with every call the microskill${q.microskills.length > 1 ? "s" : ""} ${q.microskills.join(", ")}.`] : [])),
     ...allSquares(s).flatMap((q) => (q.team ? [`"${q.team.join(" + ")}: ${q.what}" is done together: they talk it over in a chat of their own, up to ${q.says} messages a call, ${q.who} gives the common result.${q.blind ? " First each says what it sees alone, then all of that is opened to all." : ""}`] : [])),
     ...s.squares.flatMap((q) => (q.each ? [`Inside "for each: ${q.what}", for every file or line of [${q.each.of}], ${q.each.atOnce} at once; one of them is [${q.each.item}]; all that comes out is [${q.each.all}]${q.each.scheme.ais.length ? `; each has AIs of its own: ${aiWords(q.each.scheme.ais)}` : ""}:`,
@@ -42,7 +45,7 @@ export const givenWords = (g: FlowGiven, n = 600) => `[${g.parcel}] round ${g.ro
 
 const callWords = (s: FlowScheme, c: FlowCall) => `call ${c.id}, ${label(s, c.square)}: ` +
   (c.state === "done" ? "done" : c.trouble ? `stands (${c.trouble.k}): ${cut(c.trouble.text, 400)}` : c.state === "waiting" ? (c.place ? (c.place.kind === "memory" ? `waits for memory: ${((c.place.free ?? 0) / 1024 ** 3).toFixed(1)} GB are free, 2 are needed beside the others at work; it begins by itself` : `waits for a place: as many ${SORT[c.place.kind]} are at work as may be at once`) : "waits for its participant to be free")
-    : squareOf(s, c.square)!.who ? "at work" : "waits for the user");
+    : c.advice?.some((x) => x.state === "asked") ? `waits for the advice of ${[...new Set(c.advice.filter((x) => x.state === "asked").map((x) => `${x.expert} (question #${x.no})`))].join(", ")}` : squareOf(s, c.square)!.who ? "at work" : "waits for the user");
 const said = (r: FlowRun, c: FlowCall) => { const all = (r.chats?.[c.square]?.says ?? []).filter((x) => x.call === c.id); return all.length && c.state !== "done" ? `\n    its chat, ${all.length} message(s), the last: ${all.slice(-3).map((x) => `${x.from || "the user"}: ${cut(x.text.replace(/\s+/g, " "), 160)}${x.files ? ` [${x.files.map((f) => f.path).join(", ")}]` : ""}`).join(" | ")}` : ""; };
 /** One of several runs in a line. */
 export const copyWords = (c: FlowCopy) => `- run ${c.no}, copy ${c.copy} "${c.title}": ${c.state === "running" ? `${c.place === "memory" ? "waits for memory" : c.place ? `waits for a place among the ${SORT[c.place]}` : "at work"}, ${c.doing || "just begun"}` : c.state === "done" ? "finished" : c.state === "cut" ? (c.wakes ? "about to go on by itself, Focus has just been opened" : "interrupted") : "stopped"}` +
@@ -101,7 +104,7 @@ export function trial(whole: FlowScheme): string {
       lines.push(`${k + 1}. ${label(s, c.square)} got ${came}, gives [${pick}]`);
     }
     if (r.state === "running") lines.push(`…still going after ${MOST} calls: the count below is not whole`); else lines.push("The work left the block.");
-    for (const c of r.calls) if (c.state !== "waiting" && !c.square.startsWith("each/")) { const q = squareOf(s, c.square)!; for (const n of q.team ?? [q.who || "the user"]) { const who = seatOf(s, q, n); times.set(who, (times.get(who) ?? 0) + 1); } }
+    for (const c of r.calls) if (c.state !== "waiting" && !c.square.startsWith("each/")) { const q = squareOf(s, c.square)!; for (const n of q.team ?? [q.expert ? doneBy(q) : q.who || "the user"]) { const who = seatOf(s, q, n); times.set(who, (times.get(who) ?? 0) + 1); } }
     if (s !== whole) return { title, lines: lines.map((l) => (l === "The work left the block." ? "It is through." : l)), ok: r.state === "done" };
     if (times.has("code")) { const n = times.get("code")!; times.delete("code"); times.set("Focus (no AI)", n); }
     lines.push(`Calls on this way${s.squares.some((q) => q.each) ? ` (a "for each" counted with ${TWO} things)` : ""}: ${[...times].map(([who, n]) => `${who} ${n}`).join(", ")}. An estimate: in a run the answers choose the way.`);

@@ -37,18 +37,19 @@ builder.Services
     .WithTools<TemplateTools>()
     .WithTools<ToolTools>()
     .WithTools<ExpertTools>()
-    // A participant of a workflow has two tools of its own, the AIs of the chat have the rest.
+    // A participant of a workflow has two tools of its own (with those of the experts where its scheme lets it ask them), the AIs of the chat have the rest.
     // A tab whose branch folder was switched to another branch outside Focus: every tool answer ends with the warning
     // (open_branch, use_project and jump_here are the ways out, their answers say what happens).
     .WithRequestFilters(f => f.AddListToolsFilter(next => async (request, ct) =>
     {
         var result = await next(request, ct);
-        var worker = IsWorker(request.Services);
-        result.Tools = [.. result.Tools.Where(t => FlowTools.Allowed(t.Name, worker))];
+        var (worker, asks) = WhoAsks(request.Services);
+        result.Tools = [.. result.Tools.Where(t => FlowTools.Allowed(t.Name, worker, asks))];
         return result;
     }).AddCallToolFilter(next => async (request, ct) =>
     {
-        if (!FlowTools.Allowed(request.Params?.Name, IsWorker(request.Services))) return FlowTools.Refused;
+        var (worker, asks) = WhoAsks(request.Services);
+        if (!FlowTools.Allowed(request.Params?.Name, worker, asks)) return FlowTools.Refused;
         var result = await next(request, ct);
         if (request.Params?.Name is "open_branch" or "use_project" or "jump_here" || request.Services is not { } sp) return result;
         var tab = sp.GetService<IHttpContextAccessor>() is { } http ? new TabContext(http).Tab : null;
@@ -57,7 +58,7 @@ builder.Services
         return result;
     }));
 
-static bool IsWorker(IServiceProvider? sp) => sp?.GetService<IHttpContextAccessor>() is { } http && new TabContext(http).Worker;
+static (bool Worker, bool Asks) WhoAsks(IServiceProvider? sp) => sp?.GetService<IHttpContextAccessor>() is { } http && new TabContext(http) is { Worker: true } c ? (true, c.WorkerAsks) : (false, false);
 
 var app = builder.Build();
 // Only programs of this computer get in. A web page in a browser reaches 127.0.0.1 too, but it is told by its Origin (the

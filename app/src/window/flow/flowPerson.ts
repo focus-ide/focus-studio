@@ -10,6 +10,7 @@ import { seenOf } from "../modelShots.js";
 import type { PicPack } from "../pictureDrum.js";
 import { type Remark, withLine } from "../remarks.js";
 import { aiMark } from "../subs.js";
+import { expertMark } from "./flowDiscs.js";
 import { extOf, type Thing, thingsIn } from "../things.js";
 import type { FlowApi } from "./flowApi.js";
 import type { AddedFile, Draft } from "./flowDrafts.js";
@@ -185,8 +186,8 @@ export class PersonSquare {
     body.hidden = true;
     line.append(...all.map(({ q, given }) => {
       const b = h("button", ""), plain = wordsOf(given), first = plain.split(/\r?\n/)[0], short = first.length > WORD ? `${first.slice(0, WORD).trimEnd()}…` : first;
-      b.append(aiMark({ kind: handAt(this.s, q, q.who)?.ai.kind ?? "claude" }), h("span", "", short));
-      b.title = `${q.who}: ${given.parcel}`;
+      b.append(q.expert ? expertMark() : aiMark({ kind: handAt(this.s, q, q.who)?.ai.kind ?? "claude" }), h("span", "", short));
+      b.title = `${q.expert ? t("flow.expert") : q.who}: ${given.parcel}`;
       if (plain === short) b.classList.add("all"); else b.addEventListener("click", () => {
         const on = !b.classList.contains("on");
         for (const x of Array.from(line.children)) x.classList.toggle("on", x === b && on);

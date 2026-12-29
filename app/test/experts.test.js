@@ -140,7 +140,19 @@ test("all three answer: the one who asked gets it, nobody else; the programs may
   assert.deepEqual([set.permissions.ask, set.permissions.deny.includes("write_file(*)"), set.permissions.deny.includes("command(*)"), set.permissions.deny.includes("mcp(*)"), set.permissions.allow], [[], true, true, true, ["read_url(*)", `read_file(${t.home})`]]);
   assert.match(gemini.hooks, /\/expert/);
   for (const [name, ok] of [["read_file", true], ["search_web", true], ["run_command", false], ["write_file", false], ["ask_question", false], ["invoke_subagent", false], ["call_mcp_tool", false], ["read_resource", false], ["", false]])
-    assert.equal(turn.expertHook(JSON.stringify({ toolCall: { name } })) === "{}", ok, name);
+    assert.equal(turn.expertHook(JSON.stringify({ toolCall: { name } }), "") === "{}", ok, name);
+});
+
+test("a Gemini at work reads what the question opened; the rest its hook refuses, so that its turn goes on; afterwards it may read nothing", async () => {
+  const t = open("ex9"), may = (args, no) => turn.expertHook(JSON.stringify({ toolCall: { name: "read_file", args } }), no);
+  does({ gemini: { hang: "first" } });
+  await ask("ex9");
+  await until(() => called().some((c) => c.kind === "gemini"), "it has begun");
+  const no = /expert\?t=(\d+)/.exec(called().find((c) => c.kind === "gemini").hooks)[1];
+  assert.equal(may({ Path: path.join(t.home, "notes", "a.md") }, no), "{}");
+  for (const p of [path.join(path.dirname(t.home), "other.txt"), path.join(t.home, "..", "x"), "file:///etc/passwd"]) assert.match(may({ Path: p }, no), /"deny".*outside of what you may read/, p);
+  consults.stopConsult("ex9", 1);
+  await until(() => may({ Path: path.join(t.home, "a.md") }, no) !== "{}", "its folders are closed with it");
 });
 
 test("the same experts go on with their conversations at the next question; one that is lost is told all of it; let go, they begin anew", async () => {

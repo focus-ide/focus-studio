@@ -24,6 +24,8 @@ export class Consults {
   set(list: Consult[]) { this.list = list; this.view?.draw(); this.onChange?.(); }
   /** The consultation an AI waits for now. */
   waits(mid: string): Consult | undefined { return this.of(mid).find((c) => c.asks.some(goes)); }
+  /** Some are being held now, whoever asked. */
+  get going(): boolean { return this.list.some((c) => c.asks.some(goes)); }
   has(mid: string): boolean { return this.of(mid).some((c) => c.asks.length); }
   all(): { c: Consult; a: ConsultAsk }[] { return this.list.flatMap((c) => c.asks.map((a) => ({ c, a }))); }
   of(mid: string): Consult[] { return this.list.filter((c) => c.by.id === mid); }
@@ -113,7 +115,7 @@ class ConsultView {
     if (key === this.drawn) return;
     this.drawn = key;
     const by = this.members?.get(c.by.id);
-    this.title.replaceChildren(whoLine(t("cons.title", { who: by ? fullName(by) : c.by.name, expert: c.expert.name }), by ? [by] : []));
+    this.title.replaceChildren(whoLine(t(c.by.step ? "cons.titleStep" : "cons.title", { who: by ? fullName(by) : c.by.name, expert: c.expert.name }), by ? [by] : []));
     this.seats.replaceChildren(...a.seats.map((s) => {
       const el = whoEl(s, `cons-seat ${s.state}`), word = s.state === "thinks" ? t("cons.thinks") : s.state === "out" ? (s.why ? t("cons.out", { why: s.why }) : t("cons.outNo")) : s.state === "waits" && goes(a) ? t("cons.waits") : "";
       if (word) el.append(h("small", "", word));

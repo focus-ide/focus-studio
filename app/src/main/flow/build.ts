@@ -7,7 +7,7 @@ import type { FlowAi, FlowAt, FlowBuild, FlowCall, FlowCode, FlowContent, FlowFa
 import type { MemberKind } from "../../tabTypes";
 import type { Report } from "../tools/toolReport";
 import { failures } from "./failures";
-import { above, checkedBy, CODE, doneBy, EACH, judgesWork, leapt, markBack, placesOf, reach, stagesAround, wakersOf, withThen } from "./graph";
+import { above, checkedBy, CODE, doneBy, EACH, EXPERT, judgesWork, leapt, markBack, placesOf, reach, stagesAround, wakersOf, withThen } from "./graph";
 
 /** What the scheme's code is told of a call, and what it may say to it. */
 export interface CallView { id: number; n: number; came: FlowGiven[]; last(parcel: unknown): FlowGiven | undefined; all(parcel: unknown): FlowGiven[]; /** Of the last finished run of this workflow in the tab. */ before(parcel: unknown): FlowGiven | undefined }
@@ -54,6 +54,7 @@ class AllRef { constructor(readonly name: string) {} }
 class SquareRef { constructor(readonly id: string, readonly label: string) {} }
 class AiRef { constructor(readonly name: string, readonly ai: FlowAi) {} }
 class StageRef { constructor(readonly name: string) {} }
+class ExpertRef { constructor(readonly expert: string) {} }
 
 /** What a scheme's code may ask Node for: reading the tab's folder and plain helpers. */
 const MODULES = /^(node:)?(fs|fs\/promises|path|crypto|zlib|util|url|buffer|assert)$/;
@@ -112,7 +113,7 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
     return undefined;
   };
   const what = (v: unknown) => (v instanceof SquareRef ? `the square ${v.label}` : v instanceof ParcelRef ? `the parcel [${v.name}]`
-    : v && typeof v === "object" && "does" in v ? "a participant (its square is what participant.does(...) returns)" : quote(v));
+    : v instanceof ExpertRef ? "an expert (its step is what expert.does(...) returns)" : v && typeof v === "object" && "does" in v ? "a participant (its square is what participant.does(...) returns)" : quote(v));
 
   const content = (v: unknown, where: string, usual: FlowContent): FlowContent => {
     if (v === undefined) return usual;
@@ -186,6 +187,12 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
       return [];
     });
   };
+  /** Whom the AIs of a square may ask for advice, and whom they have to. */
+  const adviceOf = (may: unknown, must: unknown, where: string): FlowSquare["advice"] => {
+    const read = (v: unknown, key: string) => (v === undefined ? [] : [v].flat()).flatMap((x) => { if (x instanceof ExpertRef) return [x.expert]; bad(`${where}: ${key} is a list of experts, the values that flow.expert(...) returned: { ${key}: [council] }; got ${what(x)}.`); return []; });
+    const has = new Set(read(must, "mustAsk"));
+    return [...new Set([...has, ...read(may, "asks")])].map((expert) => ({ expert, ...(has.has(expert) ? { must: true as const } : {}) }));
+  };
   const later = (where: string) => () => { bad(`${where} is not in this version of Focus.`); return dummy; };
   const dummy: unknown = new Proxy(function () { /* stands for what is not there, so that the rest is read too */ }, { get: (_t, k) => (k === Symbol.toPrimitive ? () => "" : dummy), apply: () => dummy });
 
@@ -199,7 +206,7 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
   const does = (who: string, ais: FlowAi[] = [], team?: { all: string[]; says: number }) => (w: unknown, o?: unknown) => {
     const called = team?.all.join(" + ") ?? who, where = "does", text = name(w, where), plain = `${called}/${text}`, twin = casts.find((x) => x.q.id === plain);
     // (two participants of one name in two blocks may do things of one name)
-    const id = twin && ais.length && !ais.some((a) => twin.ais.includes(a)) ? `${plain} @ ${around(cur, stage)[0]}` : plain, label = `"${called || "user"}: ${text}"`, v = options(o, who ? ["shows", "sees", "microskills"] : ["shows", "main", "wait", "then"], where), shows = v.shows, skills: unknown[] = [v.microskills ?? []].flat(), only = seesOf(v.sees, `${where}, ${label}`), main = v.main === undefined ? undefined : parcelName(v.main, "does, main");
+    const id = twin && ais.length && !ais.some((a) => twin.ais.includes(a)) ? `${plain} @ ${around(cur, stage)[0]}` : plain, label = `"${called || "user"}: ${text}"`, v = options(o, who ? ["shows", "sees", "microskills", "asks", "mustAsk"] : ["shows", "main", "wait", "then"], where), shows = v.shows, skills: unknown[] = [v.microskills ?? []].flat(), only = seesOf(v.sees, `${where}, ${label}`), main = v.main === undefined ? undefined : parcelName(v.main, "does, main");
     let wait: FlowSquare["wait"];
     if (v.wait !== undefined || v.then !== undefined) {
       const m = /^(\d+)\s*(m|h|d)$/.exec(String(v.wait ?? "")), then = parcelName(v.then, "does, then"), p = all.find((x) => x.name === then)?.content;
@@ -208,9 +215,11 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
       if (m && then) wait = { ms: Number(m[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[m[2] as "m" | "h" | "d"], then };
     }
     if (shows !== undefined && !Array.isArray(shows)) bad(`does: shows is a list of parcels; got ${quote(shows)}.`);
+    const advice = who ? adviceOf(v.asks, v.mustAsk, `does, ${label}`)! : [];
+    if (advice.length && (only || shut())) bad(`does, ${label}: it sees only what it is handed (sees: "only"), and an expert reads the tab's folder: through its answer the rest would come in. Take asks and mustAsk away, or sees. To have such a work checked put an expert's own step after it: council.does("checks it").`);
     if (skills.some((x) => typeof x !== "string" || !x)) bad(`does: microskills is a list of names, ["3d-concept"]; got ${quote(v.microskills)}.`); // (whether there are such ones is looked at where they lie, scheme.ts)
     const q: FlowSquare = { id, who, what: text, shows: (Array.isArray(shows) ? shows : []).filter((p) => !(p instanceof AllRef)).flatMap((p) => parcelName(p, "does, shows") ?? []),
-      ...(Array.isArray(shows) && shows.some((p) => p instanceof AllRef) ? { showsAll: shows.flatMap((p) => (p instanceof AllRef ? [p.name] : [])) } : {}), ...(main ? { main } : {}), ...(wait ? { wait } : {}), ...(only || (ais.length && shut()) ? { sees: "only" as const } : {}), ...(team ? { team: team.all, says: team.says } : {}), ...(skills.length ? { microskills: [...new Set(skills.map(String))] } : {}), at: placeOf() ?? { line: 1, col: 1 } };
+      ...(Array.isArray(shows) && shows.some((p) => p instanceof AllRef) ? { showsAll: shows.flatMap((p) => (p instanceof AllRef ? [p.name] : [])) } : {}), ...(main ? { main } : {}), ...(wait ? { wait } : {}), ...(only || (ais.length && shut()) ? { sees: "only" as const } : {}), ...(team ? { team: team.all, says: team.says } : {}), ...(skills.length ? { microskills: [...new Set(skills.map(String))] } : {}), ...(advice.length ? { advice } : {}), at: placeOf() ?? { line: 1, col: 1 } };
     if (known(id)) bad(`does: ${label} is there already. Two squares of one participant need different words.`); else put(q, ais);
     const on = (kind: "call" | "give", key: "asks" | "checks") => (fn: unknown) => {
       if (typeof fn !== "function") return bad(`${kind === "call" ? "onCall" : "onGive"} takes a function; got ${quote(fn)}.`);
@@ -219,6 +228,15 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
       q[key] = true;
     };
     return Object.assign(new SquareRef(id, label), { onCall: on("call", "asks"), onGive: on("give", "checks"), run: later("square.run"), face: later("square.face") });
+  };
+  /** A step an expert does itself: it is handed what came, thinks it over and gives one parcel. */
+  const expertDoes = (expert: string) => (w: unknown, o?: unknown) => {
+    const where = "expert.does", text = name(w, where), id = `${EXPERT}/${text}`, label = `"expert ${expert}: ${text}"`, v = options(o, ["shows"], where), shows = v.shows;
+    if (shows !== undefined && !Array.isArray(shows)) bad(`${where}: shows is a list of parcels; got ${quote(shows)}.`);
+    if (shut()) bad(`${where}, ${label}: in a part of the work that sees only what it is handed (sees: "only") an expert has no step: it reads the tab's folder. Put it outside of that part.`);
+    const list = Array.isArray(shows) ? shows : [], q: FlowSquare = { id, who: EXPERT, what: text, expert, shows: list.filter((p) => !(p instanceof AllRef)).flatMap((p) => parcelName(p, `${where}, shows`) ?? []), ...(list.some((p) => p instanceof AllRef) ? { showsAll: list.flatMap((p) => (p instanceof AllRef ? [p.name] : [])) } : {}), at: placeOf() ?? { line: 1, col: 1 } };
+    if (known(id)) bad(`${where}: ${label} is there already. Two steps of experts need different words.`); else put(q);
+    return new SquareRef(id, label);
   };
   /** {file:Name}, {files:Name}, and of a parcel with sorts of files {file:Name:sort}. */
   const fileWord = (w = "") => all.some((p) => p.name === w) || !!all.find((p) => p.name === w.slice(0, w.lastIndexOf(":")))?.content.roles?.some((x) => x.role === w.slice(w.lastIndexOf(":") + 1));
@@ -356,7 +374,7 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
     const ai: FlowAi = { name: own, kind: k ?? "claude", prompt, ...(str("model") ? { model: str("model") } : {}), ...(str("effort") ? { effort: str("effort") } : {}),
       ...(tier ? { tier } : {}), ...(memory === "call" || memory === "item" ? { memory } : {}), ...(Number(v.copies) > 1 ? { copies: Number(v.copies) } : {}), ...(allow.length ? { allow } : {}), ...(v.mcp === false ? { bare: true as const } : {}), ...(home ? { home } : {}), at: placeOf() ?? { line: 1, col: 1 } };
     const other = [...homes].find(([a, l]) => a.name === own && (l.includes(here[0]) || here.includes(l[0])));
-    if ([CODE, EACH, "focus"].includes(own.toLowerCase())) bad(`${where}: "${own}" is what the squares without an AI are called: give this one another name.`);
+    if ([CODE, EACH, EXPERT, "focus"].includes(own.toLowerCase())) bad(`${where}: "${own}" is what the squares without an AI are called: give this one another name.`);
     else if (other) bad(`${where}: there is an AI "${own}" already${other[1][0] === here[0] ? "" : `, ${homeWords(other[1][0])}`}: give this one another name. (Two of one name are two AIs when neither lives in the reach of the other, in two stages side by side.)`);
     else { homes.set(ai, here); sc.ais.push(ai); if (memory) memories.set(ai, memory); }
     return Object.assign(new AiRef(own, ai), { does: does(own, [ai]) });
@@ -415,6 +433,12 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
   };
   const flow = {
     folder,
+    /** Strong AIs that give advice, by the id of their card; whether there is such a one is looked at where the cards are (flowExperts.ts). */
+    expert: (n: unknown) => {
+      const id = name(n, "flow.expert");
+      if (id && !/^[a-z0-9][a-z0-9-]*$/.test(id)) bad(`flow.expert: the id of an expert has small Latin letters, digits and "-" (expert_help tells the ids); got ${quote(n)}.`);
+      return Object.freeze(Object.assign(new ExpertRef(id), { does: expertDoes(id) }));
+    },
     block: (n: unknown, o?: unknown) => {
       if (s.block) { bad("A second block is not in this version of Focus: a scheme has one."); return dummy; }
       if (o !== undefined) bad("flow.block takes the name alone in this version of Focus.");
@@ -471,6 +495,11 @@ function whole(s: FlowScheme, around?: FlowScheme): FlowFault[] {
   }
   for (const q of s.squares) if (q.sees) for (const p of near) if (p.content.folder && ([...q.shows, ...(q.showsAll ?? [])].includes(p.name) || withThen(s.arrows).some((a) => a.parcel === p.name && (a.to === q.id || a.from === q.id))))
     out.push({ ...q.at, text: `${label(q)} sees only what it is handed, and [${p.name}] is a folder that is read where it lies: its place would tell the rest. Hand over files instead.` });
+  // an expert says something, it makes nothing
+  for (const q of s.squares) if (q.expert) for (const p of new Set(s.arrows.flatMap((a) => (a.from === q.id ? [a.parcel] : [])))) {
+    const c = near.find((x) => x.name === p)?.content ?? {}, holds = c.folder ? "a folder" : c.roles || c.files?.[0] ? "files" : c.pick ? "a choice" : "";
+    if (holds) out.push({ ...q.at, text: `${label(q)} gives words alone, and [${p}] holds ${holds}. Let it say what it thinks in { text: true } or block.review(...), and a participant make the rest of it.` });
+  }
   for (const q of s.squares) if (q.code?.join) out.push(...wrongJoin(s, q, q.code.join, near));
   for (const q of s.squares) if (q.code?.tool?.pass) out.push(...wrongTool(s, q, q.code.tool, near));
   for (const q of s.squares) if (q.gate || q.code?.gives) out.push(...wrongCheck(s, q, near));
@@ -618,7 +647,7 @@ export function faultOf(e: unknown, source: string, inRun = false): FlowFault {
   let text = err.message.split("\n").map((l) => l.trim()).filter(Boolean)[0] ?? "error", at = placeOf(stack);
   if (/import statement|Unexpected token 'export'/.test(text)) text += ". The file has one `export default` and no imports; Node's fs and path come with require(...).";
   if (!at && err.name !== "TypeError") { const m = /\[(?:[^\]:]*:)?(\d+):(\d+)\]/.exec(stack); if (m) at = { line: Number(m[1]), col: Number(m[2]) }; }
-  if (!inRun && /is not a function|Cannot read prop/.test(text)) text += ". flow: block, folder. block: start, end, input, parcel, review, ai, team, person, code, join, each, all, stage, result, arrow. A stage: ai, stage. A participant: does. A square: onCall, onGive.";
+  if (!inRun && /is not a function|Cannot read prop/.test(text)) text += ". flow: block, expert, folder. An expert: does. block: start, end, input, parcel, review, ai, team, person, code, join, each, all, stage, result, arrow. A stage: ai, stage. A participant: does. A square: onCall, onGive.";
   const line = at && source.split("\n")[at.line - 1]?.trim();
   return { ...at, text: `${err.name === "Error" ? "" : `${err.name}: `}${text}${line ? ` In: ${line.slice(0, 100)}` : ""}` };
 }

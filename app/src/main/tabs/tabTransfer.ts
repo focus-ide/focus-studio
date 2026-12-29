@@ -6,6 +6,7 @@ import { readTabState, saveTimers, tabStates, writeTabState } from "../chat/chat
 import { win } from "../core/appState";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
+import { expertsAlong } from "../flow/flowExperts";
 import { goAlong } from "../flow/microskills";
 import { keepRuns } from "../flow/run";
 import { downloads } from "../core/downloads";
@@ -123,7 +124,8 @@ async function exportToZip(dir: string, withMemory: boolean, parts: PartChoice[]
     if (again.response) return {};
   }
   try {
-    const x = await stoppable(job, (stop) => TabArchive.exportTab({ dir: d, out, title, withMemory, parts, runs, more: goAlong(d), homes: agentHomes(), focusVersion: app.getVersion(), onProgress: transferProgress(job), stop }));
+    const more = [...goAlong(d), ...await expertsAlong(d)];
+    const x = await stoppable(job, (stop) => TabArchive.exportTab({ dir: d, out, title, withMemory, parts, runs, more, homes: agentHomes(), focusVersion: app.getVersion(), onProgress: transferProgress(job), stop }));
     transferFiles.add(out);
     const notes: string[] = [];
     if (x.left.length) notes.push(tr("transfer.runsLeft", { names: x.left.join(", ") }));

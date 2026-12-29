@@ -4,12 +4,14 @@ using ModelContextProtocol.Server;
 
 namespace Focus.Server;
 
-/// <summary>The experts: strong AIs, one or a team, that an AI of the chat asks for advice. Focus itself starts them and carries their words.</summary>
+/// <summary>The experts: strong AIs, one or a team, that an AI of the chat, or a participant of a workflow at a step that says so, asks for advice. Focus itself starts them and carries their words.</summary>
 [McpServerToolType]
 public sealed class ExpertTools(TabContext ctx)
 {
     /// <summary>The first look at the models the programs offer takes its time.</summary>
     static readonly TimeSpan Longest = TimeSpan.FromSeconds(55);
+
+    public static bool Has(string? tool) => tool is "expert_help" or "ask_expert" or "expert_answer" or "release_expert";
 
     async Task<string> Ask(string action, JsonObject args)
     {

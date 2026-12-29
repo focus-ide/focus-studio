@@ -16,6 +16,7 @@ export interface Microskill { dir: string; spec: Spec; texts: Record<string, { n
 export const COPY = "microskills.md", INSIDE = "microskills";
 export const isId = (id: string) => /^[a-z0-9][a-z0-9-]*$/.test(id);
 const own = () => path.join(ownPlugins(), "microskill");
+export const ownMicroskills = own;
 /** Where they are looked for, the first that has the name counts. folder: the scheme's own. */
 const roots = (folder?: string) => [...(folder ? [path.join(folder, INSIDE)] : []), own(), path.join(builtinPluginsDir(), "microskill")];
 const idsIn = (root: string): string[] => { try { return fs.readdirSync(root).filter((n) => isId(n) && isDir(path.join(root, n))).sort(); } catch { return []; } };

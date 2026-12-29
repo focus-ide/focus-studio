@@ -95,7 +95,7 @@ async function ask(m: Outsider, id: string, msg: any): Promise<Reply> {
   if (typeof files === "string") return no(files);
   let r: Awaited<ReturnType<typeof askExpert>>;
   try { r = isOn(id) ? await askExpert(m, id, question, files, minutes) : ""; } catch (e) { r = e instanceof Error ? e.message : String(e); }
-  if (typeof r === "string") return no(`Not asked${r ? `: ${r}` : `: "${id}" is switched off`}\n\n${await help("", `${COMMAND} ask`)}`);
+  if (typeof r === "string") return no(`Not asked${r ? `: ${r}` : `: "${id}" is switched off`}\n\n${await help("", undefined, `${COMMAND} ask`)}`);
   return { ...yes(`${begun(r, minutes)} The answer: answer ${r.no} --as "${m.name}" --wait`), no: r.no };
 }
 function answer(m: Outsider, n: number): Reply {
@@ -109,7 +109,7 @@ export async function outsideCall(msg: any): Promise<Reply> {
   const name = String(msg?.as ?? "").replace(/\s+/g, " ").trim().slice(0, NAME_MOST) || tr("exp.outsider"), id = String(msg?.name ?? "").trim(), n = Number(msg?.number);
   const m: Outsider = { host: outside(), id: name, name, dirs: texts(msg?.dirs).map((d) => path.resolve(d)) };
   switch (msg?.action) {
-    case "list": return yes(await help("", `${COMMAND} ask`));
+    case "list": return yes(await help("", undefined, `${COMMAND} ask`));
     case "ask": return ask(m, id, msg);
     case "answer": return answer(m, n);
     case "stop": {

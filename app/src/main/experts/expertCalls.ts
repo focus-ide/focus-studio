@@ -3,6 +3,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { inFolder, projectKey } from "../core/folders";
 import { home } from "../core/processes";
+import { answerForWorker, askByWorker, expertsFor, releaseByWorker } from "../flow/run";
 import { aiOf, homeOf, type Member, projectDirs, TAB_GONE, tabs } from "../tabs/tabs";
 import { card, isOn } from "./cards";
 import { askExpert, MINUTES, ownAsk, release } from "./consults";
@@ -20,9 +21,9 @@ export function expertWords(): string {
     `release_expert(expert) once the subject is closed. expert_help(name) tells more. There are: ${all.map((x) => `${x.id} - ${x.about}`).join("; ")}.`;
 }
 
-/** Which can be asked now, or all about one. Always as it is at this moment: what an AI's rules say may be old. by: with what one asks. */
-export async function help(id: string, by = "ask_expert"): Promise<string> {
-  const all = (await expertList()).filter((x) => x.on), team = (x: (typeof all)[number]) => x.seats.map((s) => `${s.name}${s.effort ? `, ${s.effort}` : ""}${s.missing ? ` (cannot come: ${s.missing})` : ""}`).join("; ");
+/** Which can be asked now, or all about one. Always as it is at this moment: what an AI's rules say may be old. only: of a participant of a workflow, those of its step; by: with what one asks. */
+export async function help(id: string, only?: string[], by = "ask_expert"): Promise<string> {
+  const all = (await expertList()).filter((x) => x.on && (!only || only.includes(x.id))), team = (x: (typeof all)[number]) => x.seats.map((s) => `${s.name}${s.effort ? `, ${s.effort}` : ""}${s.missing ? ` (cannot come: ${s.missing})` : ""}`).join("; ");
   const one = all.find((x) => x.id === id), can = all.filter((x) => !x.why), not = all.filter((x) => x.why);
   if (one) {
     return [`${one.id}: ${one.name}. ${one.about}`, ...(one.why ? [`Cannot be asked now: ${one.why}`] : []), `Who thinks: ${team(one) || "nobody"}.`,
@@ -57,13 +58,14 @@ async function ask(m: Member, id: string, question: string, list: string[], minu
   const files = questionFiles(question, list, minutes, [homeOf(m), ...projectDirs(m)], `Give full paths, or paths from the tab's folder (${homeOf(m)}).`, "Copy it into the tab's folder and name it there.");
   if (typeof files === "string") return files;
   let r: Awaited<ReturnType<typeof askExpert>>;
-  try { r = isOn(id) ? await askExpert(m, id, question, files, minutes) : ""; } catch (e) { r = said(e); }
+  if (m.worker) { r = await askByWorker(m.tab.id, m.id, id, question, files, minutes); if (typeof r === "string") return `Not asked: ${r}.`.replace(/\.\.$/, "."); }
+  else try { r = isOn(id) ? await askExpert(m, id, question, files, minutes) : ""; } catch (e) { r = said(e); }
   if (typeof r === "string") return `Not asked${r ? `: ${r}` : `: "${id}" is switched off`}\n\n${await help("")}`;
   return `${begun(r, minutes)} End your turn now, or do meanwhile what does not hang on the answer; do not wait and do not look again and again: a line in your terminal wakes you.`;
 }
 
 function answer(m: Member, no: number): string {
-  const x = ownAsk(m, no);
+  const x = m.worker ? answerForWorker(m.tab.id, m.id, no) : ownAsk(m, no);
   if (!x) return `You have no question #${Number.isFinite(no) ? no : "?"}: an answer is given only to the one who asked, in the conversation it was asked in.`;
   const a = x.ask;
   if (a.state === "queued" || a.state === "thinking") return `#${no}: ${x.expert} ${a.state === "queued" ? "has not begun yet, another question goes first" : "is still thinking"}. End your turn: a line in your terminal wakes you.`;
@@ -83,10 +85,12 @@ export async function expertCall(id: string, msg: any): Promise<string> {
   const m = aiOf(id, String(msg?.agent ?? "")), name = String(msg?.name ?? "").trim();
   if (!tabs.has(id)) return TAB_GONE;
   if (!m || m.gone) return "You are not in this tab any more.";
-  if (m.worker) return "The experts are for the AIs of the chat, not for the participants of a workflow.";
-  if (msg.action === "expert_help") return help(name);
+  const its = m.worker ? expertsFor(id, m.id) : undefined; // (a participant of a workflow: the experts of the step it is at)
+  if (typeof its === "string") return its;
+  if (msg.action === "expert_help") return help(name, its?.map((x) => x.id));
   if (msg.action === "expert_ask") return ask(m, name, String(msg.question ?? "").trim(), (Array.isArray(msg.files) ? msg.files : []).map(String).filter((x: string) => x.trim()), msg.minutes == null ? undefined : Number(msg.minutes));
   if (msg.action === "expert_answer") return answer(m, Number(msg.number));
+  if (msg.action === "expert_release" && m.worker) return releaseByWorker(id, m.id, name) ? `${name} is let go: what you asked it in this run is forgotten, the next question begins anew.` : "There is nothing to let go.";
   if (msg.action === "expert_release") return release(m, name) ? `${name} is let go: what you asked it is forgotten, the next question begins anew.` : `There is nothing to let go: you have not asked "${name}" in this conversation.`;
   return `Focus does not know the request "${msg.action}".`;
 }
