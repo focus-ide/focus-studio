@@ -317,6 +317,8 @@ export interface ExportOptions {
   parts?: PartChoice[];
   /** The workflow runs; by itself all of them. */
   runs?: RunsChoice;
+  /** Files from elsewhere that take a place in the tab's folder there. */
+  more?: { rel: string; abs: string }[];
   /** done of total: how far it is (the effort, not the bytes). The files are listed (nothing of the whole yet), those of one size are compared, then all is packed. */
   onProgress?: (done: number, total: number, step: "list" | "compare" | "pack") => void;
   /** The export ends with this signal's error and leaves nothing behind. */
@@ -333,6 +335,7 @@ export async function exportTab(o: ExportOptions): Promise<{ bytes: number; file
   try { state = JSON.parse(fs.readFileSync(newest(path.join(dir, ".duo", "state.json")), "utf8")); } catch { throw new TransferError("notTabFolder"); }
   const stateBuf = Buffer.from(JSON.stringify(rebaseOut(withoutSubs(state), dir)));
   const runs = o.runs ?? "all", list = await tabTree(dir, o.parts, runs, { stop: o.stop, seen: () => o.onProgress?.(0, 1, "list") }), left = runs === "none" ? unfinishedRuns(dir) : [];
+  for (const x of o.more ?? []) if (!list.files.some((f) => f.rel === x.rel)) { const { size, mtime, mode } = fs.statSync(x.abs); list.files.push({ ...x, size, mtime, mode }); }
   const manifest: ArchiveManifest = {
     format: 1, app: "Focus", focusVersion: o.focusVersion, title: o.title, folder, exportedAt: new Date().toISOString(), sourceDir: dir, ...(left.length ? { runsLeft: left } : {}),
   };

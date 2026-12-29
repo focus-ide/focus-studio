@@ -1,10 +1,13 @@
-// The precise tools as the AIs call them: tool_help tells what there is and how it is set, tool_run measures. They come as the chat's calls do (servers/toolAddress.ts), from
+// The precise tools as the AIs call them: tool_help tells what there is and how it is set, tool_run measures; and microskill_help, of the microskills. They come as the chat's calls do (servers/toolAddress.ts), from
 // the AIs of the chat and from the participants of a workflow alike.
 import * as fs from "fs";
 import * as path from "path";
+import { tabState } from "../chat/chatState";
 import { inFolder, realPath } from "../core/folders";
 import { uiLang } from "../core/strings";
 import { aiOf, homeOf, type Member, projectDirs, TAB_GONE, tabs } from "../tabs/tabs";
+import { microskillHelp } from "../flow/microskills";
+import { findFlow, folderOf } from "../flow/places";
 import { TRIES } from "../flow/tidy";
 import { SCRATCH } from "../tabs/tabScratch";
 import { runTool, SHEET, toolHelp, toolNamed } from "./toolHost";
@@ -63,6 +66,10 @@ export async function toolCall(id: string, msg: any): Promise<string> {
   const t = tabs.get(id), m = aiOf(id, String(msg?.agent ?? "")), name = String(msg?.name ?? "").trim();
   if (!t) return TAB_GONE;
   if (!m) return "You are not in this tab any more.";
+  if (msg.action === "microskill_help") {
+    const open = tabState(id).flow, flow = open ? findFlow(t.home, open) : undefined; // (those of the scheme that is open too)
+    return microskillHelp(name || undefined, uiLang(), flow && folderOf(flow.file));
+  }
   if (msg.action === "tool_help") {
     const no = name && barred(m, name);
     return no && m.worker ? no : (no ? `${no}\n\n` : "") + toolHelp(name || undefined, uiLang(), m.worker ? (id) => !barred(m, id) : undefined);

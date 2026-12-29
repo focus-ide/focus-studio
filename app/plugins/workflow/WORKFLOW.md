@@ -25,7 +25,7 @@ runs the tests and sends a failure straight back, another AI reads the change. "
 
 ## Order of work
 
-Two questions come before the file:
+Look first whether there is a microskill for leading a work of this kind: `microskill_help()`, see "Microskills". Then two questions come before the file:
 
 - **What will the user want to look at and accept on the way?** Each such result ends a stage: a scheme of more than six squares is told in stages, see "Stages".
 - **Is it one task for several heads, or are there several tasks?** AIs in one square solve one task together, all of them all of it, see "Together". Parts of a work go to squares of their own.
@@ -88,7 +88,7 @@ flow.folder                                     // where the scripts and samples
 block.arrow(from, to, parcel, options?)
 block.each(name, { of, item?, atOnce?, sees? }, (one) => { ... })   // the same small scheme for every thing of a parcel, see "For each"
 
-participant.does(what, { shows?, sees? }): Square   // one thing it does; an AI may have several squares where it lives, it remembers all its calls; sees: "only": see "A step that sees only what it is handed"
+participant.does(what, { shows?, sees?, microskills? }): Square   // one thing it does; microskills: ["3d-concept"]: see "Microskills"; an AI may have several squares where it lives, it remembers all its calls; sees: "only": see "A step that sees only what it is handed"
 square.onCall(async (call) => note)             // your code before the call; squares of AIs only
 square.onGive(async (call, given) => complaint) // your code on what was given, by an AI or by the user
 
@@ -200,6 +200,29 @@ const boris = block.ai("codex", { name: "Boris", prompt: "Draw what the descript
 - Your own code decides what `onCall` and `onGive` say to it: what they take from `call.last(...)` it reads.
 - It is not a lock: Focus gives it nothing more and names no place where the rest lies, but the programs of the AIs can read the disk. The user's own general rules for these programs hold for it as well.
 - On the scheme it has a small lock. When it asks the one who leads, the question says that the step is closed: answer it without telling where the material comes from or what others were told.
+
+## Microskills
+
+A microskill is a short instruction in a craft: how one kind of work is done well, by what one sees that it is done, how it usually goes wrong. Focus brings some along. `microskill_help()` lists them, a line each: first those for you, the one who leads, then those for makers
+and for checkers; `microskill_help("name")` gives the text of one.
+
+- **Yours** tells the stages of such a work, whom to seat and which microskill to give to whom. Read it before you write the scheme.
+- **Those of the participants** you name at the squares that need them; for a team each of it gets them. You need not read them, the line about each says what it is for.
+
+```ts
+const task = block.input("Task", { text: true }), sketches = block.parcel("Sketches", { files: [2, 4], kind: "image" }), picked = block.parcel("Picked", { pick: 1, of: sketches });
+const paints = block.ai("codex", { name: "Ann", prompt: "You draw what [Task] asks for." }).does("draws the kettle", { microskills: ["3d-concept"] });
+```
+
+- Focus puts the whole text into **every** call of that square, also when the call is told once more, and a copy, `microskills.md`, into its folder. So do not write "read the microskill" into a prompt, and do not copy its words there.
+- What holds for this task alone stays in the `prompt` and the task: where they or the user say otherwise, their word counts. The text itself says so.
+- The user sees them on the scheme, in the square under the names; a click opens the text. A square of an AI without one shows an empty place.
+- They are looked for by name in three places, the first that has it counts: `microskills/<name>/` in the scheme's own folder (`workflow/<scheme>/microskills/<name>/`), `%APPDATA%\Focus\plugins\microskill\<name>\` (macOS: `~/Library/Application Support/Focus/plugins/microskill/<name>/`), the user's own, then those of Focus.
+  A name that is nowhere is an error of `workflow_open`, with the square that asks for it. One that has to be another one for this scheme: copy its folder into the scheme's, under the same name, and change the copy.
+- One of your own is a folder with `MICROSKILL.md` in it, its text; beside it, if you like, `microskill.json`, `{ "id": "<name>", "v": 1, "for": "lead" | "does" | "checks", "group": "3d" }`, and `texts.json`, `{ "en": { "name": "…", "about": "…" }, "ru": { … } }`, what the user reads on the scheme. No more than a screen,
+  the point of it in its first lines.
+- A run works with their texts as they were when it began, when it goes on too. A template takes along those its scheme names.
+- `workflow_try(show_calls: true)` shows which of them each call brings, of which version.
 
 ## How a run goes
 

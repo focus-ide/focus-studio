@@ -29,7 +29,7 @@ export interface FlowAi {
  *  blind: the first word of each of the team is seen by the others only when all have said theirs.
  *  sees: "only" - its AIs are handed what came and what is in shows, and what the user says to this very square; of the rest of the run they are told nothing (main/flow/apart.ts).
  *  main: of the user's square, the parcel it is about: shown first and large; without it the window finds it itself (window/flow/flowOutcome.ts). */
-export interface FlowSquare { id: string; who: string; what: string; shows: string[]; stage?: string; main?: string; team?: string[]; says?: number; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; showsAll?: string[]; wait?: { ms: number; then: string }; gate?: { back: string; on: string }; blind?: true; sees?: "only"; at: FlowAt }
+export interface FlowSquare { id: string; who: string; what: string; shows: string[]; stage?: string; main?: string; team?: string[]; says?: number; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; showsAll?: string[]; wait?: { ms: number; then: string }; gate?: { back: string; on: string }; blind?: true; sees?: "only"; /** What its AIs are handed with every call, by name (microskills.ts). */ microskills?: string[]; at: FlowAt }
 /** A square that does its own small scheme for each thing (who: "each"): of - the parcel whose files, or lines of text, are the things; item - what
  *  the inner scheme calls one of them, its input; atOnce: so many side by side; all: the parcel with what came out of every one, in order. */
 export interface FlowEach { of: string; item: string; atOnce: number; all: string; scheme: FlowScheme }
@@ -202,6 +202,8 @@ export interface FlowShot {
   accounts: Record<string, AiPick>;
   /** Who leads the run that is looked at and is told when something in it stands; none: there is no AI in the chat. */
   leads?: string;
+  /** The microskills the scheme names: what each is called and what it is for. */
+  microskills: Record<string, { name: string; about: string }>;
 }
 /** The user's answer at their square. files: paths; picked: numbers from 1; along: files beside the text of a parcel that holds none. */
 export interface FlowAnswer { parcel: string; text?: string; files?: string[]; picked?: number[]; along?: FlowPut[] }

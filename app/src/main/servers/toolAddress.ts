@@ -42,7 +42,7 @@ export function startStatusServer(): Promise<void> {
         const body = Buffer.concat(chunks).toString("utf8");
         if (u.pathname === "/chat") {
           const id = u.searchParams.get("tab") ?? "";
-          void (async () => { const msg = JSON.parse(body), a = String(msg?.action); return a.startsWith("workflow_") ? flowCall(id, msg) : a.startsWith("template_") ? templateCall(id, msg) : a.startsWith("tool_") ? toolCall(id, msg) : chatCall(id, msg); })()
+          void (async () => { const msg = JSON.parse(body), a = String(msg?.action); return a.startsWith("workflow_") ? flowCall(id, msg) : a.startsWith("template_") ? templateCall(id, msg) : /^(tool|microskill)_/.test(a) ? toolCall(id, msg) : chatCall(id, msg); })()
             .catch((e) => { log(`chat call: ${e}`); return `Focus failed: ${e instanceof Error ? e.message : e}`; })
             .then((text) => res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }).end(text));
           return;

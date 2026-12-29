@@ -31,7 +31,7 @@ import { runTool, SHEET, toolNamed, unitWord } from "../tools/toolHost";
 import type { Report } from "../tools/toolReport";
 import type { AiPick, MemberKind } from "../../tabTypes";
 import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type Tab, tabs } from "../tabs/tabs";
-import { apartDir, belongs, bring, bringAll, bringBefore, dissolve, givenBack, madeThere, noPaths } from "./apart";
+import { apartDir, belongs, bring, bringAll, bringBefore, bringOwn, dissolve, givenBack, madeThere, noPaths } from "./apart";
 import { asked, begin, behindJoin, callOf, castOf, cut, give, givenOf, type Gift, goOn, handed as handedTo, made, parcelOf, pass, pickFrom, refusal, restsAt, roundOf, seesOnly, squareOf, stop, toAsk, wrongIn } from "./engine";
 import { tellTitle, titleOf as titleOf_ } from "../tabs/tabTitle";
 import { closedAt } from "../window/windowState";
@@ -44,6 +44,7 @@ import { callIn, feed, filesOf, gathered, openEach, type Part, partOf, partsOf, 
 import { beside, drop, dropMade, keep, keepAlong, kindOf, lookOver, wholeWords } from "./files";
 import { aiAt, allAis, allSquares, CODE, EACH, seatOf, seatsIn } from "./graph";
 import { joined } from "./join";
+import { away, calledSo, COPY, microskill, microskillsOf, microskillWords, textsOf } from "./microskills";
 import { byAnswer, foundBy, foundWords } from "./toolSquare";
 import { findFlow, folderOf, freeze, isDir, melt, mended, putTypes, shownFile, tabRoot } from "./places";
 import { openScheme, type Scheme } from "./scheme";
@@ -90,6 +91,8 @@ export interface Live {
   copy: number; title: string; closed?: true;
   /** What the scheme brings along, as it was when the run began: a copy in the run's folder, its files with a print of each. */
   folder?: Record<string, string>;
+  /** The microskills its squares are handed, by their names: their texts out of that copy. */
+  skills?: Record<string, string>;
   timer?: NodeJS.Timeout; soon?: NodeJS.Timeout;
 }
 // a call belongs to the scheme itself or to one thing of a "for each"
@@ -188,6 +191,7 @@ export function flowShot(id: string): FlowShot | undefined {
   const account = (seat: string, a: FlowAi): AiPick => { const { kind, sub } = l?.workers.get(seat) ?? pickFor(a.kind, id, (l ?? f.lives.at(-1))?.by); return { kind, sub }; };
   return {
     name: f.name, file: shownFile(t.home, goes ? l.scheme.file : f.file), scheme, faults: l ? [] : f.draft.faults,
+    microskills: Object.fromEntries((scheme ? microskillsOf(scheme) : []).map((x) => [x, calledSo(x, uiLang(), skillsAt(f))])),
     accounts: Object.fromEntries((scheme ? seatsIn(scheme) : []).map(([seat, a]) => [seat, account(seat, a)])),
     ...(l ? { run: seenOf(l), copy: l.copy, case: caseView(l.s, seenOf(l), !!f.past) } : {}), hears: Object.fromEntries(running(f).map((x) => [x.r.no, hearsNow(x).map((m) => m.id)])), deaf: Object.fromEntries(running(f).map((x) => [x.r.no, deafNow(x).map((m) => m.id)])), heard: Object.fromEntries(running(f).map((x) => [x.r.no, heardBy(x)])), ...(l && leader(l) ? { leads: leader(l)!.name } : {}), ...(goes && l.scheme.source !== f.draft.source ? { changed: true as const } : {}),
     workers: l ? Object.fromEntries([...l.workers].map(([seat, m]) => [seat, infoOf(m)])) : {}, places: placesNow(id),
@@ -195,6 +199,12 @@ export function flowShot(id: string): FlowShot | undefined {
     copies: f.lives.map((x) => ({ ...copyOf(x.s, seenOf(x), x.copy, x.title, [...x.workers.values()].map((m) => m.id)), ...(x.sleeps ? { wakes: true as const } : {}) })),
   };
 }
+/** The folder of the scheme that is looked at: that of the run, or the one beside its file. */
+const skillsAt = (f: Flow) => { const l = looked(f); return l ? ownFolder(l) : folderOf(f.file); };
+/** The text of a microskill of the scheme that is looked at, or why it cannot be read. */
+export function flowMicroskill(id: string, name: string): string { const f = flows.get(id); try { return f ? microskill(name, skillsAt(f)).text : ""; } catch (e) { return e instanceof Error ? e.message : String(e); } }
+/** The microskills of the open scheme that do not lie in its folder, for a copy of it that is to be whole. */
+export function flowSkillsAway(id: string): Record<string, string> { const f = flows.get(id), s = f?.draft.scheme ?? f?.good; return f && s ? away(s, folderOf(f.file)) : {}; }
 /** The window shows the history of the run that is looked at, or does not any more. */
 export function flowPast(id: string, on: boolean) { const f = flows.get(id); if (!f || !!f.past === on) return; f.past = on; if (on) show(id); }
 /** front: the frame comes to the front (an AI opened the scheme or started a run). */
@@ -501,15 +511,16 @@ async function start(t: Tab, name: string, by: string, input: { text: string; fi
     if (wrong) return `Not started. The input ${wrong} Ask the user for what is missing, do not make it up.`;
     // what it brings along is taken as it is now, and the scheme built upon that very copy: nothing that is changed later reaches this run
     const own = folderOf(scheme.file), to = path.join(runsDir(t), String(no));
-    let folder: Record<string, string> | undefined;
-    if (isDir(own)) {
+    let folder: Record<string, string> | undefined, skills: Record<string, string> | undefined;
+    if (!isDir(own) && allSquares(s).some((q) => usesFolder(q.code))) return `Not started. A command of the scheme names {folder}, but the scheme has no folder: ${own}.`;
+    if (isDir(own) || microskillsOf(s).length) {
       dir = to;
-      try { folder = await freeze(own, frozen(to)); } catch (e) { return `Not started. The scheme's folder cannot be taken along: ${e instanceof Error ? e.message : e}`; }
+      try { folder = await freeze(own, frozen(to), away(s, own)); skills = textsOf(s, frozen(to)); } catch (e) { return `Not started. The scheme's folder cannot be taken along: ${e instanceof Error ? e.message : e}`; }
       scheme.end();
       scheme = await openScheme(t.home, scheme.file, scheme.source, frozen(to));
       s = scheme.scheme;
       if (!s) return unbuilt(scheme);
-    } else if (allSquares(s).some((q) => usesFolder(q.code))) return `Not started. A command of the scheme names {folder}, but the scheme has no folder: ${own}.`;
+    }
     dir = to;
     const kept = await keep(files, path.join(dir, "input"));
     if (typeof kept === "string") return `Not started. ${kept}`;
@@ -520,7 +531,7 @@ async function start(t: Tab, name: string, by: string, input: { text: string; fi
     // one that is over and was about the same gives its place; so do the oldest when there are too many
     const title = titleOf(o.title ?? "", input.text, files.map((x) => x.name), no), past = f.lives.filter(ended).sort((a, b) => (a.r.endAt ?? 0) - (b.r.endAt ?? 0)), again = past.find((x) => x.title.toLowerCase() === title.toLowerCase() && (!title.endsWith("…") || x.r.givens[0]?.text.trim() === input.text.trim())); // (what was cut off may be another task)
     for (const x of again ? [again] : past.slice(0, Math.max(0, past.length + 1 - MOST_OVER))) takeOff(f, x);
-    const live: Live = { tab: t, name, dir, scheme, s, r: { ...begin(s, no, { text: input.text.trim(), files: kept.files }), ...(most ? { most } : {}) }, by, ...idle(), ...(folder ? { folder } : {}), tidies: true, place, copy: again?.copy ?? freeNumber(f.lives.map((x) => x.copy)), title };
+    const live: Live = { tab: t, name, dir, scheme, s, r: { ...begin(s, no, { text: input.text.trim(), files: kept.files }), ...(most ? { most } : {}) }, by, ...idle(), ...(folder ? { folder, skills } : {}), tidies: true, place, copy: again?.copy ?? freeNumber(f.lives.map((x) => x.copy)), title };
     const seen = looked(f);
     seal(kept.files, dir);
     f.lives = [...f.lives, l = live].sort((a, b) => a.copy - b.copy);
@@ -571,7 +582,7 @@ export function cutCalls(id: string, no?: number): { what: string; files: number
   if (!l) return [];
   return allCalls(l).filter((c) => c.state === "open" && whoOf(l, c) && whoOf(l, c) !== EACH).map((c) => {
     let files = 0;
-    try { files = only(l, c) ? madeThere(c) : fs.readdirSync(callDir(l, c)).length; } catch { /* none */ }
+    try { files = only(l, c) ? madeThere(c) : fs.readdirSync(callDir(l, c)).filter((n) => n !== COPY).length; } catch { /* none */ }
     return { what: squareName(l, c), files };
   });
 }
@@ -627,10 +638,12 @@ async function wake(t: Tab, f: Flow, l: Live, by = "", itself = false): Promise<
   if (gone.length) return tr("flow.cutFiles", { files: gone.map((x) => shownFile(t.home, x.path)).join(", ") });
   const other = otherFolder(l);
   if (other) return other;
+  let skills: Record<string, string>;
+  try { skills = textsOf(l.s, ownFolder(l)); } catch (e) { return e instanceof Error ? e.message : String(e); }
   const scheme = await openScheme(t.home, l.scheme.file, l.scheme.source, ownFolder(l));
   if (!scheme.scheme) { scheme.end(); return tr("flow.cutScheme", { why: scheme.faults[0]?.text ?? "" }); }
   if (flows.get(t.id) !== f || !f.lives.includes(l) || ended(l)) { scheme.end(); return tr("flow.over"); }
-  const closed = l.r.endAt ?? Date.now(), live: Live = { ...l, ...idle(), sleeps: undefined, scheme, by: memberOf(t.id, by) ? by : l.by, coming: l.coming, asks: l.asks, notes: l.notes };
+  const closed = l.r.endAt ?? Date.now(), live: Live = { ...l, ...idle(), sleeps: undefined, scheme, skills, by: memberOf(t.id, by) ? by : l.by, coming: l.coming, asks: l.asks, notes: l.notes };
   f.lives = f.lives.map((x) => (x === l ? live : x));
   goOn(live.r);
   live.timer = setInterval(() => look(live), LOOK_MS);
@@ -712,7 +725,7 @@ function seated(l: Live, c: FlowCall, m: Member) {
   if (w.rules && !apart && !w.home) return;
   if (apart) belongs(c, l.dir);
   w.home = apart;
-  w.rules = workerRules(apart ? { ...w.ai, prompt: named(l, c, w.ai.prompt) } : w.ai, l.s, { name: w.as, block: m.home ?? "", mark: memberMark(m), home: apart ?? l.tab.home, program: codexHome(m.sub), ...(apart ? { only: true } : {}) });
+  w.rules = workerRules(w.ai, l.s, { name: w.as, block: m.home ?? "", mark: memberMark(m), home: apart ?? l.tab.home, program: codexHome(m.sub), ...(apart ? { only: true, prompt: named(l, c, w.ai.prompt) } : {}) });
 }
 /** What is typed to a participant in a call. To one that sees only what it was handed no path is told: the last look at everything Focus says to it. */
 const write = (l: Live, c: FlowCall, m: Member, text: string) => memberSend(m, plainTo(l, c, text));
@@ -975,6 +988,12 @@ async function ask(l: Live, c: FlowCall, all: Member[], a: Ask) {
 }
 /** What an AI is told in a call beside the parcels stays with the call: the files that were named to it are not deleted. */
 function tells(c: FlowCall, words: (string | undefined)[], refs: string[] = []) { const all = [c.told?.note, ...words].filter(Boolean).join("\n"), files = [...c.told?.refs ?? [], ...refs.map((f) => ({ path: f }))]; if (all || files.length) c.told = { ...(all ? { note: all } : {}), ...(files.length ? { refs: files } : {}) }; }
+/** The microskills of a call, whole, with a copy of them in its folder: every time the call is told, so that no lost conversation takes them away. */
+function skillsFor(l: Live, c: FlowCall): string {
+  const text = microskillWords((squareOfCall(l, c).microskills ?? []).map((id) => ({ id, text: l.skills![id] }))), file = path.join(callDir(l, c), COPY);
+  if (text) try { fs.mkdirSync(callDir(l, c), { recursive: true }); fs.writeFileSync(file, `${text}\n`); if (only(l, c)) bringOwn(c, file); } catch (e) { log(`workflow [${l.tab.id}]: call ${c.id} has no copy of its microskills: ${e}`); }
+  return text;
+}
 /** A call in words. One whose conversation is lost gets the task and its own last work along: it knows nothing of them. */
 function wordsOf(l: Live, c: FlowCall, m: Member, a: Ask): string {
   follows(l);
@@ -990,7 +1009,7 @@ function wordsOf(l: Live, c: FlowCall, m: Member, a: Ask): string {
   if (its) try { fs.writeFileSync(file, caseText(l.s, l.r, p, c)); } catch (e) { log(`workflow [${l.tab.id}]: the case is not written: ${e}`); its = cover(); }
   hear(p.r, c.square, as(m));
   knows(l.s, l.r, p, c, as(m));
-  return callWords(p.s, p.r, c, dir, { note: [a.note, l.notes.get(c.id)].filter(Boolean).join("\n"), refs: a.refs, past, all: allOf(l, c), me: as(m), news, cover: its, place: placeWords(l) }, l.s);
+  return callWords(p.s, p.r, c, dir, { note: [a.note, l.notes.get(c.id)].filter(Boolean).join("\n"), refs: a.refs, past, all: allOf(l, c), me: as(m), news, cover: its, place: placeWords(l), skills: skillsFor(l, c) }, l.s);
 }
 
 /** A call in words for one that sees only what it was handed: all that it is told of the run is put together here. */
@@ -999,7 +1018,7 @@ function handedWords(l: Live, c: FlowCall, m: Member, a: Ask): string {
   const p = at(l, c), { stuff, own } = handedTo(p.r, c), job = spokenOf(`${m.worker!.ai.prompt}\n${squareOf(p.s, c.square)!.what}`), part = (g: FlowGiven): OnlyPart => ({ g, files: bringAll(c, g.files), text: textFor(l, p, c, g), named: job.has(g.parcel) });
   const news = unheard(p.r, c.square, as(m)).filter((x) => x.from), lies = stuff.map(part), was = own && callOf(p.r, own.call ?? 0), note = [a.note, l.notes.get(c.id)].filter(Boolean).join("\n");
   const said = wordsAt(l.s, l.r, p, c).map((w): FlowSay => ({ n: 0, from: "", at: w.at, text: w.text, ...(w.files ? { files: w.files } : {}) }));
-  const text = onlyWords(p.s, p.r, c, apartDir(c), { stuff: lies, ...(own ? { own: part(own) } : {}), before: own && was && bringBefore(c, was, callDir(l, was), own.files.map((f) => f.name)), said: shown(l, c, said), news: shown(l, c, news), note: named(l, c, note), refs: (a.refs ?? []).map((f) => bring(c, f)), all: allOf(l, c), me: as(m) }, l.s);
+  const text = onlyWords(p.s, p.r, c, apartDir(c), { stuff: lies, ...(own ? { own: part(own) } : {}), before: own && was && bringBefore(c, was, callDir(l, was), own.files.map((f) => f.name)), said: shown(l, c, said), news: shown(l, c, news), note: named(l, c, note), refs: (a.refs ?? []).map((f) => bring(c, f)), all: allOf(l, c), me: as(m), skills: skillsFor(l, c) }, l.s);
   hear(p.r, c.square, as(m));
   knows(l.s, l.r, p, c, as(m));
   return text;

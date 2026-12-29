@@ -8,6 +8,7 @@ import * as path from "path";
 import type { FlowCall, FlowFile } from "../../flowTypes";
 import { inFolder, projectKey } from "../core/folders";
 import { log } from "../core/log";
+import { COPY } from "./microskills";
 import { TRIES } from "./tidy";
 
 const root = () => path.join(app.getPath("userData"), "apart");
@@ -102,6 +103,8 @@ function put(c: FlowCall, from: string, as: string): string {
 }
 /** A file comes into the folder; where it lies there. */
 export const bring = (c: FlowCall, file: string): string => { apartDir(c); return put(c, file, nameThere(c, file) ?? `${next(c)}${path.extname(file).toLowerCase()}`); };
+/** ... one that Focus itself wrote for the call: under its own name. */
+export const bringOwn = (c: FlowCall, file: string): string => put(c, file, path.basename(file));
 const lies = (file: string, own: string) => { try { return fs.statSync(file).isFile() || (inFolder(own, file) && fs.existsSync(file)); } catch { return false; } };
 /** Words with every path into these folders taken out: what lies in the folder of the call is named by its place there, a file that does not is only said to be elsewhere. find: such words come from the scheme's author, or are
  *  meant for this very call, so the files they name come along, and the folders in this one, the scheme's own. home: from where a path that begins with workflow/ leads. */
@@ -183,7 +186,7 @@ export const madeThere = (c: FlowCall): number => (c.apart ? [...own(c, false).v
 export function bringBefore(c: FlowCall, was: FlowCall, callDir: string, given: string[]): string | undefined {
   const to = path.join(apartDir(c), BEFORE), not = new Set(given.map((n) => n.toLowerCase()));
   if (fs.existsSync(to)) return to;
-  const all = [...(was.apart ? own(was) : new Map(namesIn(callDir).filter((n) => n !== TRIES).map((n) => [n, path.join(callDir, n)])))].filter(([n]) => !not.has(n.toLowerCase()));
+  const all = [...(was.apart ? own(was) : new Map(namesIn(callDir).filter((n) => n !== TRIES && n !== COPY).map((n) => [n, path.join(callDir, n)])))].filter(([n]) => !not.has(n.toLowerCase()));
   if (!all.length) return undefined;
   try { for (const [n, f] of all) fs.cpSync(f, path.join(to, n), { recursive: true }); } catch (e) { log(`workflow: what lay beside the work does not come into the folder of call ${c.id}: ${e}`); }
   return to;

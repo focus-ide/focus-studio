@@ -984,6 +984,15 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
 - **Starting one**: `+` → "Templates" → its name: a new tab with the scheme and an AI in the chat, tell it what is to be made. A new one is written by an AI at your word: in a new template or in any other
   tab.
 
+## Microskills
+
+Short instructions in a craft that come with Focus: how one kind of work is done well. An AI that gets a task looks whether there is one for leading such work (`microskill_help`), and gives the others to the participants of a workflow.
+
+- **On the scheme** each square of an AI has a row for them under the names: a plate with the microskill's name, a click opens its text; an empty dashed place when it has none. To have one given to a step, or taken away, the user says so in the chat.
+- **A participant gets the whole text with every call** of such a square; the prompt of the step, the task and the user's word count for more than it does. A run works with the texts as they were when it began.
+- **The user's own** lie in `%APPDATA%\Focus\plugins\microskill\` (macOS: `~/Library/Application Support/Focus/plugins/microskill/`), a folder for each with `MICROSKILL.md` in it; those of one scheme in `microskills/` of the scheme's folder. One of the same name goes
+  before that of Focus. A template takes along those its workflow uses. How they are written: "Microskills" in `WORKFLOW.md`.
+
 ## Precise tools
 
 Tools that come with Focus and measure what neither an AI nor the user sees surely, or make what has to come out the same every time. An AI calls them by name (`tool_help`, `tool_run`), a workflow in a square
@@ -1109,6 +1118,9 @@ Precise tools (see "Precise tools"), for the AIs of the chat and the participant
 - `tool_help(name?)` — which there are; with a name: when to take it, which files it wants, every check and number that can be set.
 - `tool_run(name, files, set?, out?)` — run one: faults, what somebody has to look at, what could not be checked, or clean. What takes longer than 45 seconds answers with the
   number of its job; `tool_run(job)` waits for it.
+
+Microskills (see "Microskills"), for the AIs of the chat:
+- `microskill_help(name?)` — which there are, a line each, those for the one who leads first; with a name: its text.
 
 Other tabs:
 - `add_ai(kinds, request)` — AIs join this tab: `kinds` — one entry for each (`claude`, `codex`, `gemini`), `request` — the user's

@@ -13,6 +13,7 @@ import { writeSafe } from "../core/safeFile";
 import { loadSettings } from "../core/settings";
 import { tr, uiLang } from "../core/strings";
 import { copyFlow, filesIn, findFlow, folderOf, isDir, own as ownFlows, putTypes, strangers, tabRoot } from "../flow/places";
+import { flowSkillsAway } from "../flow/run";
 import { isSubId } from "../members/subscriptions";
 import { tellTitle } from "./tabTitle";
 import { memberOf, presentIn, TAB_GONE, type Tab, tabs } from "./tabs";
@@ -111,7 +112,7 @@ function save(t: Tab, name: string, about: string, words: string): string {
       for (const f of fs.readdirSync(dir)) if (!before.has(f)) fs.cpSync(path.join(dir, f), path.join(next, f), { recursive: true });
     }
     writeSafe(path.join(next, FILE), `${JSON.stringify(data, null, 2)}\n`);
-    if (flow) copyFlow(flow.file, next);
+    if (flow) copyFlow(flow.file, next, flowSkillsAway(t.id)); // (with the microskills it was tried with: elsewhere there may be others, or none)
     if (fs.existsSync(dir)) fs.renameSync(dir, old);
     try { fs.renameSync(next, dir); } catch (e) { if (fs.existsSync(old)) fs.renameSync(old, dir); throw e; }
   } catch (e) { return `Not saved${was ? ", the template stands as it was" : ""}: ${e instanceof Error ? e.message : e}`; }
@@ -119,7 +120,7 @@ function save(t: Tab, name: string, about: string, words: string): string {
   try { fs.rmSync(old, { recursive: true, force: true }); } catch (e) { log(`template ${name}: the version before stays in ${old}: ${e}`); }
   st.template = was?.name ?? name;
   saveTabState(t.id);
-  const left = flow ? strangers(t.home, flow.file) : [], along = flow && isDir(folderOf(flow.file)) ? filesIn(folderOf(flow.file)) : [];
+  const left = flow ? strangers(t.home, flow.file) : [], its = flow ? path.join(dir, path.basename(folderOf(flow.file))) : "", along = its && isDir(its) ? filesIn(its) : [];
   tellTitle(t);
   return `${was ? "Saved over the template of this name" : "Saved"}: the template "${st.template}", ${dir}. In it: frames ${data.frames}, the chat at the ${data.chat!.side}, ` +
     `${flow ? `the workflow "${flow.name}"${along.length ? ` with the files of its folder workflow/${flow.name}/ (${along.slice(0, 12).join(", ")}${along.length > 12 ? ` and ${along.length - 12} more` : ""})` : ""}` : "no workflow"}, ${data.ais!.map((a) => a.kind).join(" + ") || "no AIs"}${data.words ? ", your words to them" : ", no words to them"}. The user opens it with "+" -> "Templates". ` +

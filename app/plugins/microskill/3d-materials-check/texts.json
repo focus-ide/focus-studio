@@ -1,0 +1,10 @@
+{
+  "en": {
+    "name": "Materials judge",
+    "about": "looks at each map by itself, then at all together"
+  },
+  "ru": {
+    "name": "Судья материалов",
+    "about": "смотрит каждую карту отдельно, потом вместе"
+  }
+}

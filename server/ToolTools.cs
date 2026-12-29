@@ -9,7 +9,7 @@ namespace Focus.Server;
 [McpServerToolType]
 public sealed class ToolTools(TabContext ctx)
 {
-    public const string Help = "tool_help", Run = "tool_run";
+    public const string Help = "tool_help", Run = "tool_run", Microskill = "microskill_help";
     /// <summary>Focus answers a call within 45 seconds: with the answer, or with the number of the job.</summary>
     static readonly TimeSpan Longest = TimeSpan.FromSeconds(55);
 
@@ -24,6 +24,11 @@ public sealed class ToolTools(TabContext ctx)
         "Focus's precise tools: they measure what no eye sees surely and make what has to come out the same every time (checks of models, pictures, texts). Without a " +
         "name: which there are. With one: when to take it, which files it wants, every check that can be turned on, off and set. Look here before you write a check of your own.")]
     public Task<string> HelpFor([Description("The tool's name.")] string? name = null) => Ask(Help, new JsonObject { ["name"] = name });
+
+    [McpServerTool(Name = Microskill), Description(
+        "Focus's microskills: short instructions in a craft. Without a name: which there are, a line each - first those for the one who leads a work, then those for the makers and checkers " +
+        "of a workflow. With one: its text. Look here when you get a task, before you write a scheme; those of the participants you hand over in it, .does(\"...\", { microskills: [\"name\"] }).")]
+    public Task<string> MicroskillHelp([Description("The microskill's name.")] string? name = null) => Ask(Microskill, new JsonObject { ["name"] = name });
 
     [McpServerTool(Name = Run), Description(
         "Run one of Focus's precise tools. The answer: faults, what somebody has to look at, what could not be checked, or clean, each thing with its place, number, limit " +

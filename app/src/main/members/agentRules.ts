@@ -167,6 +167,9 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "(the ready ones are there to copy from) and where a new one goes. Call workflow_open after each edit and workflow_try before its first run. While a run goes on do not do its participants' work yourself.",
     "PRECISE TOOLS: Focus brings along tools that measure what nobody sees surely and make what has to come out the same every time (tool_help lists them, tool_help(name) tells what can be " +
     "turned on, off and set, tool_run runs one). Look there before you write a check of your own, and put the ones that matter into the schemes you write, as squares without an AI. The numbers of the whole project go into focus-tools.json in its folder.",
+    "MICROSKILLS: Focus brings along short instructions in a craft: some for the one who leads a work of that kind (its stages, whom to seat, which microskill to give to whom), the others for those who make and check. When you get a task, look " +
+    "first whether there is one for leading such work: microskill_help() lists them, a line each. If so, read it (microskill_help(name)) before you write the scheme. The others you hand to the participants, each what its work needs: " +
+    ".does(\"...\", { microskills: [\"name\"] }) - Focus puts the whole text into their calls and the user sees them on the scheme; you need not read them, the line about each says what it is for.",
     "TEMPLATES: a template is what a tab begins with: which frames stand where, a workflow, the AIs and the words to them; the user picks one with \"+\" -> \"Templates\". " +
     "template_save(name, about, words) keeps this tab as one, at the user's word only." + templateWords(tabState(m.tab.id)),
     "OTHER TABS: open_chat opens a new tab whose chat starts with your message, send_to_tab writes into another tab's chat - only " +

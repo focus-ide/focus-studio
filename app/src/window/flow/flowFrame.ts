@@ -60,6 +60,8 @@ const BIG_HIGH = 158, MID_HIGH = 112, FOLD_HIGH = 84, LOW_HIGH = 44;
 const CALM = [250, 400];
 /** So high is a step of a run from its first words or picture on: two lines of its words, who and which round. (Till then it is as large as it was before: at work it glows, it does not grow.) */
 const STEP_HIGH = 118;
+/** ... and so much under it for the row of its microskills, with what lies between. */
+const MICROS_GAP = 8;
 /** So many letters said there are not worth a larger one. */
 const FEW = 36;
 /** What comes back: not yet, and when it has. */
@@ -577,9 +579,9 @@ export class FlowFrame {
       }
       for (const el of titles.values()) el.style.maxWidth = `${how.mid}px`;
       if (goes) {
-        const own_ = new Map([...parts].filter(([id]) => keeps(id)).map(([id, el]) => [id, measure(el)]));
+        const own_ = new Map([...parts].filter(([id]) => keeps(id)).map(([id, el]) => [id, { ...measure(el), micros: el.querySelector<HTMLElement>(":scope > .flow-top .flow-micros")?.offsetHeight ?? 0 }]));
         for (const [id, x] of own_) {
-          const key = roomOf(id, how), was = this.rooms.get(key), low = sizes.get(id)!.kind === "low", room = { w: Math.max(x.w, was?.w ?? 0), h: Math.max(x.h, was?.h ?? 0, !low && begun.has(id) && !quiet.has(id) ? STEP_HIGH : 0) };
+          const key = roomOf(id, how), was = this.rooms.get(key), low = sizes.get(id)!.kind === "low", room = { w: Math.max(x.w, was?.w ?? 0), h: Math.max(x.h, was?.h ?? 0, !low && begun.has(id) && !quiet.has(id) ? STEP_HIGH + (x.micros && x.micros + MICROS_GAP) : 0) };
           this.rooms.set(key, room);
           if (room.h > x.h) parts.get(id)!.style.minHeight = `${room.h}px`;
           if (low && room.w > x.w) parts.get(id)!.style.minWidth = `${room.w}px`;
@@ -1080,6 +1082,7 @@ export class FlowFrame {
       if (!q.code || on.trouble || line.childNodes.length) body.append(line, ...shows);
     }
     if (!low) body.append(meta);
+    if (cast.length) body.append(this.micros(q));
     if (cast.length && r) this.talk(el, meta, q, r, on, cast, thing);
     if (!meta.childElementCount) meta.remove();
     if (waits) {
@@ -1095,6 +1098,20 @@ export class FlowFrame {
     this.tellDoings();
     this.tellAsked();
     return { el, hue, kind };
+  }
+  /** The microskills an AI's square is handed, under the names of its AIs: a click opens the text of one. Without any: an empty place. */
+  private micros(q: FlowSquare): HTMLElement {
+    const row = h("div", "flow-micros");
+    for (const id of q.microskills ?? []) {
+      const { name, about } = this.shot!.microskills[id] ?? { name: id, about: "" }, b = h("button", "flow-micro");
+      b.innerHTML = sign("micro");
+      b.append(h("span", "", name));
+      b.title = `${t("flow.micro", { name })}${about ? `\n${about}` : ""}`;
+      b.addEventListener("click", (e) => { e.stopPropagation(); void this.api.flowMicroskill(this.id, id).then((text) => { if (b.isConnected) this.openCard(b, h("b", "", name), [...(about ? [h("div", "flow-by", about)] : []), h("div", "flow-text prompt", text)]); }); });
+      row.append(b);
+    }
+    if (!row.childElementCount) { const none = h("i", "flow-micro none"); none.title = t("flow.microNone"); row.append(none); }
+    return row;
   }
   /** Who of them waits for the user in its console: its square says so, for how long and with what, and brings the console out. */
   tellAsks() {

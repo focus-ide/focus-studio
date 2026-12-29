@@ -1325,6 +1325,8 @@
   "flow.hearNot": "Does not reach the step {steps}: it sees only what it is handed",
   "flow.hearNotMany": "Does not reach the steps {steps}: they see only what they are handed",
   "flow.quoted": "“{text}”",
+  "flow.micro": "Microskill “{name}”: this step gets its text with every task",
+  "flow.microNone": "No microskill here. The producer can give this step one: ask in the chat",
   "flow.seesOnly": "Sees only what it is handed. “Tell them all” does not reach it",
   "flow.hearOver": "This step is over. Your words are written down, the next ones read them",
   "flow.hearLater": "This step has not begun. Your words are written down, they are read when it does",

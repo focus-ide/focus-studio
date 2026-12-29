@@ -91,7 +91,7 @@ interface Stage {
 
 /** sees: "only": the AI, or every AI of the stage or the "for each", is handed what came, what is in its shows and what the user says in its own chat, and nothing else of the run; each call is a new conversation in a folder apart. */
 interface Sees { sees?: "only" }
-interface Participant<S extends Square> { does(what: string, options?: { shows?: (Parcel | AllOf)[] } & Sees): S }
+interface Participant<S extends Square> { does(what: string, options?: { shows?: (Parcel | AllOf)[]; /** By name (microskill_help): short instructions in a craft that Focus hands to it, whole, with every call; of a team to each. */ microskills?: string[] } & Sees): S }
 interface TeamOptions {
   /** Who hands over the common result; the first one without it. */
   gives?: Participant<AiSquare>;

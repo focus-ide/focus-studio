@@ -8,6 +8,7 @@ import { mayStart } from "../tools/toolSpec";
 import { BEFORE } from "./apart";
 import { aiAt, doneBy, placesOf } from "./graph";
 import { against, left, silent } from "./talk";
+import { COPY } from "./microskills";
 import { label } from "./words";
 
 /** How each of them handles pictures. home: its program's own folder. */
@@ -34,15 +35,15 @@ const ONLY_ASK = "WHAT YOU CANNOT DO THE WORK WITHOUT, ASK FOR: when a file does
   "The call stays open, the answer comes here and you go on with it. What is only a matter of your craft or taste you decide yourself.";
 
 /** The rules of a participant for the whole run: they stand in place of those of an AI of the chat. name: of one of its copies with a number; block: the one it
- *  lives in, "": the outer one; mark: Focus knows its session by it; home: where it works. only: for a call that sees only what it was handed (its scheme says sees: "only"): of the workflow, its people and its places it is told nothing. */
-export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block: string; mark: string; home: string; program: string; only?: boolean }): string {
-  const together = placesOf(s, ai).some((q) => q.team && !!q.sees === !!o.only);
+ *  lives in, "": the outer one; mark: Focus knows its session by it; home: where it works. only: for a call that sees only what it was handed (its scheme says sees: "only"), prompt: its job as it is told there: of the workflow, its people and its places it is told nothing. */
+export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block: string; mark: string; home: string; program: string; only?: boolean; prompt?: string }): string {
+  const mine = placesOf(s, ai).filter((q) => !!q.sees === !!o.only), together = mine.some((q) => q.team);
   const pictures = s.parcels.some((p) => p.content.kind === "image" || p.content.kind === "any" || (p.content.files && !p.content.kind));
   return [
     o.only ? `${o.mark} You do one piece of work in Focus, a desktop app: it hands you material and takes what you make of it. Your job:` :
     `${o.mark} You work in Focus, a desktop app, as a participant of the workflow "${s.block}": AIs and the user hand named parcels to ` +
     `each other along its arrows. You are ${o.name}. ${o.block ? `You work in one part of it, "${o.block}": what is done elsewhere you know from your calls alone. ` : ""}Your job, written by the workflow's author:`,
-    ai.prompt,
+    o.prompt ?? ai.prompt,
     ...(o.only ? ["WHAT YOU SEE is what you are handed, and that is meant so: you are not told where it comes from, what it is for and what others were told. Work with that alone. Do not look for the rest on this computer, do not guess it, and do not remark that it is missing."] : []),
     "HOW IT GOES: Focus types your calls into this terminal, each headed '[Focus workflow] Call N'; a long one lies in a file that is named there: read all of it. A call says what came to you (texts, " +
     "files by their full paths) and which parcels you may give. Names in [square brackets] are parcels. Do the work of the call and give " +
@@ -56,6 +57,7 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block:
     (together
       ? "Some calls you do together with others: the call names them, you talk it over in that chat. Such a call is ONE task that all of you solve as a whole: nobody takes a part of it, each looks at every point " +
         "and at the whole. If your job above names what you know best, that is what you bring into the talk, not your share of the work. In the other calls you are alone there with the user." : "You are alone there with the user."),
+    ...(mine.some((q) => q.microskills) ? [`MICROSKILLS: a call may bring short instructions on how such work is done well. If you have lost the thread of the conversation (your program shortens a long one), read ${COPY} in ${o.only ? "your folder" : "the folder of the call"} again before you go on and before you give.`] : []),
     "NOBODY READS THIS TERMINAL. Do not ask questions here and do not end your turn before the parcel is given (or, in a call done together, before you have spoken): only workflow_give passes " +
     "your work on.",
     ...(o.only ? [ONLY_ASK, "MEMORY: each call is a new conversation. When a work comes back to you, the call holds what you had given and what was said to it.",
@@ -109,9 +111,9 @@ function togetherWords(whole: FlowScheme, s: FlowScheme, call: FlowCall, all: st
 }
 
 /** A call as its participant reads it. dir: the folder for its files; note, refs: what the scheme's own code and the one who leads add; past:
- *  for one that remembers nothing of the run; all, me: those who do it and the one who reads this; news: what was written in the chat before the call; cover: what holds for everybody (caseWords.ts); place: where the project lies. */
-export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string, { note = "", refs = [], past = [], all = [], me = "", news = [], cover = "", place = "" }:
-  { cover?: string; place?: string; note?: string; refs?: string[]; past?: FlowGiven[]; all?: string[]; me?: string; news?: FlowSay[] } = {}, whole = s): string {
+ *  for one that remembers nothing of the run; skills: the microskills of the square, whole; all, me: those who do it and the one who reads this; news: what was written in the chat before the call; cover: what holds for everybody (caseWords.ts); place: where the project lies. */
+export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string, { note = "", refs = [], past = [], all = [], me = "", news = [], cover = "", place = "", skills = "" }:
+  { cover?: string; skills?: string; place?: string; note?: string; refs?: string[]; past?: FlowGiven[]; all?: string[]; me?: string; news?: FlowSay[] } = {}, whole = s): string {
   const q = squareOf(s, call.square)!, came = call.came.flatMap((c) => { const g = givenOf(r, c.given); return g ? [{ c, g }] : []; });
   const before = call.shows.flatMap((n) => (came.some((x) => x.g.no === n) ? [] : givenOf(r, n) ?? [])), old = new Set(call.old), stale = new Set(call.stale);
   const lost = past.filter((g) => !came.some((x) => x.g === g) && !before.includes(g));
@@ -122,7 +124,7 @@ export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string
     return `- [${p.name}]: ${again ? `exactly ${again.keys.length} file(s), those that were returned, named as they were: ${again.keys.join(", ")}. The other ${again.was.files.length - again.keys.length} stand, do not give them` : holds(p)}.${more ? ` The numbers are those of the newest [${of.parcel}], round ${of.round}.` : ""}` + (valve ? ` It returns the work; this would be return ${n} of ${valve.rounds}${n! >= valve.rounds! ? `, the last one: it goes to ${[valve.then!, ...(valve.thenAlso ?? [])].map((x) => label(s, x)).join(" and ")} instead` : ""}.` : "");
   });
   return [`[Focus workflow] Call ${call.id}: ${q.what}.${again.length ? ` ${again.join(" ")}` : ""}`,
-    ...(cover ? [cover, "THE CALL:"] : []),
+    ...(skills ? [skills] : []), ...(cover ? [cover] : []), ...(skills || cover ? ["THE CALL:"] : []),
     ...(lost.length ? ["Your earlier conversation of this run is lost. What it was about, the task and the last thing you gave:", ...lost.map((g) => parcel(s, g)), "What came now:"] : []),
     ...came.map((x) => parcel(s, x.g)),
     ...(before.length ? ["Also before you:", ...before.map((g) => `${parcel(s, g)}${stale.has(g.no) ? `\n  (NOT of the newest work: that did not get as far as [${g.parcel}]. Nobody may take this for it; say so with what you give.)` : old.has(g.no) ? "\n  (from an earlier round, the work has changed since)" : ""}`)] : []),
@@ -135,13 +137,14 @@ export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string
 
 /** A call as one reads it who sees only what it was handed. stuff: that, in its order, with the words and the copies as it gets them, named: the parcel's name, when its own job speaks of it by that; own: its last work, when it is
  *  called again, before: where lies what it had kept beside it; said: what the user said to it; news: of a team, what the others wrote. */
-export function onlyWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string, o: { stuff: OnlyPart[]; own?: OnlyPart; before?: string; said: FlowSay[]; news: FlowSay[]; note: string; refs: string[]; all: string[]; me: string }, whole = s): string {
+export function onlyWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string, o: { stuff: OnlyPart[]; own?: OnlyPart; before?: string; said: FlowSay[]; news: FlowSay[]; note: string; refs: string[]; all: string[]; me: string; skills?: string }, whole = s): string {
   const q = squareOf(s, call.square)!, part = (x: OnlyPart) => [x.text, x.files.length ? `  files:\n${files(x.files)}` : ""].filter(Boolean).join("\n") || "(it holds nothing but its name)", called = (parcel: string) => { const i = o.stuff.map((x) => x.g.parcel).lastIndexOf(parcel); return i >= 0 ? `MATERIAL ${i + 1}` : o.own?.g.parcel === parcel ? "your work so far" : "the work"; };
   const ways = waysOut(s, q.id).map(({ parcel: p }) => {
     const again = asked(s, r, p, call), names = again?.keys.map((k) => thingAs(s, call, again.was, k));
     return `- [${p.name}]: ${names ? `exactly ${names.length} file(s), those that came back, named as they are here: ${names.join(", ")}. The others stand, do not give them` : holds(p, called)}.`;
   });
   return [`[Focus workflow] Call ${call.id}: ${q.what}.`,
+    ...(o.skills ? [o.skills, "THE CALL:"] : []),
     ...(o.own ? [`YOUR WORK so far, you made it in an earlier call; it came back to you:\n${part(o.own)}`, ...(o.before ? [`  What you had kept beside it lies in ${o.before}`] : [])] : []),
     ...o.stuff.map((x, i) => `MATERIAL ${i + 1}${x.named ? `, [${x.g.parcel}]` : ""}:\n${part(x)}`),
     ...(o.note ? [o.note] : []), ...(o.refs.length ? [`Look at these too:\n${o.refs.map((f) => `  ${f}`).join("\n")}`] : []),

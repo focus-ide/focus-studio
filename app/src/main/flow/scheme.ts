@@ -9,7 +9,8 @@ import { wrongCall } from "../tools/toolHost";
 import type { Report } from "../tools/toolReport";
 import type { Ran } from "./build";
 import { givenOf } from "./engine";
-import { allSquares } from "./graph";
+import { allSquares, doneBy } from "./graph";
+import { microskill } from "./microskills";
 import { folderOf, isDir, shownFile, strangers } from "./places";
 import type { SchemeOrder, SchemeReply } from "./schemeWorker";
 
@@ -48,8 +49,9 @@ export async function openScheme(home: string, file: string, as?: string, folder
   const name = path.basename(file).replace(/\.ts$/i, "");
   let ended = false, n = 0, now = await raise(home, source, name, folder), again: Promise<Raised> | undefined;
   const end = () => { ended = true; now.p.kill(); };
-  // whether there are such tools, and whether they can be set so: the process that builds sees nothing of them
+  // whether there are such tools and microskills, and whether the tools can be set so: the process that builds sees nothing of them
   const tools = now.built.scheme ? allSquares(now.built.scheme).flatMap((q): FlowFault[] => { const why = q.code?.tool && wrongCall(q.code.tool.name, q.code.tool.set); return why ? [{ ...q.at, text: `"Focus: ${q.what}": ${why.replace(/\n/g, " ")}` }] : []; }) : [];
+  if (now.built.scheme) for (const q of allSquares(now.built.scheme)) for (const id of q.microskills ?? []) try { microskill(id, folder); } catch (e) { tools.push({ ...q.at, text: `"${doneBy(q)}: ${q.what}": ${e instanceof Error ? e.message : e}` }); }
   if (tools.length) now.built = { faults: [...tools, ...now.built.faults] };
   // no code of its own: its process has nothing more to do
   if (errors(now.built) || !now.built.scheme || !allSquares(now.built.scheme).some((q) => q.asks || q.checks || (q.code && !q.code.join && !q.code.tool?.pass))) end();

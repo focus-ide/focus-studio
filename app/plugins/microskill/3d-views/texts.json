@@ -1,0 +1,10 @@
+{
+  "en": {
+    "name": "Views",
+    "about": "draws the chosen thing from all sides, keeping its proportions"
+  },
+  "ru": {
+    "name": "Виды вещи",
+    "about": "рисует выбранное со всех сторон, держа пропорции"
+  }
+}

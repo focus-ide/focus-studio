@@ -59,12 +59,14 @@ function printOf(file: string): string {
 }
 /** What each of them holds. */
 export const printsOf = (dir: string): Record<string, string> => Object.fromEntries(filesIn(dir).map((f) => [f, printOf(path.join(dir, f))]));
+/** The files of a folder (there may be none) and of those that come into it, by their places in it. more: the place of each, and where it lies now. */
+const withMore = (from: string, more: Record<string, string>) => [...(isDir(from) ? filesIn(from).map((f) => [f, path.join(from, f)]) : []), ...Object.entries(more).flatMap(([at, dir]) => filesIn(dir).map((f) => [`${at}/${f}`, path.join(dir, f)]))];
 /** The folder as it is at this moment, for one run: what happens to it later, wherever it lies, does not reach that run. */
-export async function freeze(from: string, to: string): Promise<Record<string, string>> {
-  for (const f of filesIn(from)) {
+export async function freeze(from: string, to: string, more: Record<string, string> = {}): Promise<Record<string, string>> {
+  for (const [f, file] of withMore(from, more)) {
     const copy = path.join(to, f);
     await fs.promises.mkdir(path.dirname(copy), { recursive: true });
-    await fs.promises.copyFile(path.join(from, f), copy);
+    await fs.promises.copyFile(file, copy);
     lock(copy, true);
   }
   fs.mkdirSync(to, { recursive: true });
@@ -91,15 +93,15 @@ export function melt(dir: string) {
   try { for (const f of filesIn(dir)) lock(path.join(dir, f), false); } catch { /* the next line says what is in the way */ } // (what is locked cannot be deleted)
   fs.rmSync(dir, { recursive: true, force: true });
 }
-/** A scheme's file with its folder, into another place. */
-export function copyFlow(file: string, dir: string) {
+/** A scheme's file with its folder, into another place. more: what comes into the folder there. */
+export function copyFlow(file: string, dir: string, more: Record<string, string> = {}) {
   const own = folderOf(file);
   fs.mkdirSync(dir, { recursive: true });
   fs.copyFileSync(file, path.join(dir, path.basename(file)));
-  if (isDir(own)) for (const f of filesIn(own)) {
+  for (const [f, from] of withMore(own, more)) {
     const to = path.join(dir, path.basename(own), f);
     fs.mkdirSync(path.dirname(to), { recursive: true });
-    fs.copyFileSync(path.join(own, f), to);
+    fs.copyFileSync(from, to);
     lock(to, false); // (one that was taken out of a run's folder)
   }
 }

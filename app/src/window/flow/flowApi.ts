@@ -32,5 +32,7 @@ export interface FlowApi extends FlowPartsApi, AttachApi, VoiceApi {
   flowCut(id: string, no: number): Promise<{ what: string; files: number }[]>;
   /** "" when it goes on, else why not. */
   flowResume(id: string, no: number): Promise<string>;
+  /** The text of a microskill of the scheme that is looked at, or why it cannot be read. */
+  flowMicroskill(id: string, name: string): Promise<string>;
   onFlow(cb: (id: string, shot: FlowShot | undefined, front: boolean) => void): void;
 }

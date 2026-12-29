@@ -5,7 +5,7 @@ import type { FlowAnswer, FlowFate, FlowLet, FlowPut, FlowSlot } from "../../flo
 import { inFolder } from "../core/folders";
 import { tabs } from "../tabs/tabs";
 import { prepareOwn } from "./places";
-import { answerBegun, cutCalls, flowClose, flowHold, flowPast, flowSeen, flowShot, flowShow, giveByPerson, letByPerson, resumeRun, sayByPerson, setPlaces, stopRun, tellByPerson } from "./run";
+import { answerBegun, cutCalls, flowClose, flowHold, flowMicroskill, flowPast, flowSeen, flowShot, flowShow, giveByPerson, letByPerson, resumeRun, sayByPerson, setPlaces, stopRun, tellByPerson } from "./run";
 
 /** Files put beside the user's words, as the window tells of them. */
 const puts = (v: unknown): FlowPut[] => (Array.isArray(v) ? v as FlowPut[] : []).map((f) => ({ path: String(f?.path ?? ""), ...(Number(f?.sec) > 0 ? { sec: Number(f.sec) } : {}),
@@ -34,6 +34,7 @@ export function registerFlowIpc() {
   ipcMain.on("flow-past", (_e, id: string, on: boolean) => flowPast(String(id), on === true));
   // the first lines of a text of the tab, for its small picture in a step
   ipcMain.handle("flow-lines", (_e, id: string, file: string) => { const t = tabs.get(String(id)); return t && inFolder(t.home, String(file)) ? firstLines(String(file)) : []; });
+  ipcMain.handle("flow-microskill", (_e, id: string, name: string) => flowMicroskill(String(id), String(name)));
   ipcMain.on("flow-reveal", (_e, id: string, file: string) => { const t = tabs.get(String(id)); if (t && inFolder(t.home, String(file))) shell.showItemInFolder(String(file)); });
   ipcMain.on("flow-show", (_e, id: string, no: number) => flowShow(String(id), Number(no)));
   ipcMain.on("flow-close", (_e, id: string, no: number) => flowClose(String(id), Number(no)));

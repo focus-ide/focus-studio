@@ -8,6 +8,8 @@ import { coverOf, pointLine } from "./caseWords";
 import { asked, begin, castOf, type Gift, give, handed, made, parcelOf, refusal, roundOf, squareOf, toAsk, waysOut } from "./engine";
 import { aiAt, CODE, doneBy } from "./graph";
 import { joined } from "./join";
+import { microskillBrief } from "./microskills";
+import { folderOf } from "./places";
 import type { Scheme } from "./scheme";
 import { foundBy, standIn } from "./toolSquare";
 import { faultLine, label, least } from "./words";
@@ -48,7 +50,7 @@ class Stage {
 /** What a square that sums up others gives, or what is wrong with their answers. */
 const summed = (s: FlowScheme, r: FlowRun, c: FlowCall): { value?: Gift; fault?: FlowFault } => { try { return { value: joined(s, r, c) }; } catch (e) { return { fault: { text: e instanceof Error ? e.message : String(e) } }; } };
 /** The call of one that sees only what it is handed, as it will read it: files under numbers, no names of others. */
-function onlyCall(s: FlowScheme, r: FlowRun, c: FlowCall, whole: FlowScheme, o: { note: string; refs: string[]; all: string[]; me: string }): string {
+function onlyCall(s: FlowScheme, r: FlowRun, c: FlowCall, whole: FlowScheme, o: { note: string; refs: string[]; all: string[]; me: string; skills: string }): string {
   const dir = "<a folder of its own>", q = squareOf(s, c.square)!, job = spokenOf(`${aiAt(whole, q, o.me, s === whole ? undefined : s)?.prompt ?? ""}\n${q.what}`);
   let n = 0;
   const there = (f: string) => `${dir}/${++n}${path.extname(f)}`;
@@ -91,8 +93,9 @@ export async function tryCode(scheme: Scheme, file: string, home: string, kindOf
       }
       if (showCalls && q.who && !q.code && !shown.has(q.id)) {
         shown.add(q.id);
+        const skills = q.microskills ? microskillBrief(q.microskills, folderOf(scheme.file)) : "";
         const all = castOf(q), cover = above ? "" : coverOf(s, r, { s, r }, c, all[0], { anew: true, file: `<the folder of the run>/case-${c.id}.md` }); // of a team: the one who gives, and another one
-        for (const me of all.slice(0, 2)) lines.push(`--- the first call of ${who}, as ${all.length > 1 ? me : "it"} reads it:\n${cut(q.sees ? onlyCall(s, r, c, scheme.scheme!, { note, refs, all, me }) : callWords(s, r, c, "<the folder of the call>", { note, refs, all, me, cover }, scheme.scheme!), all.length > 1 ? 4500 : 2500)}\n---`);
+        for (const me of all.slice(0, 2)) lines.push(`--- the first call of ${who}, as ${all.length > 1 ? me : "it"} reads it:\n${cut(q.sees ? onlyCall(s, r, c, scheme.scheme!, { note, refs, all, me, skills }) : callWords(s, r, c, "<the folder of the call>", { note, refs, all, me, cover, skills }, scheme.scheme!), skills.length + (all.length > 1 ? 4500 : 2500))}\n---`);
       }
       // on it goes: down, whatever the code would have chosen on made-up data
       const down = outs.filter((p) => !back(c, p.name)), to = least(r, c.square, (down.length ? down : outs).map((p) => p.name)), on = outs.find((p) => p.name === to)!;
