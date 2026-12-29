@@ -52,7 +52,7 @@ const does = (p) => { fs.writeFileSync(plan, JSON.stringify(p)); fs.writeFileSyn
 const called = () => fs.readFileSync(calls, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
 const lives = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const open = (id) => { const t = addTab(id, [["m1", "claude", "John"], ["m2", "codex", "Ann"]]); for (const m of t.members) Object.assign(m, { pty: { pid: 0 }, up: true, session: `${id}-${m.id}` }); return t; };
-const ask = (id, question = "Which way?", more = {}) => expertCall(id, { action: "expert_ask", agent: "m1", name: "council", question, ...more });
+const ask = (id, question = "Which way?", more = {}) => expertCall(id, { action: "expert_ask", agent: "m1", name: "tech-leads", question, ...more });
 const read = (id, number, agent = "m1") => expertCall(id, { action: "expert_answer", agent, number });
 const asked = (id, no) => consults.consultsOf(id).flatMap((c) => c.asks).find((a) => a.no === no);
 const over = (id, no) => until(() => !["queued", "thinking"].includes(asked(id, no).state), `#${no} is over`);
@@ -83,26 +83,26 @@ test("the cards: the council comes with Focus and nobody stands in for it; the u
   const own = path.join(main("flow/places").ownPlugins(), "expert"), draft = { name: "Мой юрист", about: "Contracts", words: "Read the small print.", members: [{ kind: "codex", model: "strongest", effort: "max" }], microskills: ["advise"] };
   assert.equal(cards.saveExpert(draft), "");
   assert.equal(cards.saveExpert({ ...draft, name: "Law & Order" }), "");
-  assert.deepEqual(cards.expertIds(), ["council", "expert", "law-order"]);
+  assert.deepEqual(cards.expertIds(), ["tech-leads", "expert", "law-order"]);
   assert.match(cards.saveExpert({ ...draft, name: " " }), /name/);
   assert.match(cards.saveExpert({ ...draft, members: [] }), /team/);
   assert.match(cards.saveExpert({ ...draft, microskills: ["no-such"] }), /no-such/);
-  assert.match(cards.saveExpert({ ...draft, id: "council" }), /comes with Focus/);
+  assert.match(cards.saveExpert({ ...draft, id: "tech-leads" }), /comes with Focus/);
   assert.equal(cards.saveExpert({ ...draft, id: "law-order", name: "Law", members: [...draft.members, { kind: "claude", model: "gone-1" }] }), "");
   const law = (await expertList()).find((x) => x.id === "law-order");
   assert.deepEqual([law.name, law.on, law.builtin, law.seats[0], law.seats[1].missing, law.why], ["Law", true, undefined, { kind: "codex", name: "GPT-9 Big", effort: "xhigh" }, "the model gone-1 is not offered now", undefined]);
-  fs.mkdirSync(path.join(own, "council"), { recursive: true });
-  fs.writeFileSync(path.join(own, "council", "EXPERT.md"), "I am the council now");
-  assert.doesNotMatch(cards.card("council").words, /I am/);
-  fs.rmSync(path.join(own, "council"), { recursive: true });
+  fs.mkdirSync(path.join(own, "tech-leads"), { recursive: true });
+  fs.writeFileSync(path.join(own, "tech-leads", "EXPERT.md"), "I am the tech leads now");
+  assert.doesNotMatch(cards.card("tech-leads").words, /I am/);
+  fs.rmSync(path.join(own, "tech-leads"), { recursive: true });
   open("cards");
-  cards.switchExpert("council", false);
-  assert.match(await ask("cards"), /^Not asked: "council" is switched off[\s\S]*- expert: Мой юрист\. Contracts/);
-  assert.doesNotMatch(main("experts/expertCalls").expertWords(), /council/);
-  cards.switchExpert("council", true);
-  assert.match(main("experts/expertCalls").expertWords(), /There are: council - Council\. Three different/);
+  cards.switchExpert("tech-leads", false);
+  assert.match(await ask("cards"), /^Not asked: "tech-leads" is switched off[\s\S]*- expert: Мой юрист\. Contracts/);
+  assert.doesNotMatch(main("experts/expertCalls").expertWords(), /tech-leads/);
+  cards.switchExpert("tech-leads", true);
+  assert.match(main("experts/expertCalls").expertWords(), /There are: tech-leads - Tech Leads\. Three strong/);
   for (const id of ["expert", "law-order"]) assert.equal(await cards.deleteExpert(id), "");
-  assert.match(await cards.deleteExpert("council"), /comes with Focus/);
+  assert.match(await cards.deleteExpert("tech-leads"), /comes with Focus/);
   assert.equal(binned.length, 2);
 });
 
@@ -110,16 +110,16 @@ test("all three answer: the one who asked gets it, nobody else; the programs may
   const t = open("ex1"), file = path.join(t.home, "plan.md");
   fs.writeFileSync(file, "x");
   does({ codex: { agree: false } });
-  assert.match(await ask("ex1", "Which way?", { files: ["plan.md"] }), /^Asked as #1: Council - Opus 9, GPT-9 Big, Gem Big\. It takes minutes/);
+  assert.match(await ask("ex1", "Which way?", { files: ["plan.md"] }), /^Asked as #1: Tech Leads - Opus 9, GPT-9 Big, Gem Big\. It takes minutes/);
   assert.equal(consults.waitsForAdvice(t.members[0]), true);
   assert.match(await read("ex1", 1), /still thinking/);
   await over("ex1", 1);
   assert.deepEqual([...said("ex1", 1)].sort(), ["answer4:0", "first1:0", "first1:1", "first1:2", "reply2:0+", "reply2:1", "reply2:2+", "reply3:0+", "reply3:2+"]);
-  assert.deepEqual(typed, [["m1", "[Focus experts] Council answered your question #1: read it with expert_answer(1)."]]);
+  assert.deepEqual(typed, [["m1", "[Focus experts] Tech Leads answered your question #1: read it with expert_answer(1)."]]);
   assert.match(await read("ex1", 1, "m2"), /^You have no question #1/);
-  assert.match(await read("ex1", 1), /^Council, the answer to your question #1[^\n]*written by Opus 9[\s\S]*answer of claude$/);
+  assert.match(await read("ex1", 1), /^Tech Leads, the answer to your question #1[^\n]*written by Opus 9[\s\S]*answer of claude$/);
   const line = tabState("ex1").msgs.at(-1);
-  assert.deepEqual([line.from, line.text, line.quiet, line.consult], ["focus", "Council answered Claude John", true, 1]);
+  assert.deepEqual([line.from, line.text, line.quiet, line.consult], ["focus", "Tech Leads answered Claude John", true, 1]);
   assert.equal(tabState("ex1").read.m2, line.n);
   const all = called(), of = (kind, part) => all.filter((c) => c.kind === kind && c.part === part);
   assert.ok(all.every((c) => c.cwd === fs.realpathSync(turn.room())));
@@ -133,7 +133,7 @@ test("all three answer: the one who asked gets it, nobody else; the programs may
   assert.deepEqual([after(claude, "--tools"), after(claude, "--permission-mode"), after(claude, "--permission-prompts"), after(claude, "--disallowedTools"), after(claude, "--model"), after(claude, "--effort")], ["Read,Glob,Grep,WebSearch,WebFetch", "dontAsk", "none", "mcp__*", "opus", "xhigh"]);
   for (const k of ["--restricted", "--strict-mcp-config", "--disable-slash-commands"]) assert.ok(claude.args.includes(k));
   assert.deepEqual([JSON.parse(claude.mcp), JSON.parse(claude.settings).disableAllHooks], [{ mcpServers: {} }, true]);
-  assert.match(claude.rules, /one of a council[\s\S]*=== advise ===/);
+  assert.match(claude.rules, /You are a tech lead[\s\S]*=== advise ===/);
   assert.deepEqual(codex.args.slice(0, 7), ["exec", "--sandbox", "read-only", "-C", turn.room(), "resume", "--json"]);
   for (const k of ["--ignore-user-config", "--ignore-rules", "approval_policy=never", "sandbox_mode=read-only", "features.apps=false", "features.hooks=false", "features.multi_agent=false"]) assert.ok(codex.args.includes(k), k);
   const set = JSON.parse(gemini.settings);
@@ -166,7 +166,7 @@ test("the same experts go on with their conversations at the next question; one 
   const told = all.find((c) => c.kind === "gemini" && !c.old);
   assert.match(told.text, /question #1, asked earlier ===\nWhich way\?[\s\S]*answer of claude[\s\S]*QUESTION #2\n\nAnd then\?/);
   assert.equal(first.no, 1);
-  assert.match(await expertCall("ex1", { action: "expert_release", agent: "m1", name: "council" }), /let go/);
+  assert.match(await expertCall("ex1", { action: "expert_release", agent: "m1", name: "tech-leads" }), /let go/);
   does({});
   await ask("ex1", "Anew");
   await over("ex1", 3);
@@ -206,13 +206,13 @@ test("the first one drops out: the next one writes the answer; one who is left i
   await ask("ex3");
   await over("ex3", 3);
   assert.equal(asked("ex3", 3).state, "failed");
-  assert.match(typed[0][1], /#3 to Council came to nothing: nobody can answer now \(Opus 9: You've hit your limit; [^)]*\)\. Decide on your own/);
+  assert.match(typed[0][1], /#3 to Tech Leads came to nothing: nobody can answer now \(Opus 9: You've hit your limit; [^)]*\)\. Decide on your own/);
   // the limits of two of them are at their line: the third thinks alone and answers at once
   const real = autopause.overSoft, full = new Set(["claude", "gemini"]);
   autopause.overSoft = (ai) => (full.has(ai.kind) ? [{ pct: 97, resets: Date.now() + 3600_000 }] : []);
   does({});
   const told = await ask("ex3");
-  assert.match(told, /^Asked as #4: Council has begun, but NOT IN FULL: 1 of 3 think - GPT-9 Big\. Missing: Opus 9 \([^)]*97%[^)]*\); Gem Big \([^)]*97%/);
+  assert.match(told, /^Asked as #4: Tech Leads: begun, but NOT IN FULL: 1 of 3 think - GPT-9 Big\. Missing: Opus 9 \([^)]*97%[^)]*\); Gem Big \([^)]*97%/);
   await over("ex3", 4);
   assert.deepEqual(said("ex3", 4), ["answer1:1"]);
   assert.deepEqual(called().map((c) => [c.kind, c.part]), [["codex", "answer"]]);
@@ -251,7 +251,7 @@ test("Focus is closed in the middle: the programs go, the next start says it was
   again();
   await until(() => !pids.some(lives), "all are gone");
   assert.deepEqual([asked("ex5", 1).state, typed.length, called().length], ["failed", 1, 0]);
-  assert.match(typed[0][1], /#1 to Council came to nothing: interrupted/);
+  assert.match(typed[0][1], /#1 to Tech Leads came to nothing: interrupted/);
   // answered while the one who asked was away
   t.members[0].up = false;
   await ask("ex5");
@@ -275,7 +275,7 @@ test("all drop out before the one answer is written: the thoughts are handed ove
   await over("apart1", 1);
   assert.deepEqual([asked("apart1", 1).state, asked("apart1", 1).seats.map((s) => s.state)], ["done", ["out", "out", "out"]]);
   assert.match(typed[0][1], /came to no common answer to your question #1, but what each thought is there: read it with expert_answer\(1\)/);
-  assert.equal(tabState("apart1").msgs.at(-1).text, "Council gave Claude John no common answer, only what each thought");
+  assert.equal(tabState("apart1").msgs.at(-1).text, "Tech Leads gave Claude John no common answer, only what each thought");
   const text = await read("apart1", 1);
   assert.match(text, /NO COMMON ANSWER: [^\n]*Opus 9: You've hit your limit[\s\S]*Dropped out: Opus 9[^\n]*GPT-9 Big[^\n]*Gem Big/);
   assert.match(text, /## Opus 9\n\nfirst of claude[\s\S]*## GPT-9 Big\n\nfirst of codex[\s\S]*## Gem Big\n\nfirst of gemini/);
@@ -339,13 +339,13 @@ test("from outside: off until the user turns it on; then a question in a file, u
   assert.ok(fs.existsSync(outside.commandPath()));
   const work = path.join(tmp, "elsewhere"), q = path.join(work, "вопрос.md"), plan2 = path.join(tmp, "apart", "plan.md");
   for (const f of [q, plan2]) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, "Куда идти?"); }
-  assert.match((await cli(["list"])).out, /focus-experts ask:\n- council: Council/);
+  assert.match((await cli(["list"])).out, /focus-experts ask:\n- tech-leads: Tech Leads/);
   does({});
-  const r = await cli(["ask", "council", "--as", "Работник", "--question-file", q, "--dir", work, "--file", plan2, "--minutes", "3", "--wait"]);
+  const r = await cli(["ask", "tech-leads", "--as", "Работник", "--question-file", q, "--dir", work, "--file", plan2, "--minutes", "3", "--wait"]);
   assert.equal(r.code, 0, r.err);
-  assert.match(r.err, /^Asked as #1: Council/);
+  assert.match(r.err, /^Asked as #1: Tech Leads/);
   assert.ok(r.err.includes(`They read in: ${work}, ${path.dirname(plan2)}.`), r.err);
-  assert.match(r.out, /^Council, the answer to your question #1[\s\S]*answer of claude$/);
+  assert.match(r.out, /^Tech Leads, the answer to your question #1[\s\S]*answer of claude$/);
   const claude = called().find((c) => c.kind === "claude" && c.part === "first");
   assert.match(claude.text, /Куда идти\?/);
   assert.deepEqual(claude.args.flatMap((a, i) => (a === "--add-dir" ? [claude.args[i + 1]] : [])), [work, path.dirname(plan2)]);
@@ -356,24 +356,24 @@ test("from outside: off until the user turns it on; then a question in a file, u
   assert.match(strange.err, /has no question #1/);
   // the same name goes on with the same experts, another one has its own
   does({});
-  await cli(["ask", "council", "--as", "Работник", "--minutes", "2", "--wait"], "And then?");
+  await cli(["ask", "tech-leads", "--as", "Работник", "--minutes", "2", "--wait"], "And then?");
   assert.ok(called().filter((c) => c.kind !== "gemini").every((c) => c.old));
   does({});
-  await cli(["ask", "council", "--as", "Another", "--minutes", "2", "--wait"], "Hello");
+  await cli(["ask", "tech-leads", "--as", "Another", "--minutes", "2", "--wait"], "Hello");
   assert.ok(called().filter((c) => c.part === "first").every((c) => !c.old && /No folder is open to you/.test(c.text)));
 });
 
 test("from outside: what is refused, and how it says so", async () => {
   does({});
   const no = async (args, words, code = 1, input = "?") => { const r = await cli(args, input); assert.equal(r.code, code, r.out + r.err); assert.match(r.err, words); };
-  await no(["ask", "council", "--dir", path.parse(tmp).root], /would open the whole disk/);
-  await no(["ask", "council", "--dir", require("node:os").homedir()], /would open the whole disk/);
-  await no(["ask", "council", "--file", "gone.md"], /no such file/);
+  await no(["ask", "tech-leads", "--dir", path.parse(tmp).root], /would open the whole disk/);
+  await no(["ask", "tech-leads", "--dir", require("node:os").homedir()], /would open the whole disk/);
+  await no(["ask", "tech-leads", "--file", "gone.md"], /no such file/);
   await no(["ask", "nobody"], /Not asked/);
-  await no(["ask", "council"], /question is empty/, 1, "");
-  await no(["ask", "council", "--colour", "red"], /no option --colour/, 2);
-  await no(["ask", "council", "--question-file", "gone.md"], /cannot be read/, 2);
-  await no(["ask", "council", "--minutes", "40"], /from 2 to 25/);
+  await no(["ask", "tech-leads"], /question is empty/, 1, "");
+  await no(["ask", "tech-leads", "--colour", "red"], /no option --colour/, 2);
+  await no(["ask", "tech-leads", "--question-file", "gone.md"], /cannot be read/, 2);
+  await no(["ask", "tech-leads", "--minutes", "40"], /from 2 to 25/);
   assert.equal(called().length, 0);
   // a key that is not that of this Focus, and a web page
   const { port, key } = JSON.parse(fs.readFileSync(places, "utf8")), post = (headers) => fetch(`http://127.0.0.1:${port}/experts`, { method: "POST", headers, body: JSON.stringify({ action: "list" }) }).then((x) => x.status);
@@ -382,15 +382,15 @@ test("from outside: what is refused, and how it says so", async () => {
 
 test("from outside: the one who asked goes away, the consultation goes on; stopped by it; the access turned off; Focus closed", async () => {
   does({ codex: { ms: 1500 } });
-  const r = await cli(["ask", "council", "--as", "A", "--minutes", "5"], "Which?"), no = Number(/#(\d+)/.exec(r.out)[1]);
+  const r = await cli(["ask", "tech-leads", "--as", "A", "--minutes", "5"], "Which?"), no = Number(/#(\d+)/.exec(r.out)[1]);
   assert.deepEqual([r.code, (await cli(["answer", String(no), "--as", "A"])).code], [0, 4]);
-  assert.match((await cli(["ask", "council", "--as", "B"], "Me too")).out, /this one waits for its turn/);
+  assert.match((await cli(["ask", "tech-leads", "--as", "B"], "Me too")).out, /this one waits for its turn/);
   assert.equal((await cli(["stop", String(no + 1), "--as", "A"])).code, 1, "not its own");
   assert.equal((await cli(["stop", String(no + 1), "--as", "B"])).code, 0);
   assert.equal(outAsked(no + 1).why, "stopped by the one who asked");
   await until(() => outAsked(no).state === "done", "it goes on to its end");
   assert.match((await cli(["answer", String(no), "--as", "A"])).out, /answer of claude$/);
-  assert.equal((await cli(["release", "council", "--as", "A"])).code, 0);
+  assert.equal((await cli(["release", "tech-leads", "--as", "A"])).code, 0);
   const old = JSON.parse(fs.readFileSync(places, "utf8"));
   outside.switchOutside(false);
   let off = await cli(["list"]);
@@ -400,7 +400,7 @@ test("from outside: the one who asked goes away, the consultation goes on; stopp
   assert.notEqual(JSON.parse(fs.readFileSync(places, "utf8")).key, old.key);
   // Focus quits in the middle: the next start says so
   does({ claude: { hang: "first" } });
-  await cli(["ask", "council", "--as", "C"], "And now?");
+  await cli(["ask", "tech-leads", "--as", "C"], "And now?");
   await until(() => called().length === 3, "all three have begun");
   const pids = called().flatMap((c) => c.pids);
   main("tabs/closeTab").cleanup();

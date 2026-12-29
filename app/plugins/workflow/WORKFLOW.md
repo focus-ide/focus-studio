@@ -227,13 +227,13 @@ const paints = block.ai("codex", { name: "Ann", prompt: "You draw what [Task] as
 
 ## Experts
 
-An expert is one strong AI or several that think over a question and give one answer: they read, they change nothing (`expert_help()` tells whom there is; the Council, `council`, comes with Focus). A scheme uses one in two ways, and both name it by its id:
+An expert is one strong AI or several that think over a question and give one answer: they read, they change nothing (`expert_help()` tells whom there is; the Tech Leads, `tech-leads`, come with Focus). A scheme uses one in two ways, and both name it by its id:
 
 ```ts
-const council = flow.expert("council");
-const thinks = anna.does("thinks out the solution", { mustAsk: [council] });   // beside a participant: it asks when it needs to
-const codes = lev.does("writes the code", { asks: [council] });
-const checks = council.does("checks the solution", { shows: [task] });         // a step of its own
+const leads = flow.expert("tech-leads");
+const thinks = anna.does("thinks out the solution", { mustAsk: [leads] });   // beside a participant: it asks when it needs to
+const codes = lev.does("writes the code", { asks: [leads] });
+const checks = leads.does("checks the solution", { shows: [task] });         // a step of its own
 block.arrow(thinks, checks, solution);
 block.arrow(checks, thinks, wrong, { rounds: 3, then: decides });
 block.arrow(checks, codes, sound);
@@ -246,7 +246,7 @@ block.arrow(checks, codes, sound);
 - **When which**: the work itself has to be looked at by somebody else - a step. The one who works meets a choice that is dear to undo - `mustAsk`; may meet one - `asks`. **It is dear**: each question is several strong AIs, up to three turns of each, up to 25
   minutes and the user's limits, and one consultation goes on in a tab at a time, the others wait. One expert in a scheme is usually enough; not inside of a "for each" over many things; tell the user before the start that there is one.
 - With `sees: "only"` there are no experts beside a participant, nor a step of one in such a part: an expert reads the tab's folder and would tell of the rest.
-- **The term**: `council.does("checks the solution", { minutes: 10 })`, 2 to 25, without it 25. Up to 5 they do not discuss: the first thoughts, then the answer. Who is late is left out and named. A participant sets it itself with each question, `ask_expert(..., minutes)`: when it matters, say so in its prompt.
+- **The term**: `leads.does("checks the solution", { minutes: 10 })`, 2 to 25, without it 25. Up to 5 they do not discuss: the first thoughts, then the answer. Who is late is left out and named. A participant sets it itself with each question, `ask_expert(..., minutes)`: when it matters, say so in its prompt.
 - **Not in full**: one of its AIs is enough. Who is at a limit or not on this computer is left out, the answer and a step's parcel name them. Limits never keep a run from beginning.
 - **No common answer**: they thought, but all dropped out before one of them wrote the answer. A participant gets the thoughts of each as they are, that counts as an answer; a step with one arrow out gives them on under that heading, one that has to choose a way stands.
 - **There was no answer** (all its AIs are at their limits, the user stopped it, Focus was closed meanwhile): a participant is told why and gives without it, the parcel says so to everybody who gets it. A step whose AIs are all at their limits waits

@@ -53,7 +53,7 @@ export const isWide = (d: string) => path.dirname(d) === d || inFolder(d, home) 
 /** What the one who asked hears at once; files: how it names more. */
 export function begun(r: Put, minutes?: number, files = "files"): string {
   const here = r.seats.filter((s) => !s.missing).map((s) => s.name), out = r.seats.filter((s) => s.missing).map((s) => `${s.name} (${s.missing})`);
-  return `Asked as #${r.no}: ${r.name} ${out.length ? `has begun, but NOT IN FULL: ${here.length} of ${r.seats.length} think - ${here.join(", ")}. Missing: ${out.join("; ")}. Weigh the answer accordingly; if the matter can wait and is worth all of them, ask once more later` : `- ${here.join(", ")}`}.${r.waits ? " Another question goes first, this one waits for its turn." : ""} It takes minutes, up to ${minutes ?? MINUTES.most}. ` +
+  return `Asked as #${r.no}: ${r.name}${out.length ? `: begun, but NOT IN FULL: ${here.length} of ${r.seats.length} think - ${here.join(", ")}. Missing: ${out.join("; ")}. Weigh the answer accordingly; if the matter can wait and is worth all of them, ask once more later` : ` - ${here.join(", ")}`}.${r.waits ? " Another question goes first, this one waits for its turn." : ""} It takes minutes, up to ${minutes ?? MINUTES.most}. ` +
     `${r.dirs.length ? `They read in: ${r.dirs.join(", ")}. The rest they do not see` : "No folder is open to them: they see the question alone"}. If something that matters lies elsewhere, ask once more and name it in ${files}.`;
 }
 async function ask(m: Member, id: string, question: string, list: string[], minutes?: number): Promise<string> {
