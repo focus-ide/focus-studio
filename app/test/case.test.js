@@ -375,6 +375,21 @@ test("two lines of the same name, and one that is called like the second of them
   assert.deepEqual(thingsOf({ text: "Leaf\nLeaf\nLeaf (2)\nleaf", files: [] }).map((x) => x.key), ["Leaf", "Leaf (3)", "Leaf (2)", "leaf (4)"]);
 });
 
+test("those who judge together look for themselves first: from the second round on the open remarks and the maker's words lie in the file of the case", () => {
+  const s = robot(), g = player(s, "t"), { callWords } = main("flow/workerWords"), { looksFirst } = main("flow/caseWords");
+  g.next("makes"); g.gives({ parcel: "Model", text: "first try" }); g.next("checks"); g.gives(triangles(10)); g.next("looks");
+  assert.equal(looksFirst(s, g.r, g.root(), g.call()), false);
+  g.gives({ parcel: "Faults", points: [{ what: "the visor is bent" }] });
+  assert.match(g.next("makes"), /Open remarks:[^]*the visor is bent/); // the one who mends reads them at once
+  g.gives({ parcel: "Model", text: "the visor is straight now", points: [{ id: g.points().find((x) => /visor/.test(x.what)).id, state: "fixed" }] });
+  g.next("checks"); g.gives(triangles(10)); g.next("looks");
+  const c = g.call(), cover = coverOf(s, g.r, g.root(), c, "Claude", { anew: true, file: "case-9.md" }), words = callWords(s, g.r, c, "D:/x", { all: ["Claude", "Neon"], me: "Claude", cover, held: "case-9.md" });
+  assert.equal(looksFirst(s, g.r, g.root(), c), true);
+  assert.doesNotMatch(words, /visor/);
+  assert.match(words, /There are \d+ open remarks[^]*lies in case-9\.md[^]*what its maker says of it lies in case-9\.md/);
+  assert.match(caseText(s, g.r, g.root(), c), /the visor is bent[^]*the visor is straight now|the visor is straight now[^]*the visor is bent/);
+});
+
 test("a team that judges says its first word blind: nobody sees it before all have spoken, then all of them at once; a restart in between changes nothing", () => {
   const s = robot(), g = player(s, "t"), all = ["Claude", "Neon"];
   g.next("makes"); g.gives({ parcel: "Model", text: "x" }); g.next("checks"); g.gives(triangles(10)); g.next("looks");

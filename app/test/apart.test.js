@@ -203,7 +203,7 @@ test("a series comes back: its things under the names they have in the folder, a
   assert.match(again.text, /the brim is torn, see \(a file elsewhere\)\n\ntoo dark/);
   const one = /named as they are here: (\d+)\. The others/.exec(again.text)[1];
   assert.equal(fs.readFileSync(path.join(at, `${one}.png`)).includes("crown.png"), false);
-  assert.match(await given("ap3", who("Dan"), again.c.id, { parcel: "Icons", files: [put(at, "new.png", "h2")] }), new RegExp(`only these were returned: ${one};[^]*Missing: ${one}\\.$`));
+  assert.match(await given("ap3", who("Dan"), again.c.id, { parcel: "Icons", files: [put(at, "new.png", "h2")] }), new RegExp(`these were returned: ${one};[^]*Missing: ${one}\\.$`));
   assert.match(await given("ap3", who("Dan"), again.c.id, { parcel: "Icons", files: [put(at, `${one}.png`, "h2")] }), /^Taken/);
   assert.deepEqual(l.r.givens.at(-1).files.map((f) => f.name), ["crown.png", "boots.png"]);
   run.stopRun("ap3", "m1");

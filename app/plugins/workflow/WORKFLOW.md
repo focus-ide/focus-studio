@@ -310,7 +310,7 @@ block.arrow(judges, makes, faults, { rounds: 3, then: turns }); block.arrow(judg
 - `checked: ["holes", "size"]` names the checks that were really done: what one of them does not find any more is mended. When all is well: `{ points: [], checked: ["json"] }`; without either Focus takes it that nothing was looked at. `points` without `checked`: all were done. Did it stop halfway, name only those it got to; what the others found before stays open.
 - How remarks are answered, by their numbers: the author `points: [{ id: 2, state: "fixed" }, { id: 3, state: "disputed", why: "the task asks for it" }]`; a judge, with [Clean] too, `[{ id: 2, state: "fixed" }, { id: 3, state: "nofault", why: "he is right" }]`, and of a fact only advice, `[{ id: 1, state: "open", why: "let it be, it is the old date" }]`.
 - **A check of a work is one square**, and one square of judges stands behind it: what it found is known again there. An edit the user asked for goes back to the maker and down the same way, not through a second set of checks.
-- AIs that judge together (`block.team` that gives remarks) first say each what they see alone; it is opened to all of them when everybody has spoken.
+- AIs that judge together (`block.team` that gives remarks) first say each what they see alone; it is opened to all of them when everybody has spoken. From the second round on the open remarks and what the maker says of its work are not in their call but in the file of the case, named there: they look first, then read what was to be mended.
 - The whole case, as it stood at a call, lies beside the folder of that call: `case-103.md`.
 
 A gate with code of its own, two who judge, the user decides:

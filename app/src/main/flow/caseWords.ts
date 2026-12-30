@@ -45,16 +45,19 @@ export function caseLines(s: FlowScheme, r: FlowRun): string {
   return [...(words.length ? ["What the user said while it went on (by these numbers the participants speak of it):", ...words.map((w) => `  #${w.no}, ${speaker(w)}, ${place(s, w)}: ${line(w.quote ?? w.text)}`)] : []),
     ...(open.length ? ["Open remarks on the work:", ...list(open, (x) => (x.state === "disputed" ? ` - ${why(x, "disputed")}` : x.hard ? " [a fact]" : ""))] : []), ...(let_.length ? ["Let be by the user:", ...list(let_, (x) => allowedBy(x, words))] : [])].join("\n");
 }
+/** Those who judge together look at the work for themselves before they read what was said of it: the open remarks and the words of its maker then lie in the file of the case, not in the call. */
+export const looksFirst = (s: FlowScheme, r: FlowRun, p: Part, c: FlowCall): boolean => !!squareOf(p.s, c.square)?.blind && pointsFor(s, r, p, c).some((x) => (x.state === "open" || x.state === "disputed") && (versionsOf(s, r, x.thing, x.work).at(-1)?.no ?? 0) > x.steps[0].version);
 /** What every call begins with: what holds for everybody who works at it, however far from them it was said. Empty when there is nothing of that. who: the participant; anew: it begins a new
  *  conversation, so nothing is before it; news: what the call itself tells of the chat of its square; told: parcels it tells besides those that came; file: where the whole case lies. */
 export function coverOf(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, who: string, { anew = false, file = "", news = [] as FlowSay[], told = [] as FlowGiven[] } = {}): string {
   const words = wordsFor(s, r, p), works = worksFor(p, c), points = pointsFor(s, r, p, c), knew = anew ? 0 : knewBefore(p.r, c, who), stage = squareOf(p.s, c.square)?.stage;
   const lies = [...before(p.r, c), ...told], laid = new Set(lies.map((g) => g.no)), heard = new Set(news.flatMap((x) => x.word ?? [])), here = (w: Word) => heard.has(w.no) || (w.thing === thingOf(p) && w.given !== undefined && laid.has(w.given));
   // what was said to all, of this thing and at this part of the work stands whole every time: the one who heard it may have it no more
+  const held = !!file && looksFirst(s, r, p, c);
   const near = (w: Word) => !w.square || w.square === c.square || (!!stage && w.stage === stage), full = new Set(words.filter((w) => near(w) || w.no > knew));
   for (const w of words) if (!near(w) && [...full].reduce((n, x) => n + x.text.length + (x.quote?.length ?? 0), 0) > LONG) full.delete(w);
   const lines = words.map((w) => `  #${w.no}${w.no > knew && knew ? " NEW" : ""}, ${speaker(w)}, ${place(s, w)}: ${here(w) ? `(it lies in this call) ${line(w.quote ?? w.text, 80)}` : full.has(w) ? spoken(w) : line(w.quote ?? w.text)}`);
-  const now = works.flatMap((w) => { const g = workAt(p.r, c, w); return (g && versionsOf(s, r, thingOf(p), w).find((x) => x.p.r === p.r && x.g.no === g.no)) ?? []; }), versions = now.flatMap((v) => [versionLine(s, v, words, laid.has(v.g.no) ? "" : anew ? "whole" : "files"), ...earlier(s, r, p, lies, v)]);
+  const now = works.flatMap((w) => { const g = workAt(p.r, c, w); return (g && versionsOf(s, r, thingOf(p), w).find((x) => x.p.r === p.r && x.g.no === g.no)) ?? []; }), versions = now.flatMap((v) => [versionLine(s, v, words, laid.has(v.g.no) ? "" : anew && !held ? "whole" : "files"), ...earlier(s, r, p, lies, v)]);
   /** Its check has not looked at the version that lies here. */
   const unseen = (x: FlowPoint) => { const last = x.seen.at(-1)?.version, v = now.find((y) => y.g.parcel === x.work)?.no; return last !== undefined && v !== undefined && last < v && x.thing === thingOf(p) ? ` [found in version ${last}; this one was not checked for it]` : ""; };
   if (!words.length && !points.length && !versions.length) return "";
@@ -65,11 +68,11 @@ export function coverOf(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, who: st
     ...begun.map(({ g, what }) => `${what}:\n${givenLines(g)}`),
     ...(lines.length ? ["What the user said, in this order. A later word outweighs an earlier one, and the task; one about a single place holds for that place alone; a soft one (\"a little more\") stays soft: do not make a number of it.", ...lines] : []),
     ...versions,
-    ...(open.length ? ["Open remarks:", ...open.slice(0, MOST).map((x) => `  ${x.id}. ${x.by}: ${pointLine(x)}${x.hard ? " [a fact: only its check closes it, or the user]" : ""}${unseen(x)}${x.state === "disputed" ? `\n     ${why(x, "disputed")}` : x.claim ? `\n     The author says it is mended${x.claim === "-" ? "" : `: ${x.claim}`}. Nobody has looked yet.` : ""}`), ...(open.length > MOST ? [`  ... and ${open.length - MOST} more, they stand in the case.`] : [])] : []),
+    ...(held ? [`There are ${open.length} open remarks from the rounds before: ${ids(open)}. Look at the work for yourself first, without them: what they say, and what its maker says is mended, lies in ${file}. Read it once you have said what you see, then answer each of them.`] : open.length ? ["Open remarks:", ...open.slice(0, MOST).map((x) => `  ${x.id}. ${x.by}: ${pointLine(x)}${x.hard ? " [a fact: only its check closes it, or the user]" : ""}${unseen(x)}${x.state === "disputed" ? `\n     ${why(x, "disputed")}` : x.claim ? `\n     The author says it is mended${x.claim === "-" ? "" : `: ${x.claim}`}. Nobody has looked yet.` : ""}`), ...(open.length > MOST ? [`  ... and ${open.length - MOST} more, they stand in the case.`] : [])] : []),
     ...(of("allowed").length ? ["The user lets these be, for as long as they get no worse; do not raise them again:", ...of("allowed").map((x) => `  ${x.id}. ${pointLine(x)}${allowedBy(x, words)}`)] : []),
     ...(of("nofault").length || of("fixed").length ? [`Settled, not to be raised again: ${(["nofault", "fixed"] as const).flatMap((f) => (of(f).length ? [`${FATE[f]}: ${ids(of(f))}`] : [])).join("; ")}.`] : []),
     ...(works.length || points.length ? [answers(p, c, open)] : []),
-    ...(file ? [`All of it, with every version and remark: ${file}. Open it when you need more than this.`] : []),
+    ...(file && !held ? [`All of it, with every version and remark: ${file}. Open it when you need more than this.`] : []),
   ].filter(Boolean).join("\n");
 }
 const holds = (g?: FlowGiven): g is FlowGiven => !!g && (!!textOf(g) || !!g.files.length);

@@ -40,7 +40,7 @@ import { tellTitle, titleOf as titleOf_ } from "../tabs/tabTitle";
 import { closedAt } from "../window/windowState";
 import { entered, gateWay, judged, knows, lookedAt, newsFor, pointsOf, reaches, remarksOf, saidThere, tell as noted, thingOf, type Word, wordsAt, wordsFor, wordsOf as numbered, wrongPoints } from "./case";
 import { caseView } from "./caseView";
-import { caseText, coverOf, pointLine, pointShort, wordLines } from "./caseWords";
+import { caseText, coverOf, looksFirst, pointLine, pointShort, wordLines } from "./caseWords";
 import { filled, handed, runCommand, told, usesFolder } from "./command";
 import { copyOf, freeNumber, nameIn, onlyWaits, titleOf, waitsOf } from "./copies";
 import { callIn, feed, filesOf, gathered, openEach, type Part, partOf, partsOf, readWith } from "./each";
@@ -1192,7 +1192,7 @@ function wordsOf(l: Live, c: FlowCall, m: Member, a: Ask): string {
   if (its) try { fs.writeFileSync(file, caseText(l.s, l.r, p, c)); } catch (e) { log(`workflow [${l.tab.id}]: the case is not written: ${e}`); its = cover(); }
   hear(p.r, c.square, as(m));
   knows(l.s, l.r, p, c, as(m));
-  return callWords(p.s, p.r, c, dir, { note: [a.note, l.notes.get(c.id)].filter(Boolean).join("\n"), refs: a.refs, past, all: allOf(l, c), me: as(m), news, cover: its, place: placeWords(l), skills: skillsFor(l, c), advice: as(m) === allOf(l, c)[0] ? adviceWords(squareOf(p.s, c.square)!, c, expertOf(l)) : "" }, l.s);
+  return callWords(p.s, p.r, c, dir, { note: [a.note, l.notes.get(c.id)].filter(Boolean).join("\n"), refs: a.refs, past, all: allOf(l, c), me: as(m), news, cover: its, place: placeWords(l), held: its.includes(file) && looksFirst(l.s, l.r, p, c) ? file : "", skills: skillsFor(l, c), advice: as(m) === allOf(l, c)[0] ? adviceWords(squareOf(p.s, c.square)!, c, expertOf(l)) : "" }, l.s);
 }
 
 /** A call in words for one that sees only what it was handed: all that it is told of the run is put together here. */

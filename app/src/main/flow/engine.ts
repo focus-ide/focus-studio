@@ -161,14 +161,14 @@ export function asked(s: FlowScheme, r: FlowRun, p: FlowParcel, call?: FlowCall)
   const was = lastOf(r, p.name), back = call?.came.flatMap((x) => givenOf(r, x.given) ?? []).filter((g) => { const c = parcelOf(s, g.parcel)?.content; return c?.revise && c.of === p.name; }).at(-1);
   return was && back && back.no > was.no ? { was, keys: back.files.map(keyOf) } : undefined;
 }
-/** The things of a series: each once, and of a returned one just those that were marked. */
+/** The things of a series: each once, and of a returned one those that were marked; others of it too, when what the user said holds for them as well. */
 function wrongSeries(s: FlowScheme, r: FlowRun, p: FlowParcel, files: FlowFile[], call: FlowCall): string | undefined {
   const keys = files.map(keyOf), twice = keys.find((k, i) => keys.indexOf(k) !== i), a = asked(s, r, p, call), names = (l: string[]) => l.map((k) => (a ? thingAs(s, call, a.was, k) : k)).join(", ");
   if (twice) return `[${p.name}] is a series, a file for each thing: "${twice}" is there twice.`;
   if (!a) return undefined;
-  const more = keys.filter((k) => !a.keys.includes(k)), less = a.keys.filter((k) => !keys.includes(k));
-  if (!more.length && !less.length) return undefined;
-  return `Of [${p.name}] only these were returned: ${names(a.keys)}; each as a file of that name. ${more.length ? `Not asked for: ${names(more)} (what stands is not given again). ` : ""}${less.length ? `Missing: ${names(less)}.` : ""}`.trim();
+  const all = a.was.files.map(keyOf), alien = keys.filter((k) => !all.includes(k)), less = a.keys.filter((k) => !keys.includes(k));
+  if (!alien.length && !less.length) return undefined;
+  return `Of [${p.name}] these were returned: ${names(a.keys)}; each as a file of that name. ${alien.length ? `There is no such thing in it: ${alien.join(", ")}. ` : ""}${less.length ? `Missing: ${names(less)}.` : ""}`.trim();
 }
 /** Why a gift cannot be taken; undefined: it can. */
 export function refusal(s: FlowScheme, r: FlowRun, call: FlowCall | undefined, g: Gift): string | undefined {
@@ -232,7 +232,7 @@ export function made(s: FlowScheme, r: FlowRun, call: FlowCall, g: Gift): Omit<F
   const along = { ...((p.content.text || usersOwn(s, call.square)) && g.along?.length ? { along: g.along } : {}), ...(of !== undefined ? { of } : {}), ...(term ? { term } : {}), ...(by ? { by } : {}), ...(quote ? { quote } : {}), ...(basis !== undefined ? { basis } : {}), ...(points?.length ? { points } : {}), ...(checked ? { checked } : {}), ...(missed ? { missed } : {}), ...(ord !== undefined ? { ord } : {}), ...(unadvised ? { unadvised } : {}), ...(absent ? { absent } : {}) };
   if (again) { // the new ones take their places among those that stand
     const files = again.was.files.map((f) => (g.files ?? []).find((x) => keyOf(x) === keyOf(f)) ?? f);
-    return { parcel: p.name, from: call.square, call: call.id, text: g.text?.trim() ?? "", files, fresh: files.flatMap((f, i) => (again.keys.includes(keyOf(f)) ? [i + 1] : [])), ...along };
+    return { parcel: p.name, from: call.square, call: call.id, text: g.text?.trim() ?? "", files, fresh: files.flatMap((f, i) => (again.was.files.includes(f) ? [] : [i + 1])), ...along };
   }
   return { parcel: p.name, from: call.square, call: call.id, text: g.text?.trim() ?? "", files: p.content.pick ? (g.picked ?? []).map((n) => from!.files[n - 1]) : p.content.roles ? rolesOf(p.content.roles, g.files ?? []) as FlowFile[] : g.files ?? [], ...(p.content.pick && from ? { of: from.no } : {}), ...along };
 }

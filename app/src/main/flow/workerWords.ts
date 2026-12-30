@@ -110,10 +110,11 @@ function togetherWords(whole: FlowScheme, s: FlowScheme, call: FlowCall, all: st
     : `You do this together with ${others}. ${first}${who(all[0])} hands over the common result, not you, and writes its files: look at all of them and say in the chat what is to be changed, do not write into them yourself. ${how} When you have looked at all of what is going to be given yourself and stand behind it, say so, and why, with workflow_say(call=${call.id}, text, agree=true).`;
 }
 
-/** What lies before a call: the parcels that came, those that are shown, told in lines, and which round it is. */
-function laidBefore(s: FlowScheme, r: FlowRun, call: FlowCall) {
-  const came = call.came.flatMap((c) => { const g = givenOf(r, c.given); return g ? [{ c, g }] : []; }), old = new Set(call.old), stale = new Set(call.stale);
-  const before = call.shows.flatMap((n) => (came.some((x) => x.g.no === n) ? [] : givenOf(r, n) ?? []));
+/** What lies before a call: the parcels that came, those that are shown, told in lines, and which round it is. held: the file in which one who looks for itself first finds what the makers say of the work. */
+function laidBefore(s: FlowScheme, r: FlowRun, call: FlowCall, held = "") {
+  const judged = held ? waysOut(s, call.square).flatMap((o) => o.parcel.content.review ?? []) : [], bare = (g: FlowGiven): FlowGiven => (judged.includes(g.parcel) && textOf(g) ? { ...g, text: `(what its maker says of it lies in ${held}: read it after your own first look)`, along: undefined } : g);
+  const came = call.came.flatMap((c) => { const g = givenOf(r, c.given); return g ? [{ c, g: bare(g) }] : []; }), old = new Set(call.old), stale = new Set(call.stale);
+  const before = call.shows.flatMap((n) => (came.some((x) => x.g.no === n) ? [] : givenOf(r, n) ?? [])).map(bare);
   const again = came.flatMap(({ c }) => { const a = arrowOf(s, c); return a?.rounds && !c.over ? [`This is round ${(r.counts[a.id] ?? 0) + 1} of ${a.rounds}.`] : []; });
   const lies = before.length ? ["Also before you:", ...before.map((g) => `${parcel(s, g)}${stale.has(g.no) ? `\n  (NOT of the newest work: that did not get as far as [${g.parcel}]. Nobody may take this for it; say so with what you give.)` : old.has(g.no) ? "\n  (from an earlier round, the work has changed since)" : ""}`)] : [];
   return { came, before, again, lies };
@@ -132,14 +133,14 @@ export function questionWords(s: FlowScheme, r: FlowRun, call: FlowCall, { cover
 
 /** A call as its participant reads it. dir: the folder for its files; note, refs: what the scheme's own code and the one who leads add; past:
  *  for one that remembers nothing of the run; skills: the microskills of the square, whole; all, me: those who do it and the one who reads this; news: what was written in the chat before the call; cover: what holds for everybody (caseWords.ts); place: where the project lies; advice: of the experts it may ask (advice.ts). */
-export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string, { note = "", refs = [], past = [], all = [], me = "", news = [], cover = "", place = "", skills = "", advice = "" }:
-  { cover?: string; advice?: string; skills?: string; place?: string; note?: string; refs?: string[]; past?: FlowGiven[]; all?: string[]; me?: string; news?: FlowSay[] } = {}, whole = s): string {
-  const q = squareOf(s, call.square)!, { came, before, again, lies } = laidBefore(s, r, call);
-  const lost = past.filter((g) => !came.some((x) => x.g === g) && !before.includes(g));
+export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string, { note = "", refs = [], past = [], all = [], me = "", news = [], cover = "", place = "", skills = "", advice = "", held = "" }:
+  { cover?: string; advice?: string; held?: string; skills?: string; place?: string; note?: string; refs?: string[]; past?: FlowGiven[]; all?: string[]; me?: string; news?: FlowSay[] } = {}, whole = s): string {
+  const q = squareOf(s, call.square)!, { came, before, again, lies } = laidBefore(s, r, call, held);
+  const lost = past.filter((g) => !came.some((x) => x.g.no === g.no) && !before.some((x) => x.no === g.no));
   const ways = waysOut(s, q.id).map(({ parcel: p }) => {
     const valve = s.arrows.find((a) => a.from === q.id && a.parcel === p.name && a.rounds), n = valve && (r.counts[valve.id] ?? 0) + 1;
     const again = asked(s, r, p, call), of = pickFrom(s, r, call, p), more = !!of && laid(r, call).some((g) => g.parcel === of.parcel && g !== of);
-    return `- [${p.name}]: ${again ? `exactly ${again.keys.length} file(s), those that were returned, named as they were: ${again.keys.join(", ")}. The other ${again.was.files.length - again.keys.length} stand, do not give them` : holds(p)}.${more ? ` The numbers are those of the newest [${of.parcel}], round ${of.round}.` : ""}` + (valve ? ` It returns the work; this would be return ${n} of ${valve.rounds}${n! >= valve.rounds! ? `, the last one: it goes to ${[valve.then!, ...(valve.thenAlso ?? [])].map((x) => label(s, x)).join(" and ")} instead` : ""}.` : "");
+    return `- [${p.name}]: ${again ? `${again.keys.length} file(s), those that were returned, named as they were: ${again.keys.join(", ")}. The other ${again.was.files.length - again.keys.length} stand: give one of them anew only when what the user said holds for it too` : holds(p)}.${more ? ` The numbers are those of the newest [${of.parcel}], round ${of.round}.` : ""}` + (valve ? ` It returns the work; this would be return ${n} of ${valve.rounds}${n! >= valve.rounds! ? `, the last one: it goes to ${[valve.then!, ...(valve.thenAlso ?? [])].map((x) => label(s, x)).join(" and ")} instead` : ""}.` : "");
   });
   return [`[Focus workflow] Call ${call.id}: ${q.what}.${again.length ? ` ${again.join(" ")}` : ""}`,
     ...(skills ? [skills] : []), ...(cover ? [cover] : []), ...(skills || cover ? ["THE CALL:"] : []),
@@ -160,7 +161,7 @@ export function onlyWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string
   const q = squareOf(s, call.square)!, part = (x: OnlyPart) => [x.text, x.files.length ? `  files:\n${files(x.files)}` : ""].filter(Boolean).join("\n") || "(it holds nothing but its name)", called = (parcel: string) => { const i = o.stuff.map((x) => x.g.parcel).lastIndexOf(parcel); return i >= 0 ? `MATERIAL ${i + 1}` : o.own?.g.parcel === parcel ? "your work so far" : "the work"; };
   const ways = waysOut(s, q.id).map(({ parcel: p }) => {
     const again = asked(s, r, p, call), names = again?.keys.map((k) => thingAs(s, call, again.was, k));
-    return `- [${p.name}]: ${names ? `exactly ${names.length} file(s), those that came back, named as they are here: ${names.join(", ")}. The others stand, do not give them` : holds(p, called)}.`;
+    return `- [${p.name}]: ${names ? `${names.length} file(s), those that came back, named as they are here: ${names.join(", ")}. The others stand: give one of them anew only when what the user said holds for it too` : holds(p, called)}.`;
   });
   return [`[Focus workflow] Call ${call.id}: ${q.what}.`,
     ...(o.skills ? [o.skills, "THE CALL:"] : []),

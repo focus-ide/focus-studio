@@ -967,7 +967,8 @@ test("a series: only the returned things are given again, the others stand", () 
   ask(s, r);
   give(s, r, last(), { parcel: "Redo", picked: [1, 3], text: "too small" });
   ask(s, r);
-  assert.match(refusal(s, r, last(), { parcel: "Labels", files: [image("01"), image("02")] }), /only these were returned: 01, 03.*Not asked for: 02.*Missing: 03/);
+  assert.match(refusal(s, r, last(), { parcel: "Labels", files: [image("01"), image("02"), image("04")] }), /these were returned: 01, 03.*no such thing in it: 04.*Missing: 03/);
+  assert.equal(refusal(s, r, last(), { parcel: "Labels", files: all }), undefined); // the user's word held for all of them
   const fresh = [{ ...image("03"), path: "new3" }, { ...image("01"), path: "new1" }];
   assert.equal(refusal(s, r, last(), { parcel: "Labels", files: fresh }), undefined);
   const g = give(s, r, last(), { parcel: "Labels", files: fresh });
