@@ -114,6 +114,29 @@ class High:
     def points(self):
         return read(self.o.data.vertices, "co", 3)
 
+    def thin(self, cell):
+        """Its surface with the points of each small cell brought together in their middle: enough to throw a shade on a neighbour, at a tenth of the faces."""
+        me, p = self.o.data, self.points()
+        me.calc_loop_triangles()
+        at = np.floor((p - p.min(0)) / cell).astype(np.int64)
+        wide = at.max(0) + 1
+        _, same, n = np.unique((at[:, 0] * wide[1] + at[:, 1]) * wide[2] + at[:, 2], return_inverse=True, return_counts=True)
+        v = np.stack([np.bincount(same, p[:, i]) / n for i in range(3)], 1).astype(np.float32)
+        t = same[read(me.loop_triangles, "vertices", 3, np.int32)]
+        t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])].astype(np.int32)
+        less = bpy.data.meshes.new(self.name + " thin")
+        less.vertices.add(len(v))
+        less.vertices.foreach_set("co", v.ravel())
+        less.loops.add(len(t) * 3)
+        less.loops.foreach_set("vertex_index", t.ravel())
+        less.polygons.add(len(t))
+        less.polygons.foreach_set("loop_start", np.arange(len(t), dtype=np.int32) * 3)
+        less.update(calc_edges=True)
+        o = bpy.data.objects.new(less.name, less)
+        bpy.context.scene.collection.objects.link(o)
+        o.hide_render = True
+        return o
+
     def some(self, n):
         p = self.points()
         return p[np.linspace(0, len(p) - 1, min(n, len(p))).astype(int)]

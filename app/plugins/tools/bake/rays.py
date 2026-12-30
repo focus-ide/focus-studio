@@ -8,10 +8,15 @@ from mathutils.bvhtree import BVHTree
 
 from plain import many_rays, paint
 
+SHADE = 0.25            # how far a shade reaches, of the size of the thing
+
 
 class Baker:
     def __init__(self, job, groups, highs, size):
         self.job, self.groups, self.highs, self.size = job, groups, highs, size
+        for h in highs:
+            p = h.points()
+            h.box, h.less = (p.min(0), p.max(0)), None
         s = bpy.context.scene
         s.render.engine, s.cycles.device, s.cycles.use_adaptive_sampling, s.cycles.use_denoising = "CYCLES", "CPU", False, False
         self.over = 2 if job.set.size <= 2048 else 1           # the relief is taken twice as fine and brought together: no stairs on slanting edges
@@ -75,6 +80,14 @@ class Baker:
                     draw(out[self.kinds[0] if len(self.kinds) < 2 else x.names[x.m[c // 3]]], p, q, wide)
         return out if any_hard else None
 
+    def beside(self, g):
+        """The parts of other pieces that can throw a shade onto this one: no farther off than a shade reaches."""
+        low, top = np.min([h.box[0] for h in g.highs], 0), np.max([h.box[1] for h in g.highs], 0)
+        by = [h for h in self.highs if h not in g.highs and np.linalg.norm(np.maximum(0, np.maximum(h.box[0] - top, low - h.box[1]))) < self.size * SHADE]
+        for h in by:
+            h.less = h.less or h.thin(self.size * min(1 / 600, self.job.set.edge / 400))
+        return by
+
     def shoot(self, kind, side, samples, onto, own, straight=False):
         """own: only the parts of the piece can be met. onto: a picture for each material."""
         for k, image in onto.items():
@@ -84,6 +97,12 @@ class Baker:
         for g in self.groups:
             for other in self.groups:
                 other.o.hide_render = other is not g
+            # Cycles reads in everything that is not hidden, anew for each piece, and millions of faces cost more than the rays: its own parts in full, for the shade the neighbours thinned
+            by = self.beside(g) if own and samples > 1 else []
+            for h in self.highs:
+                h.o.hide_render = not own or h not in g.highs
+                if h.less:
+                    h.less.hide_render = h not in by
             bpy.ops.object.select_all(action="DESELECT")
             for h in (g.highs if own else []):
                 h.o.select_set(True)
@@ -173,6 +192,9 @@ class Baker:
             self.dress(lambda h: mats[h.name])
             for k, a in self.taken("EMIT", side, 1).items():
                 out[k, "parts"] = spread(a[..., :3], a[..., 3] > 0.5, pad, 0, mix=False)
+        for h in self.highs:
+            if h.less:
+                bpy.data.objects.remove(h.less)
         for g in self.groups:
             bpy.data.objects.remove(g.o)
             if self.straight:
@@ -182,7 +204,7 @@ class Baker:
     def shades(self, m, n, links, colour):
         """red: how open to the sky; green: how much stands within reach before the surface, a hollow; blue: how little is behind it, an edge that stands out."""
         join, near = n.new("ShaderNodeCombineColor"), self.size * self.job.set.edge / 100
-        for i, (inside, far) in enumerate(((False, self.size * 0.25), (False, near), (True, near))):
+        for i, (inside, far) in enumerate(((False, self.size * SHADE), (False, near), (True, near))):
             ao = n.new("ShaderNodeAmbientOcclusion")
             ao.inside, ao.samples = inside, 16
             ao.inputs["Distance"].default_value = far
