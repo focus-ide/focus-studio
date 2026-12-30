@@ -12,7 +12,6 @@ import type { Asks } from "./asks.js";
 import { Attached } from "./attached.js";
 import type { BoardRef, BoardFrame } from "./boardFrame.js";
 import { cfg } from "./boot.js";
-import { bellLine, joined, type Line, lines, listed } from "./chatBells.js";
 import { firstSteps } from "./firstSteps.js";
 import { t } from "./i18n.js";
 import { familyClass, fullName, HELPERS, type Members } from "./members.js";
@@ -99,7 +98,7 @@ export class ChatPane {
   /** The messages drawn: a part of the chat around the view, all[shown] to all[till - 1] (its end, when the chat opens). */
   private readonly msgs = new Map<number, { m: ChatMsg; el: HTMLElement }>();
   /** The whole chat in order, and by number. */
-  private all: Line[] = [];
+  private all: ChatMsg[] = [];
   private readonly byN = new Map<number, ChatMsg>();
   private shown = 0;
   private till = 0;
@@ -190,10 +189,9 @@ export class ChatPane {
       for (const m of this.all) all = [...all.filter((x) => x.n !== m.n), m];
       this.drop(this.shown, this.till);
       this.shown = this.till = 0;
-      all.sort((a, b) => a.n - b.n);
-      this.all = lines(all, (aid) => !!this.alarms.get(aid));
+      this.all = all.filter((m) => !m.onScheme).sort((a, b) => a.n - b.n);
       this.byN.clear();
-      for (const m of all) if (!m.onScheme) this.byN.set(m.n, m);
+      for (const m of this.all) this.byN.set(m.n, m);
       this.drawEnd();
       this.empty();
       this.scrollEnd();
@@ -269,8 +267,7 @@ export class ChatPane {
   /** A message came (new, or its like changed). A new one glides in: the list slides up and the bubble fades in,
    *  rising a little (the history shown at the start comes without it). */
   message(m: ChatMsg) {
-    if (!listed(m)) { if (!m.onScheme) this.byN.set(m.n, m); return; }
-    if (!this.byN.has(m.n) && this.joins(m)) return;
+    if (m.onScheme) return;
     const atEnd = this.atEnd(), fresh = !this.byN.has(m.n);
     this.byN.set(m.n, m);
     if (fresh) this.all.push(m); else this.all[this.all.findIndex((x) => x.n === m.n)] = m;
@@ -292,17 +289,6 @@ export class ChatPane {
     this.thin(true); // (a view above the end keeps its place)
     if (before && el) this.glide(before, el);
     if (fresh && (m.ask || m.from === "user")) this.onAsked?.(m.ask && m.from !== "user" ? m : undefined);
-  }
-
-  /** An AI's alarm set right after its last one rang: the same line, with one time more. */
-  private joins(m: ChatMsg): boolean {
-    const last = this.all.at(-1), line = joined(last, m, (aid) => !!this.alarms.get(aid));
-    if (!last || !line) return false;
-    this.all[this.all.length - 1] = line;
-    this.byN.set(m.n, line);
-    const drawn = this.msgs.get(last.n);
-    if (drawn) { this.msgs.delete(last.n); this.msgs.set(m.n, drawn); this.put(line); }
-    return true;
   }
 
   /** Where the list's last items are on screen (before a change); one that is hidden is nowhere. */
@@ -511,12 +497,13 @@ export class ChatPane {
 
   private unwatch(el: HTMLElement) { for (const img of Array.from(el.querySelectorAll("img"))) this.pics.unobserve(img); }
 
-  private put(m: Line, before?: Node): HTMLElement {
+  private put(m: ChatMsg, before?: Node): HTMLElement {
     const old = this.msgs.get(m.n);
     if (m.from === "focus") { // Focus's own word: a quiet line
-      const line = m.bell ? bellLine(m, this.members.list, !!old?.el.classList.contains("open")) : h("div", "chat-msg from-focus");
-      if (!m.bell) { line.append(whoLine(m.text, this.members.list)); line.title = hhmm(m.at); }
-      if (m.alarm) this.alarmLine(line, m.alarm, !!m.bell);
+      const line = h("div", "chat-msg from-focus");
+      line.append(whoLine(m.text, this.members.list));
+      line.title = hhmm(m.at);
+      if (m.alarm) this.alarmLine(line, m.alarm, !!old?.el.classList.contains("open"));
       if (m.consult) this.consultLine(line, m.consult);
       if (m.help) line.append(firstSteps(this.api, m.help));
       if (old) old.el.replaceWith(line); else this.list.insertBefore(line, before ?? this.typing);
@@ -618,13 +605,21 @@ export class ChatPane {
     line.append(" ", open);
   }
 
-  /** Focus's line of an alarm: the clock before it, after an AI's own that is still to ring - the person's way to take it off. */
-  private alarmLine(line: HTMLElement, aid: string, bell: boolean) {
-    if (!bell) { const icon = h("span", "alarm-ic"); icon.innerHTML = CLOCK; line.prepend(icon); }
+  /** Focus's line of an alarm: one line of its words, the rest at a click; the clock before it, after an AI's own that is still to ring - the person's way to
+   *  take it off. */
+  private alarmLine(line: HTMLElement, aid: string, open: boolean) {
+    const icon = h("span", "alarm-ic");
+    icon.innerHTML = CLOCK;
+    const words = h("button", "chat-alarm-words");
+    words.append(icon, ...Array.from(line.childNodes));
+    words.addEventListener("click", () => { if (!getSelection()?.toString()) line.classList.toggle("open"); });
+    line.classList.add("alarm-line");
+    line.classList.toggle("open", open);
+    line.append(words);
     if (!this.alarms.get(aid)?.by) return;
-    const off = h("button", "chat-takeoff", t(bell ? "alarm.cancel" : "alarm.takeOff"));
+    const off = h("button", "chat-takeoff", t("alarm.takeOff"));
     off.addEventListener("click", () => void this.api.alarmDel(this.id, aid));
-    if (bell) line.firstElementChild!.after(off); else line.append(" ", off);
+    line.append(off);
   }
 
   /** A message's text; its board references as chips (kind and text): a click brings the items into view on the board,
@@ -678,7 +673,7 @@ export class ChatPane {
   }
 
   private flash(n: number) {
-    const aid = this.byN.get(n)?.alarm, e = this.reveal(n) ?? this.reveal(this.all.find((x) => aid && x.alarm === aid)?.n ?? -1); // (that an alarm rang: its line)
+    const e = this.reveal(n);
     if (!e) return;
     e.scrollIntoView({ block: e.offsetHeight > this.list.clientHeight ? "start" : "center", behavior: "smooth" });
     e.classList.remove("flash");

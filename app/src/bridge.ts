@@ -71,8 +71,6 @@ export interface CreateOpts {
 export interface ChatMedia { kind: "audio" | "video"; file: string; sec: number; audio?: string; frames?: string[]; w?: number; h?: number }
 /** A message of the tab's chat. from: "user", an AI's id, or "focus" (Focus's own quiet line). dims: each image's width
  *  and height (as `images`; [0, 0] unknown). to: the AIs it names. ask: its author waits for the person's answer. */
-/** An alarm an AI set for itself: whose, when it rings, its words. rang: Focus's word that it did, for the AIs; the person has its line already. */
-export interface Bell { by: string; name: string; at: number; words: string; rang?: true }
 export interface ChatMsg {
   n: number; from: string; text: string; at: number; re?: number; like?: 1 | -1; images?: string[]; dims?: [number, number][];
   media?: ChatMedia[]; quiet?: boolean; to?: string[]; ask?: boolean;
@@ -82,7 +80,6 @@ export interface ChatMsg {
   help?: "claude" | "codex" | "gemini";
   /** An alarm's work (its id): the person's text it brought, or Focus's word of what it did. */
   alarm?: string;
-  bell?: Bell;
   /** How a workflow goes on: only the AIs read it here, the person sees it on the scheme. */
   onScheme?: boolean;
   /** Focus's word that a consultation with an expert is over: the number of the question (Consult, ConsultAsk.no). */

@@ -1,7 +1,6 @@
 // A tab's chat and picks as kept on disk (<home>/.duo/state.json): their shape, reading and saving.
 import * as fs from "fs";
 import * as path from "path";
-import type { Bell } from "../../bridge";
 import type { FlowSlot } from "../../flowTypes";
 import type { AlarmInfo, MemberInfo } from "../../tabTypes";
 import { log } from "../core/log";
@@ -32,8 +31,6 @@ export interface ChatMsg {
   help?: MemberInfo["kind"];
   /** An alarm's work (its id): the person's text it brought, or Focus's word of what it did. */
   alarm?: string;
-  /** The alarm an AI set for itself; rang: it did, the person has its line already. */
-  bell?: Bell;
   /** How a workflow goes on: the AIs read it, the person sees it on the scheme and not in the chat. */
   onScheme?: true;
   /** Focus's word that a consultation with an expert is over: the number of the question. */

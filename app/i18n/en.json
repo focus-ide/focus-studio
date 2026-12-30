@@ -1180,8 +1180,6 @@
   "alarm.addNote": "If the limits have run out, it starts when they renew",
   "alarm.mark": "alarm",
   "alarm.takeOff": "Cancel the alarm",
-  "alarm.line": "{name}: alarm {when}",
-  "alarm.lines": "{name}: alarms {when}",
   "alarm.missed": "Missed the alarm for {when}.",
   "alarm.whyClosed": "Focus was closed.",
   "alarm.whyTab": "The tab was closed.",

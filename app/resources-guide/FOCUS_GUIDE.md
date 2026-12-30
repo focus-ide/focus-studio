@@ -253,8 +253,7 @@ order is the user's own).
 - **"Add an AI"** — an AI joins the chat; its name is known at once and kept for it, so the first message can already be addressed to it.
   When the subscription chosen for it has been removed by then, nobody is added and a line in the chat says so.
 - After it rings an alarm stays in the list, switched off, with its length. It rings once: there are no daily repeats.
-- **The AIs** can set alarms for themselves ("check the build in 20 minutes"): one short line in the chat says whose it is and when, with "Cancel" while it
-  is to ring; a click on the line shows what it says. That it rang adds no line; one set right after another joins its line ("alarms 11:36, 11:38"). Such an
+- **The AIs** can set alarms for themselves ("check the build in 20 minutes"): a line in the chat says so (a click shows all its words), with "Cancel the alarm". Such an
   alarm only sends its text, stands in the same list with its author's name and goes once it has rung.
 - Alarms work while Focus runs, their tab is open and the computer is awake. One that was due meanwhile rings if it is less than 5 minutes late;
   later a yellow card in the chat asks: "Do it now" or "Dismiss". A pause missed because Focus or the tab was closed just goes off. In an exported tab the alarms are switched off.
