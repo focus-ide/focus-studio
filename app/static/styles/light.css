@@ -22,6 +22,8 @@
 [data-light] .chat-msg.from-user { border-color: #6ea6f5; background: linear-gradient(135deg, #dbe9ff, #f3f8ff); }
 [data-light] .chat-meta { color: var(--text-mute); }
 [data-light] .from-ai .chat-copy:not(.done), [data-light] .from-ai .chat-reply-btn { color: var(--text-dim); }
+[data-light] .chat-re.to-you { color: #1d5fc4; box-shadow: none; }
+[data-light] .chat-re.to-you:hover { color: #123f86; }
 [data-light] .aim { --sub-shadow: rgba(0, 0, 0, .28); }
 /* the window of the alarms: a white card, drums of light metal */
 [data-light] .alarm-pop { --al-card: color-mix(in srgb, var(--pop-bg) 40%, #fff); --al-key: var(--btn-bg); --al-edge-lit: #fff; --al-drop: rgba(40, 45, 70, .22);

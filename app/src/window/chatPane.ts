@@ -522,6 +522,7 @@ export class ChatPane {
     if (m.re != null) {
       const to = this.byN.get(m.re);
       const re = h("span", "chat-re");
+      re.classList.toggle("to-you", m.from !== "user" && to?.from === "user");
       re.append(whoLine(`↪ #${m.re}${to ? " " + this.who(to.from) : ""}`, this.members.list));
       re.addEventListener("click", (e) => { e.stopPropagation(); this.flash(m.re!); });
       meta.appendChild(re);
