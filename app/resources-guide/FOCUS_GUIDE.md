@@ -575,14 +575,14 @@ main folder". A branch opened in a copy of its own is shown the same way, only i
 
 The main folder may have been switched to another branch outside Focus; the jump works all the same. The tab whose branch was
 there gets a copy of it and a note in the chat. If the main folder is on the jumping branch already, its changes stay and the
-work of the copy joins them; a file changed differently in both keeps the copy's version, the main folder's is set aside.
+work of the copy joins them; a file changed differently in both keeps the copy's version, the main folder's goes to `git stash`, and the AIs of the tab are told to compare them.
 Commits the main folder has on no branch are kept in a new branch `kept-…`, named in the chat.
 
-Changes in the main folder that belong to no open tab (often files a game editor rewrote by itself): no question — they
-are set aside in `git stash` with the label "focus: set aside before jumping to <branch>, <time>"; nothing is lost. After the
-jump a bar says how many files and under what name, with **Take into this tab** (they join the main folder's changes, what was
-staged is staged, and leave the stash; files changed differently there are named, stay as they are, and the stash entry stays too), **Discard** (asks
-"Discard for good?" on itself) and "×" (hides the notice; the changes stay in git stash).
+Changes in the main folder made while a branch without a tab was there (often files a game editor rewrote by itself): the user is not asked about them, for they cannot
+know. They stay with their branch: Focus keeps them in `git stash` ("focus: left on <branch>, <time>") and lays them back by itself when that branch is in the
+main folder again through Focus. If the branch went on meanwhile and they do not go together with it, they stay in the stash whole, and the AIs of the tab are told to
+look at them. New files that git does not have (a server's database) are not moved at all: they stay in the main folder with whatever branch, as with git itself.
+The AIs of the tab read of all this in the chat, so the user can ask them where something went. Nothing is deleted.
 
 Safety: if anything fails before the main folder has its new branch, everything is put back as it was. A file another program
 holds is tried again for some seconds; still held, the jump is undone and the file is named under "Details". Only a new file that git does not
@@ -1499,8 +1499,7 @@ Focus with the installer").
   "version https://git-lfs.github.com/spec/v1".** They are Git LFS pointers instead of content (`git status` shows them
   clean). In the main folder run `git lfs checkout`, then `git lfs pull` if some stay pointers. Focus does this itself
   after a jump and when a tab first opens the main folder.
-- **Where did "Set aside" changes go?** Into `git stash` of the project, labeled "focus: set aside before jumping to …";
-  the notice after the jump has "Take into this tab" and "Discard" for them.
+- **Where are the changes that lay in the main folder before a jump?** Of a branch with a tab: in that branch's copy. Of a branch without one: in `git stash` of the project, "focus: left on <branch>, <time>"; they come back by themselves with the branch. New files that git does not have never left the folder.
 - **"Focus server failed: …".** The C# helper server did not start for that folder; the map and code
   tools will not work in that tab until it starts (restart the tab or Focus).
 - **An AI cannot use Focus tools.** Only AIs started inside Focus tabs have them.

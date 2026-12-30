@@ -32,7 +32,6 @@ export function wireTabEvents() {
   api.onTabReady((info) => { const p = pages.get(info.id); if (p) p.tabReady(info); else earlyReady.set(info.id, info); });
   api.onTabJump((_id, error) => void showError(error.message, error.details));
   api.onBranchWay((ids, way, over) => { for (const id of ids) pages.get(id)?.branchWay(way, over); });
-  api.onTabAside((id, a) => pages.get(id)?.asideBar.set(a));
   api.onLimits((l) => gotLimits(l));
   void api.limitsGet().then((l) => gotLimits(l));
   // the AIs, their consoles, the chat, the result

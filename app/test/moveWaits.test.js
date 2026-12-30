@@ -191,6 +191,40 @@ test("a new file a program takes in the middle of the jump: once more, without i
 });
 
 // (the last one: after it nothing that waits begins)
+test("changes no tab made wait for their branch and come back by themselves; new files stay in the folder, with whatever branch", async () => {
+  const { d, x, t } = await project(false), at = (dir, f) => { try { return fs.readFileSync(path.join(dir, f), "utf8"); } catch { return undefined; } };
+  write(d, { "a.txt": "mine\n", "server/database.db": "rows\n", "staged.txt": "s\n" });
+  git(d, "add", "staged.txt");
+  assert.equal(await jumpTo(x.id), undefined);
+  assert.deepEqual([on(d), at(d, "a.txt"), at(d, "staged.txt"), at(d, "server/database.db")], ["side", "a\n", undefined, "rows\n"]);
+  assert.match(git(d, "stash", "list", "--format=%gs"), /^focus: left on main, \d{4}-[\d-]+T[\d-]+Z\n$/);
+  assert.match(chat(x), /wait in git stash[^]*come back by themselves[^]*a\.txt/);
+  assert.match(chat(x), /New files that no tab made stay in the main folder .*: server\/database\.db\./);
+  // the branch that has a tab now leaves with its own work, but the file of nobody stays
+  write(d, { "own.txt": "of side\n" });
+  assert.equal((await openBranch(t.id, "main", false, undefined, true, "m1")).there, true);
+  assert.deepEqual([on(d), at(d, "a.txt"), at(d, "staged.txt"), at(d, "server/database.db"), git(d, "stash", "list")], ["main", "mine\n", "s\n", "rows\n", ""]);
+  assert.equal(git(d, "status", "--porcelain", "-uall"), " M a.txt\nA  staged.txt\n?? server/database.db\n");
+  assert.deepEqual([at(d, "own.txt"), at(x.project, "own.txt"), at(x.project, "server/database.db")], [undefined, "of side\n", undefined]);
+  assert.match(chat(t), /are in the main folder again: [^]*a\.txt/);
+  assert.equal(await jumpTo(x.id), undefined); // now the changes are those of a tab: they go along into its copy, nothing is set aside
+  assert.deepEqual([at(t.project, "a.txt"), at(d, "server/database.db"), git(d, "stash", "list")], ["mine\n", "rows\n", ""]);
+});
+
+test("changes left on a branch that went on meanwhile and do not go together with it stay in git stash, whole; the AIs hear of it", async () => {
+  const { d, x, t } = await project(false), text = (f) => fs.readFileSync(path.join(d, f), "utf8");
+  write(d, { "b.txt": "b\n" }); git(d, "add", "-A"); git(d, "commit", "-q", "-m", "b");
+  write(d, { "a.txt": "mine\n", "b.txt": "mine too\n" });
+  assert.equal(await jumpTo(x.id), undefined);
+  const next = path.join(tmp, `else${n}`);
+  git(d, "worktree", "add", "-q", next, "main");
+  write(next, { "a.txt": "gone on\n" }); git(next, "commit", "-q", "-am", "on"); git(d, "worktree", "remove", "--force", next);
+  assert.equal((await openBranch(t.id, "main", false, undefined, true, "m1")).there, true);
+  assert.deepEqual([on(d), text("a.txt"), text("b.txt"), git(d, "status", "--porcelain")], ["main", "gone on\n", "b\n", ""]);
+  assert.match(git(d, "stash", "list", "--format=%gs"), /^focus: left on main, /);
+  assert.match(chat(t), /do not go together with it[^]*a\.txt/);
+});
+
 test("a jump that waits does not hold Focus's end up and does not begin at it", async () => {
   const two = await project();
   two.build();

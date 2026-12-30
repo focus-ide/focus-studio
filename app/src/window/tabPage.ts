@@ -5,7 +5,6 @@ import type { BranchWay, ChatMsg, JumpError, SavedTab } from "../bridge.js";
 import type { FlowShot } from "../flowTypes.js";
 import type { FrameKind, MemberInfo, MemberState, TabInfo } from "../tabTypes.js";
 import { Alarms } from "./alarms.js";
-import { AsideBar } from "./asideBar.js";
 import { WayBar } from "./wayBar.js";
 import { Asks } from "./asks.js";
 import { api, cfg, setWindowSkin, tabStrip } from "./boot.js";
@@ -57,7 +56,6 @@ export class TabPage {
   /** That other branch as the server's git tick saw it ("HEAD" = detached); undefined = the folder is on the tab's branch. */
   private elsewhere?: string;
   /** Above the chat: what a jump set aside in git stash (Take / Discard). */
-  readonly asideBar = new AsideBar(this);
   /** Over the top of the chat: a branch on its way. */
   private readonly wayBar: WayBar;
   /** The connection to the tab's server and what the AIs ask for by it. */
@@ -152,7 +150,7 @@ export class TabPage {
     this.wayBar = new WayBar(id, { stop: (key) => api.wayStop(id, key), cancel: () => api.wayCancel(id) });
     const over = h("div", "way-over");
     over.append(this.wayBar.root);
-    this.chat = new ChatPane(id, this.root, api, this.members, this.asks, this.alarms, this.board, [this.members.root, this.elsewhereEl, this.asideBar.root, over]);
+    this.chat = new ChatPane(id, this.root, api, this.members, this.asks, this.alarms, this.board, [this.members.root, this.elsewhereEl, over]);
     this.wireAis();
 
     // the frames

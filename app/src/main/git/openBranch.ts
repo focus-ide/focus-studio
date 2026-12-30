@@ -1,5 +1,4 @@
 // open_branch: a branch gets its folder and the tab's tools look there from then on.
-import { win } from "../core/appState";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
@@ -93,11 +92,6 @@ async function openIt(x: Tab, repo: string, branch: string, o: { name: string; c
         return setPlace(x, { ...place, project: repo, thin: false });
       });
       if (took instanceof Held || isNo(took)) return took;
-      if (took.aside) {
-        said = ` ${took.aside.files} changed files of the main folder that belonged to no tab were set aside in git stash "${took.aside.label}"; ` +
-          "the user sees them in the tab and can take them into this branch.";
-        win?.webContents.send("tab-aside", x.id, took.aside);
-      }
       if (took.late.length) late = " " + tr("main.jumpLate", { path: took.from ?? "", files: took.late.slice(0, 8).join(", ") });
       if (took.late.length) said += ` While the branch moved, files were written into its former copy ${took.from}: ${took.late.slice(0, 8).join(", ")}; they are still there.`;
       return undefined;

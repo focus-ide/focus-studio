@@ -51,6 +51,8 @@ export class HeldFolder {
   private locked = true;
   /** Files of nobody's commit that another program holds: they stay where they are and are no part of the folder's work. */
   readonly inUse = new Set<string>();
+  /** Those of them that stay because no tab made them (nobodys.ts), whether somebody holds them or not. */
+  readonly stays = new Set<string>();
   /** Such ones nobody else may even read. */
   readonly shut = new Set<string>();
   /** heldAt: when the lock was taken, by the clock of the drive. */
@@ -200,29 +202,31 @@ const isHeld = (full: string) => { try { fs.renameSync(full, full); return false
 /**
  * New files of the folder's work that another program holds and does not let go in a moment (a server's database): they cannot leave
  * with the branch, so they are left where they are and out of the work, before anything else is made of it. Not so one the branch that comes has
- * itself, or needs the place of (to: its tree, asked for only when there is such a file). also: held by somebody a moment ago.
+ * itself, or needs the place of (to: its tree, asked for only when there is such a file). also: held by somebody a moment ago. nobodys: new files that
+ * no tab made stay as well, these or all of them (true).
  * Returned: whether the state is another one now.
  */
-export async function leaveInUse(f: HeldFolder, s: WorkState, to: () => Promise<string>, also: ReadonlySet<string>, waits?: () => void): Promise<boolean> {
-  if (process.platform !== "win32" && !also.size) return false;
+export async function leaveInUse(f: HeldFolder, s: WorkState, to: () => Promise<string>, also: ReadonlySet<string>, nobodys: ReadonlySet<string> | boolean = false, waits?: () => void): Promise<boolean> {
+  const mine = (p: string) => nobodys !== true && !(nobodys && nobodys.has(p));
+  if (process.platform !== "win32" && !also.size && !(nobodys === true || (nobodys && nobodys.size))) return false;
   const known = new Set((await between(f.dir, s.base, s.index)).filter((c) => !c.now).map((c) => c.p)); // (git rm --cached: the commit has it)
-  let held = (await between(f.dir, s.index, s.tree)).filter((c) => !c.was && !isLink(c) && !known.has(c.p)).map((c) => c.p).filter((p) => also.has(p) || isHeld(path.join(f.dir, p)));
+  let held = (await between(f.dir, s.index, s.tree)).filter((c) => !c.was && !isLink(c) && !known.has(c.p)).map((c) => c.p).filter((p) => !mine(p) || also.has(p) || isHeld(path.join(f.dir, p)));
   if (!held.length) return false;
   const files = new Set((await f.ok(["ls-tree", "-r", "-z", "--name-only", await to()])).toLowerCase().split("\0").filter(Boolean)), dirs = new Set([...files].flatMap(up));
   held = held.filter((p) => { const l = p.toLowerCase(); return !files.has(l) && !dirs.has(l) && !up(l).some((d) => files.has(d)); });
   for (const ms of [300, 700, 1000]) { // (a virus scanner has a file for a moment)
-    if (held.every((p) => also.has(p))) break;
+    if (held.every((p) => !mine(p) || also.has(p))) break;
     waits?.();
     await sleep(ms);
-    held = held.filter((p) => also.has(p) || isHeld(path.join(f.dir, p)));
+    held = held.filter((p) => !mine(p) || also.has(p) || isHeld(path.join(f.dir, p)));
   }
   if (!held.length) return false;
-  for (const p of held) f.inUse.add(p);
+  for (const p of held) { f.inUse.add(p); if (!mine(p)) f.stays.add(p); }
   const at = fs.statSync(f.idx).mtime;
   await f.ok(["update-index", "-z", "--index-info"], lines(held.map((p) => infoLine(p))));
   s.tree = (await f.ok(["write-tree"])).trim();
   f.dated(at);
-  log(`files of ${f.dir} another program holds stay there: ${held.join(", ")}`);
+  log(`new files of ${f.dir} stay there, held by a program or no tab's: ${held.slice(0, 40).join(", ")}${held.length > 40 ? ` +${held.length - 40}` : ""}`);
   return true;
 }
 /** Submodules stay as the index had them: where one stands is not a change of the folder's files (submodules.ts). */

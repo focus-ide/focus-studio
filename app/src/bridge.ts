@@ -25,7 +25,6 @@ export interface ViewInfo {
 /** A jump that did not happen: a plain sentence, git's own words under "Details". */
 export interface JumpError { message: string; details?: string }
 /** The main folder's changes of no tab that a jump set aside in git stash: the stash commit, its label, how many files. */
-export interface JumpAside { sha: string; label: string; files: number }
 /** An answer for an AI's tool; error: the person sees it too. */
 /** A branch on its way: of the tab, to the main folder or to a folder of its own; step: what goes on now, when it may last. */
 export interface BranchWay {
@@ -126,9 +125,7 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   /** The tab's move to the main folder that waits: it is given up; or what it waits for (WayWait.key) is stopped. */
   wayCancel(id: string): void;
   wayStop(id: string, key: string): void;
-  onTabAside(cb: (id: string, aside: JumpAside) => void): void;
   /** The notice after a jump set aside the main folder's changes of no tab: take them into the tab, or drop them. */
-  asideDo(id: string, sha: string, how: "take" | "drop"): Promise<JumpError | undefined>;
   focusProjects(id: string): Promise<string | JumpAnswer>;
   useProject(id: string, project: string, branch?: string, create?: boolean, base?: string, by?: string): Promise<string | JumpAnswer>;
   addProjectAt(id: string, dir: string): Promise<string | JumpAnswer>;

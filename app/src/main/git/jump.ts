@@ -1,6 +1,5 @@
 // Jump: a tab's branch moves into the project's main folder, the one that was there into a copy of its own.
 import { ipcMain } from "electron";
-import { win } from "../core/appState";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
@@ -10,12 +9,9 @@ import { type Member, memberOf, type Tab, TAB_GONE, tabs } from "../tabs/tabs";
 import { folderElsewhere, tabOfBranch } from "./branchCopies";
 import { onItsWay, stepIfLong, underWay, wayStep, wayToMain } from "./branchWay";
 import * as G from "./git";
-import { refreshPanels } from "./gitFetch";
-import { withGitPaused } from "./gitPause";
 import { isNo, type JumpError, takeMain } from "./mainMove";
 import { answered, Dropped, droppedWord, dropWaits, Held, whenFree } from "./moveWaits";
 import { repoBusy, withRepoLock } from "./repoLock";
-import { fromStash, HeldFiles, holdFolder, joinTrees, layState, putBack, readState, showStaged } from "./workState";
 
 type JumpResult = JumpError | undefined;
 /** A move's answer for the AI that asked; error: the person sees it too; activate: the tab that has the branch already; there: the
@@ -92,48 +88,7 @@ async function runJump(x: Tab, by?: string): Promise<JumpResult | Held> {
   tellMoved(x, tr(old ? "main.jumpedHere" : "main.jumpedBack", { branch, path: repo, old: old ?? "" }) + (late.length ? " " + tr("main.jumpLate", { path: old ?? "", files: late.slice(0, 8).join(", ") }) : ""),
     late.length ? undefined : by);
   hasHeard(x, by);
-  if (took.aside) win?.webContents.send("tab-aside", x.id, took.aside);
   return undefined;
-}
-
-/**
- * The tab's notice after a jump set aside the main folder's changes: "take" brings them into the main folder (the tab's
- * folder now) and drops the stash entry, "drop" throws them away. Undefined = done, else why not.
- */
-async function asideDo(id: string, sha: string, how: "take" | "drop"): Promise<JumpResult> {
-  const x = tabs.get(id);
-  const repo = x?.repo;
-  if (!x || !repo || x.thin) return { message: tr("main.asideMoved") };
-  const entry = /^[0-9a-f]{40}$/i.test(sha) ? (await G.git(repo, ["stash", "list", "--format=%H %gs"])).out.split(/\r?\n/).find((l) => l.startsWith(sha)) : undefined;
-  if (!entry) return { message: tr("main.asideGone") };
-  let left: string[] = [];
-  try {
-    await withRepoLock(repo, () => withGitPaused(repo, async () => {
-      if (how === "take") left = await takeAside(repo, sha);
-      if (!left.length) await G.stashDrop(repo, sha);
-    }));
-  } catch (e) {
-    log(`set-aside ${sha.slice(0, 8)} (${how}): ${e}`);
-    return { message: tr(how === "take" ? "main.asideTakeFailed" : "main.asideDropFailed"), details: e instanceof Error ? e.message : String(e) };
-  }
-  log(`set-aside ${sha.slice(0, 8)}: ${how === "take" ? `taken into the main folder (tab ${titleOf(x)})${left.length ? `, all but ${left.length} files` : ""}` : "dropped"}`);
-  refreshPanels([x.id]);
-  return left.length ? { message: tr("main.asidePartly", { n: left.length, label: entry.slice(41).replace(/^On [^:]*: /, "") }), details: left.slice(0, 200).join("\n") } : undefined;
-}
-/** What of it goes together with the folder's own changes is laid there, staged what was staged; the files that do not are
- *  returned, not touched. */
-async function takeAside(repo: string, sha: string): Promise<string[]> {
-  if ((await G.git(repo, ["ls-files", "-u"])).out.trim() || (await G.unfinished(repo))) throw new Error(tr("main.jumpUnfinished", { dir: repo }));
-  const f = await holdFolder(repo);
-  if (typeof f === "string") throw new Error(f);
-  try {
-    const now = await readState(f), s = await fromStash(repo, sha), { tree, clash } = await joinTrees(repo, s.base, now.tree, s.tree), staged = await joinTrees(repo, s.base, now.index, s.index);
-    const r = await layState(f, now.tree, tree, { stay: true });
-    if (r.held.length) { await putBack(f, now.tree, tree); throw new HeldFiles(repo, r.held); }
-    await showStaged(f, tree, staged.clash.length || r.strays.length ? now.index : staged.tree);
-    await f.swap();
-    return [...new Set([...clash, ...staged.clash, ...r.strays])];
-  } finally { f.release(); }
 }
 
 // A jump never ends in silence: an exception before its steps (nothing touched) comes back as the reason.
@@ -146,6 +101,4 @@ export function registerJumpIpc() {
     const error = jumpErr(e);
     return { text: `The jump cannot happen: ${error.message}`, error };
   }));
-  ipcMain.handle("aside-do", (_e, id: string, sha: string, how: string) =>
-    asideDo(String(id), String(sha), how === "take" ? "take" : "drop").catch((e) => ({ message: String(e instanceof Error ? e.message : e) })));
 }
