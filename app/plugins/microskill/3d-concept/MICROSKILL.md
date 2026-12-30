@@ -13,6 +13,6 @@ Fresh does not mean strange: it is still the thing that was asked for, at home i
 1. Look at every picture you were given. What the task fixes stays the same in every idea: required parts, fastenings, sizes, materials, style. Vary what it leaves open.
 2. Begin with the outline. Each idea has a different arrangement of the large shapes, so that they can be told apart small and filled black. Not the same thing in five colours.
 3. Large shapes, then middle, then small. Gather detail where it matters (joints, openings, grips) and leave calm surfaces beside it.
-4. Every part has a reason: what it does, what it is made of, what holds it. Nothing floats, no tube ends nowhere.
+4. Every part has a reason: what it does, what it is made of, what holds it, and with what tools its maker in the story could have made it. Nothing floats, no tube ends nowhere.
 One file for each idea. The thing alone and whole, straight from the side that shows most of it, the same side and framing for all; no perspective, even light, no words, a plain background of a colour that is nowhere on the thing. Nothing lost in shadow.
 In the text, in the order of the files: the side it is seen from, its idea in one line and what it grew from, and the one feature that must not be lost later.
