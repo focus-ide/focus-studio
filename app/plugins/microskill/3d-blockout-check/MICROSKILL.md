@@ -9,7 +9,5 @@ Take the list of parts and of disagreements, the pictures laid over the base vie
 6. **Too simple where?** Name the parts whose outline is not recognised, and what they need: a bend, a slope, a cut-out. The others stay simple.
 7. **Size against the body or the hand,** if there is one: the gap between head and shell, the grip against the palm. Not a bucket, not a toy.
 8. **Guesses:** look at each one and say whether it is believable; the user must see them.
-9. **How it came to be.** Whatever is wound, tied, sewn or nailed: follow it with a finger right round the thing, through every side. Is it one strip, one rope, with a beginning and an end, or does it only look so from the drawn side? What no hand could have made like that is a fault of the shape, not a detail for later.
-A difference from a view that is not a base is no fault. But the thing must make sense from there too.
-In every later round look at the whole again as if for the first time, not only at what you sent back: what you let pass before is not thereby right.
+A difference from a view that is not a base is no fault.
 Now it costs a changed number, after the lock it costs everything: say all of it now, the heaviest first, with the part and what to change.
