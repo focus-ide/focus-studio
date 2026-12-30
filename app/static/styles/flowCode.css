@@ -1,0 +1,79 @@
+/* The scheme of a workflow as code (src/window/flow/flowCodeView.ts): the buttons in the frame's head, the lines with how the run stands beside them, the card at the right. Nothing moves here by itself. */
+
+/* ---- as squares or as code ---- */
+.flow-looks { flex: none; display: flex; padding: 2px; border: 1px solid var(--card-border); border-radius: 13px; }
+.flow-looks[hidden] { display: none; }
+.flow-looks button { all: unset; padding: 2px 11px; border-radius: 10px; color: var(--text-dim); font-size: 12.5px; line-height: 1.4; cursor: pointer; }
+.flow-looks button:hover { color: var(--text-strong); }
+.flow-looks button.on { background: color-mix(in srgb, var(--accent) 34%, transparent); color: var(--text-strong); }
+.flow-looks button:focus-visible, .flow-ctabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ---- the colours: of a dark ground, of a light one ---- */
+.flow-code { --fc-ground: #111722; --fc-id: #e6eaf4; --fc-kw: #c79bff; --fc-ty: #6fd3d6; --fc-fn: #ffd99a; --fc-str: #a9d98a; --fc-com: #8390a8; --fc-num: #ff9f7a; --fc-pu: #8b97ae; --fc-arg: #93a4c4; --fc-sec: #d3dbea; --fc-tool: #c3cbda; --fc-no: #5b6780; --fc-line: #3aa3b8;
+  --fc-done: #7fdcae; --fc-done-bg: #18332d; --fc-old: #98a4ba; --fc-old-bg: #1f2634; --fc-now: #ffd23e26; --fc-stuck: #ff6b5730; --fc-lit: #4a8cff59; --fc-lit-line: #7fb0ff; --fc-bar: #0d131c; }
+[data-light] .flow-code { --fc-ground: #fbfcfd; --fc-id: #1f2530; --fc-kw: #7a2fc4; --fc-ty: #0f7480; --fc-fn: #8a5a00; --fc-str: #2f7a1f; --fc-com: #66707f; --fc-num: #b8431a; --fc-pu: #66707f; --fc-arg: #4a5b80; --fc-sec: #2b3444; --fc-tool: #3f4a5c; --fc-no: #9aa3b0; --fc-line: #1f8ca0;
+  --fc-done: #156b40; --fc-done-bg: #dcf3e6; --fc-old: #5f6877; --fc-old-bg: #e9ecf1; --fc-now: #ffd23e59; --fc-stuck: #ff6b572e; --fc-lit: #4a8cff40; --fc-lit-line: #2f6fe0; --fc-bar: #eef1f5; }
+
+/* ---- the tabs, the way back ---- */
+.flow-code { flex: 1; min-height: 0; display: flex; flex-direction: column; container: flow-code / inline-size; background: var(--fc-bar); }
+.flow-code[hidden] { display: none; }
+.flow-ctabs { flex: none; display: flex; align-items: flex-end; gap: 3px; padding: 7px 12px 0; }
+.flow-ctabs button { all: unset; min-width: 0; padding: 6px 15px; border-radius: 9px 9px 0 0; color: var(--fc-pu); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.flow-ctabs button:hover { color: var(--fc-id); }
+.flow-ctabs button.on { background: var(--fc-ground); color: var(--fc-id); box-shadow: inset 0 2.5px var(--fc-line); }
+.flow-ctabs .flow-cback { flex: none; margin: 0 0 4px auto; padding: 3px 12px; border-radius: 11px; background: color-mix(in srgb, var(--fc-lit-line) 18%, transparent); color: var(--fc-id); font-size: 12.5px; }
+.flow-ctabs .flow-cback[hidden] { display: none; }
+.flow-cback i { margin-left: 8px; color: var(--fc-pu); font-style: normal; }
+
+/* ---- the lines ---- */
+.flow-cwork { flex: 1; min-height: 0; position: relative; display: flex; }
+.flow-clines { flex: 1; min-width: 0; position: relative; overflow: auto; outline: none; background: var(--fc-ground); color: var(--fc-id); }
+.flow-clines.panned, .flow-clines.panned * { cursor: grabbing !important; }
+.flow-cpage { display: inline-block; box-sizing: border-box; min-width: 100%; padding: 12px 0 calc(30vh + var(--covered, 0px)); }
+.flow-cl { height: 22px; display: flex; align-items: center; padding-right: 22px; white-space: pre; }
+.flow-cl.has { cursor: pointer; }
+.flow-cl.has:hover { background: color-mix(in srgb, var(--fc-id) 5%, transparent); }
+.flow-cl pre { margin: 0; font: 400 13px/22px var(--font-mono); user-select: text; }
+.flow-cl > b { flex: none; position: sticky; left: 0; z-index: 1; box-sizing: border-box; width: 66px; height: 22px; padding-right: 17px; background: var(--fc-ground); color: var(--fc-no); font: 400 11.5px/22px var(--font-mono); text-align: right; user-select: none; }
+.flow-cl.sel { background: color-mix(in srgb, var(--fc-line) 15%, transparent); }
+.flow-cl.sel > b { box-shadow: inset 3px 0 var(--fc-line); }
+.flow-cl:is(.now, .wait) { background: var(--fc-now); } .flow-cl.stuck { background: var(--fc-stuck); }
+.flow-cl:is(.now, .wait) > b { background: linear-gradient(var(--fc-now), var(--fc-now)), var(--fc-ground); } .flow-cl.stuck > b { background: linear-gradient(var(--fc-stuck), var(--fc-stuck)), var(--fc-ground); }
+/* how it stands, by a sign at the number */
+.flow-cl > b > i { position: absolute; left: 15px; top: 6px; width: 10px; height: 10px; border-radius: 50%; }
+.flow-cl > b > i:is(.human, .wait) { background: #4a8cff; box-shadow: 0 0 0 3px #4a8cff33; }
+.flow-cl > b > i.wait { background: var(--cl-wait, #f2c14e); box-shadow: 0 0 0 3px color-mix(in srgb, var(--cl-wait, #f2c14e) 32%, transparent); }
+.flow-cl > b > i.stuck { background: #ff6b57; box-shadow: 0 0 0 3px #ff6b5740; } .flow-cl > b > i:is(.soon, .off) { background: var(--fc-no); }
+.flow-cl > b > i.now { width: 0; height: 0; border: 6px solid transparent; border-left: 10px solid var(--cl-wait, #f2c14e); border-radius: 0; top: 5px; }
+.flow-cl > b > i:is(.ok, .old) { top: 4px; left: 13px; width: 14px; height: 14px; color: var(--fc-done); } .flow-cl > b > i.old { color: var(--fc-old); }
+.flow-cl > b svg { display: block; width: 14px; height: 14px; stroke-width: 2.4; }
+.flow-cl > s { flex: none; margin-left: 16px; padding: 0 9px; border-radius: 9px; background: var(--fc-done-bg); color: var(--fc-done); font: 400 12px/18px var(--font-ui); text-decoration: none; }
+.flow-cl > s:has(+ .note) { margin-right: 14px; } .flow-cl > s + .note { margin-left: 0 !important; } /* (the remark follows what stands there now, their column is given up) */
+.flow-cl:is(.old, .off, .soon) > s { background: var(--fc-old-bg); color: var(--fc-old); }
+.flow-cl:is(.now, .wait) > s { background: #f2c14e; color: #221a00; font-weight: 600; } .flow-cl.stuck > s { background: #ff6b57; color: #260500; font-weight: 600; }
+.flow-cl .kw { color: var(--fc-kw); } .flow-cl .ty { color: var(--fc-ty); } .flow-cl .fn { color: var(--fc-fn); } .flow-cl .str { color: var(--fc-str); } .flow-cl .com { color: var(--fc-com); } .flow-cl .num { color: var(--fc-num); }
+.flow-cl .pu { color: var(--fc-pu); } .flow-cl .arg { color: var(--fc-arg); } .flow-cl .tool { color: var(--fc-tool); font-weight: 600; } .flow-cl .ai { color: var(--m-name); font-weight: 600; }
+.flow-cl .you { margin: 0 -2px; padding: 1px 2px; border-radius: 4px; background: #2f6fe0; color: #fff; font-weight: 600; }
+.flow-cl .sec { color: var(--fc-sec); font: 600 14px/22px var(--font-ui); }
+.flow-cl .sec::before { content: "//"; margin-right: 7px; font: 400 13px/22px var(--font-mono); }
+.flow-cl .sec > i { display: inline-block; width: 20px; height: 3px; margin-right: 9px; border-radius: 2px; background: var(--fc-line); vertical-align: 4px; }
+.flow-cl .go { cursor: pointer; } .flow-cl .go:hover { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+/* under a line: the things of a "for each", the pictures that are chosen from */
+.flow-cmore { display: flex; flex-wrap: wrap; gap: 5px; max-width: 760px; padding: 3px 16px 7px 128px; }
+.flow-cmore .flow-thing { color: var(--fc-pu); }
+.flow-cmore.choose { gap: 9px; padding: 6px 16px 9px 160px; }
+.flow-cmore .flow-file.pic { position: relative; height: 112px; opacity: .72; outline: 2.5px solid transparent; }
+.flow-cmore .flow-file.pic img { width: auto; height: 100%; max-width: 200px; object-fit: cover; }
+.flow-cmore .flow-file.pic:is(.on, :hover), .flow-cmore:not(:has(.on)) .flow-file.pic { opacity: 1; } .flow-cmore .flow-file.pic.on { outline-color: #f2c14e; }
+.flow-cmore em { position: absolute; left: 6px; top: 6px; min-width: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; background: rgba(16, 20, 29, .8); color: #fff; font: 600 11.5px/18px var(--font-ui); text-align: center; pointer-events: none; }
+.flow-cmore .on em { background: #f2c14e; color: #221a00; }
+
+/* ---- the card at the right: dark under every skin, as on the scheme ---- */
+.flow-cside { flex: none; box-sizing: border-box; width: clamp(400px, 42%, 640px); position: relative; overflow: auto; scrollbar-gutter: stable; padding: 38px 16px calc(18px + var(--covered, 0px)) 46px; border-left: 1px solid rgba(255, 255, 255, .08); background: radial-gradient(80% 40% at 20% 10%, rgba(31, 92, 100, .36) 0, transparent 74%), radial-gradient(80% 44% at 100% 70%, rgba(84, 44, 98, .32) 0, transparent 74%), #0d131c; color: var(--text); }
+.flow-cside[hidden] { display: none; }
+.flow-cside > .flow-x { position: absolute; right: 10px; top: 9px; }
+.flow-cside > .flow-sq { position: relative; box-sizing: border-box; }
+.flow-cside > .flow-result { margin-left: -30px; }
+.flow-cside .flow-sq.busy::before, .flow-cside .flow-sq.busy .flow-does > span::before { animation: none; }
+/* in a narrow frame it lies over the lines */
+@container flow-code (max-width: 1040px) { .flow-cside { position: absolute; right: 0; top: 0; bottom: 0; width: min(520px, calc(100% - 44px)); box-shadow: -18px 0 40px rgba(0, 0, 0, .4); } }

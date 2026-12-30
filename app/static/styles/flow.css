@@ -66,10 +66,10 @@
 .pk-many { --pk: #9fb0cc; }
 
 /* the ground is dark under every skin: on a light one what stands on it has the colours of a dark one */
-[data-light] :is(.flow-copies, .flow-strip-bar, .flow-scroll, .flow-case, .flow-tellcard) { --text: #d5dde7; --text-strong: #f3f7fb; --text-dim: #9fb0c2; --text-mute: #8493a6; --card-bg: #151c27; --field-bg: #0d131c; --field-border: #34404f; --field-text: #e6ecf3; --placeholder: #7f8ea1; --btn-bg: #262f3c; --btn-hover: #313c4c; --btn-text: #d5dde7; --btn-border: #3a4656; --divider: #2c3644; --pop-bg: #18202c; --pop-border: #34404f; --hover: rgba(255, 255, 255, .09); --ok: #3fc98d; --warn: #f0c050; --cl-wait: #f2c14e; --accent: #6fa8ff; color: var(--text); color-scheme: dark; }
+[data-light] :is(.flow-copies, .flow-strip-bar, .flow-scroll, .flow-cside, .flow-case, .flow-tellcard) { --text: #d5dde7; --text-strong: #f3f7fb; --text-dim: #9fb0c2; --text-mute: #8493a6; --card-bg: #151c27; --field-bg: #0d131c; --field-border: #34404f; --field-text: #e6ecf3; --placeholder: #7f8ea1; --btn-bg: #262f3c; --btn-hover: #313c4c; --btn-text: #d5dde7; --btn-border: #3a4656; --divider: #2c3644; --pop-bg: #18202c; --pop-border: #34404f; --hover: rgba(255, 255, 255, .09); --ok: #3fc98d; --warn: #f0c050; --cl-wait: #f2c14e; --accent: #6fa8ff; color: var(--text); color-scheme: dark; }
 [data-light] :is(.flow-copies, .flow-strip-bar) { background: #0d131c; }
 [data-light] .flow-scroll { background-color: #0d131c; }
-[data-light] :is(.flow-scroll, .flow-case, .flow-tellcard) .flow-one b { color: color-mix(in srgb, var(--m-line, #9fb0c2) 60%, #fff); }
+[data-light] :is(.flow-scroll, .flow-cside, .flow-case, .flow-tellcard) .flow-one b { color: color-mix(in srgb, var(--m-line, #9fb0c2) 60%, #fff); }
 /* ---- the drawing: steps of glass on a dark ground with a little colour in it. Nothing is blurred behind them: gradients alone, the ground may move ---- */
 .flow-scroll { background: radial-gradient(62% 48% at 24% 22%, rgba(31, 92, 100, .42) 0, transparent 72%), radial-gradient(58% 54% at 88% 60%, rgba(84, 44, 98, .40) 0, transparent 72%), radial-gradient(72% 36% at 40% 106%, rgba(104, 60, 34, .36) 0, transparent 74%), rgba(11, 16, 24, .84); }
 .flow-pane .flow-canvas > *, .flow-pane .flow-inside > * { position: absolute; box-sizing: border-box; }

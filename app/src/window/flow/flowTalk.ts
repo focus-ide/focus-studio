@@ -132,13 +132,13 @@ export class TalkBox implements Moving {
     return el;
   }
 
-  /** The user looks into it and writes, or is done with it. */
-  grow(on: boolean) {
+  /** The user looks into it and writes, or is done with it. calm: they only look, the keyboard stays where it is. */
+  grow(on: boolean, calm = false) {
     if (this.grown === on) return;
     this.grown = on;
     this.root.classList.toggle("grown", on);
     this.go(); // it is on its way before the field finds its height: that is not to end the way at once
-    if (on) { this.end = true; this.field.fit(); if (this.look?.writes) this.field.input.focus({ preventScroll: true }); }
+    if (on) { this.end = true; this.field.fit(); if (this.look?.writes && !calm) this.field.input.focus({ preventScroll: true }); }
     else { this.end = true; this.field.leave(); this.field.input.blur(); }
     this.go();
   }
