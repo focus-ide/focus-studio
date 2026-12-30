@@ -9,7 +9,7 @@ export function sheetOf(panels, { width = 2400, title = "", ground = GROUNDS.lig
   probe.font = font;
   const all = panels.map((p, i) => {
     let text = `${from + i}. ${p.name}`;
-    const room = Math.max(p.canvas.width, Math.min(300, Math.ceil(probe.measureText(text).width) + 20));
+    const room = Math.max(p.canvas.width, Math.min(440, Math.ceil(probe.measureText(text).width) + 20));
     while (probe.measureText(text).width > room - 16 && text.length > 6) text = `${text.replace(/…$/, "").slice(0, -1)}…`;
     return { ...p, text, w: room };
   });
