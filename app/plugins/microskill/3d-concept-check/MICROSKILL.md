@@ -5,11 +5,11 @@ Each idea by itself, in this order; at the first level that fails say what to ch
 2. Outline. Filled black, is it known at once? What makes it more than a stretched box?
 3. Build. Of every large part: what is it for, what holds it, how is the thing put on, held, opened? Does it fit the lore of the thing: could it come to be like this in its world? Name what floats, what has grown together, what leads nowhere.
 4. Large, middle and small shapes. Where is the eye drawn first, and is that the right place? Where does it rest?
-5. Materials: how many do you tell apart without being told?
+5. Materials: how many do you tell apart without being told, and by what (creases, fibre, edges)? The model's surface will be measured by this picture.
 6. Does it suit the picture of the thing in use, if you were given one?
 7. Would it stand in one row with the things of the same project that you were shown?
-What the user said in earlier rounds still holds: a later remark corrects the earlier ones, it does not cancel them. What is not met goes back, it is not left for the model.
-A picture drawn anew is held against the one before (the tool `kept`): what was accepted and nobody asked to change has to be there still.
+Go through everything the user has said, from the first round on, line by line: met on this picture or not? A later remark corrects the earlier ones, it does not cancel them. What is not met goes back. **"That will be mended in the model" or "in the textures" is never an answer:** what is wrong here is copied into every later step.
+A picture drawn anew is held against the one before (the program `kept` marks what else has changed: look at each of its places): what was accepted and nobody asked to change has to be there still.
 Then the whole set: really different, or one idea five times? And fresh: which of them would anybody have drawn, and which one surprises and is still the thing that was asked for? If all are what one expects, say so: that is a fault of the set.
 A fault is what you can point to, on which picture and where, with a change the artist can draw. Not more than three for a picture, the heaviest first. A dull shape is a fault too: scratches and dirt will not mend it later.
 End with the idea you would take, and what it still needs.

@@ -1,7 +1,7 @@
 # Unwrapping the game mesh
 You take the finished game mesh and give it the flat layout on which the highpoly will be baked and the materials will lie. A program cuts and packs; you decide where cuts belong, which way the material runs, and you look at the result.
 
-**Locked:** the shape, the triangles, the normals. If something in the mesh stops a good layout (no edge where a cut must go, a hard edge without a reason, faces nobody can ever see), name the place and send it back to the mesh step. Do not mend it in silence.
+**Locked:** the shape, the points, the triangles, the normals with their hard and soft edges, the weights. If something in the mesh stops a good layout (no edge where a cut must go, a hard edge without a reason, a soft one at a true corner, a scale left on the object, doubled points, faces nobody can ever see), name the place and send it back to the mesh step. Do not mend it in silence.
 
 **Measures.** px = one pixel of the final map. D = density, map pixels for each metre of the thing: D ≈ map side × √(share taken / area of the pieces). 0.5 m² on 2048 with 65% taken: about 2300 px/m, 0.4 mm a pixel. Map size not given: take 2048 and say so. All limits below are starting values; what the pictures show beats them.
 
@@ -19,7 +19,7 @@ One line for every part: material; how the real thing is made; which way its pat
 | Turned, brushed round | round the axis: a straight band, lines along the pixels |
 | Felt, cast, moulded | none: only stretch and cuts count |
 
-First apply the object's scale and join doubled points; a scale left on the object makes every density wrong, a negative one hides pieces turned inside out.
+First check the object's scale: left on the object it makes every density wrong, a negative one hides pieces turned inside out. Points that lie at one place may be a hard edge, a lid that lifts or a joint that opens: do not join them, ask the mesh step.
 
 ## 2. Where to cut
 Each cut costs a possible line in sight, a break in the pattern, a strip of empty gap on both sides and doubled points for the engine. So each needs a reason, in this order:
@@ -38,8 +38,8 @@ A cut follows one row of edges from border to border. It does not jump between r
 **Small and hidden parts:** one piece, even with visible stretch in the checker. Five clean crumbs bake worse than one stretched piece.
 
 ## 3. Hard edges, cuts and the normal map
-- Every hard edge is a cut. Not every cut is hard: at a real corner (from about 45°) make it hard, on a smoothly curved place leave it soft, or the cut shows as a crease.
-- A hard cut costs no extra points, for the cut has doubled them already; the map then holds only small slopes, squeezes better and survives small sizes. Order: cuts first, then hardness along them; do not let anything recompute the normals afterwards.
+- Every hard edge is a cut. Not every cut is hard: on a smoothly curved place it stays soft, or it shows as a crease. A cut at a real corner (from about 45°) wants a hard edge: if it has none, that is a wish to the mesh step.
+- A hard cut costs no extra points, for the cut has doubled them already; the map then holds only small slopes, squeezes better and survives small sizes. Cutting must not change a normal: compare them before and after.
 - A bevel stays joined to at least one of its faces, better to both, with soft edges. If one side must be cut, take the border on the side less seen. A lone strip for each bevel draws a line on each of them.
 
 ## 4. Unfolding by shape
@@ -80,7 +80,9 @@ Take one direction of the texture ("up"), carry it to the surface on both sides 
 Order of cures: turn the piece → straighten both borders → move the cut to a real joint → hide it.
 **Lines that must go on through a cut:** draw one level line round the whole thing (the waist, the hem), find it on every piece, then slide the pieces so that this line falls on the same place of the pattern. Begin with the front, fit the others to it. Same scale on both sides, or it drifts apart.
 **Not all can match.** A tapering garment never matches everywhere. Rank: middle of the front, middle of the back, sleeve to front, sides, shoulders; let the inner leg and the armhole go. A small piece that cannot match (pocket, flap, yoke) may lie clearly otherwise, at 45°: this reads as meant; 7° off reads as a mistake.
-**Ask what the materials step reads.** If it lays patterns by the shape of the thing or by a second set of coordinates, the pattern can be right although the baked layout is not: then make that second set (straight, overlapping allowed, pattern direction only) and let the first serve the bake and the packing.
+**The materials are laid by this layout.** The program `lay` puts a picture of cloth, wood or metal on each part and turns it to one direction. It cannot straighten thread that bends inside a piece, nor mend a stretch: both have to be right here. The direction of each part stands in `along.json` of the game mesh: `axis` in the coordinates of the .glb, `says` in words. Give it to `unwrap` as `grain` and look at the stripes whether it came out so. Where one axis cannot tell it (a strip that winds round), `says` decides: along the strip, laid straight.
+**The front is the side that is looked at.** `seen.json` of the blockout names it (`side`, `eye`, `look`): of a thing in the hand the side turned to its user, of a worn thing the side turned to the nearest camera, never the inside before the wearer's eyes: cuts go away from there, density goes there, also when that is the back of the thing.
+If a flat pattern of the cloth came with the mesh, lay the piece as that pattern: the threads then follow the folds. Where the baked layout must run otherwise, make a second set of coordinates (straight, overlapping allowed, pattern direction only), if the task allows one.
 
 ## 7. Stairs on a cut
 The border of a piece runs through pixels. On the axis the edge is clean. Askew by an angle a it jumps one pixel every 1/tan(a) pixels: at 45° a fine even tooth, at 2–10° long steps that everyone sees. Two sides with different angles have different teeth, and the line looks chewed.
@@ -95,7 +97,8 @@ The border of a piece runs through pixels. On the axis the edge is clean. Askew 
 - Begin with the piece seen most, fit the others to it. Across a visible cut the two sides differ by no more than 1.15 times.
 - More (up to 1.5 times): lettering, a dial, what comes closest to the eye. Less: undersides one half to three quarters, insides seen by chance one quarter to one half. Never by accident; write each into the report.
 - How much is enough: at the nearest view one map pixel for one screen pixel. More is wasted.
-- A part thinner than 3 px shows no material: join it to its neighbour or widen it to 3–4 px.
+- A thread, cell or fibre needs at least 4 px to be drawn. Count it for each patterned part: size of one in metres × D. Less on a part that is seen close: give it more density, or say so, for its picture must then show bunches instead of threads.
+- A part thinner than 3 px shows no material: join its piece to the neighbour's in the layout. If the part itself is too thin, that is a wish to the mesh step.
 
 ## 9. Stretch
 Squares of the checker become oblongs (stretch), lean (skew), or change size (density). Limits, long side against short: hard things 1.05–1.1 on average and 1.3 at the worst visible place; cloth and leather 1.1–1.2 and 1.5. On flat faces the lines must be straight; on curved ones a slow bend is normal, a kink is not. Lettering and brushed metal show stretch first, wood along the grain and plain paint last. Judge by the pattern, not by the colours of a stretch map: pale red that nobody can see in the pattern is no fault.
@@ -107,10 +110,10 @@ They save space, but every mark, stain and shade is the same on all of them.
 - **No:** lettering, one-sided wear, a copy that lies in shadow when another does not, front and back of a thing, and wherever a later step puts dirt by height or by neighbours. For a single hero thing: stack small fasteners only.
 - One copy lies in the square: the best lit, least covered one, for its shade goes to all. The others lie exactly one whole square further, or the baker writes them over each other.
 - Two equal sides: turn a copy round by 180° instead of mirroring it. Letters stay readable and the relief is not turned inside out.
-- A mirrored half: join the points on the centre line and bake with the whole thing standing there, never with the half alone, or a scar runs down the middle. Keep a strip of its own down the centre if it is in sight.
+- A mirrored half: its points on the centre line have to be one; if they are double, that is a fault of the mesh. Bake with the whole thing standing there, never with the half alone, or a scar runs down the middle. Keep a strip of its own down the centre if it is in sight.
 
 ## 11. Gaps
-Smaller copies of the map melt neighbours together; each halving halves the gap. Between pieces: 4 px at 512, 8 at 1024, 16 at 2048, 32 at 4096, half of that to the border of the square. Twice as much for a thing also seen small and far away, half for one seen only close. The baker spreads colour outwards until neighbours meet; what stays empty takes the average colour of the thing, not black. Check on a copy of the map reduced to 1/8, not on the full one.
+Smaller copies of the map melt neighbours together; each halving halves the gap. Between pieces: 4 px at 512, 8 at 1024, 16 at 2048, 32 at 4096. The task names one number: order it from `unwrap`, bake with it and measure by it, not by half of it. Twice as much for a thing also seen small and far away, half for one seen only close. The baker spreads colour outwards until neighbours meet; what stays empty takes the average colour of the thing, not black. Check on a copy of the map reduced to 1/8, not on the full one.
 
 ## 12. Packing
 1. Even out the density, then apply the wanted differences.
@@ -145,7 +148,7 @@ Smaller copies of the map melt neighbours together; each halving halves the gap.
 
 `clean` means: no overlap, no big stretch, gaps kept, no long cut in sight, no pattern turned at a visible cut. `look` is not a fault: on plain paint leave it. Knobs are a trade: compare the numbers and the pictures, on a soft sleeve `grain` made it worse.
 
-**In Blender:** triangles fixed, edit mode, all faces selected; `uv.unwrap(method="ANGLE_BASED" | "CONFORMAL" | "MINIMUM_STRETCH", no_flip=True)`; pinned points stay; `uv.average_islands_scale()`; `uv.align_rotation(method="GEOMETRY", axis="Z")`; `uv.pack_islands(rotate=False, margin_method="FRACTION", margin=gap / side)`. Compare normals before and after.
+**In Blender:** triangles fixed, edit mode, all faces selected; `uv.unwrap(method="ANGLE_BASED" | "CONFORMAL" | "MINIMUM_STRETCH", no_flip=True)`; pinned points stay; `uv.average_islands_scale()`; `uv.align_rotation(method="GEOMETRY", axis="Z")`; `uv.pack_islands(rotate=False, margin_method="FRACTION", margin=gap / side)`. Compare normals before and after: none has changed.
 
 ## 14. After the bake nothing moves
 The maps belong to these coordinates, triangles, normals and hard edges. Changing any of them means baking anew. Free are: moving a copy by a whole square, adding a further set. Lower levels of detail keep the borders of the pieces where they are; long straight borders survive that best.

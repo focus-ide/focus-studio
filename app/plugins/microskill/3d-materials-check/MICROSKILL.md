@@ -1,36 +1,51 @@
 # Judging clean materials
-You get pictures, the maps, the list of materials and the photographs. No wear yet, and that is right. Judge what you see, not what the list promises. Leave measuring to the program.
+**The measure is the chosen sketch,** not what the list or the maker promises: correct but poorer than the sketch is a fault. Measuring is left to the programs.
 
-## 1. Ask for these pictures
-Most of them come from the tool `layers`; it also gives smoothness and metal by part.
-Each map alone on the model: smoothness in grey, metal, colour without light, relief. Then all together: (a) one small lamp from the upper side against dark ground; (b) the same lamp moved to two other places; (c) lamp behind at the side; (d) soft grey light; (e) playing size; (f) the parts beside their photographs. Only soft light: send it back, it makes all materials alike.
+**Only the list lies before you?** Hold it against the sketch: every part has a material, also stitching, rivets and welds baked on others; every sign on its surface stands under `now` or `later`, and none that belongs to the stuff is put off to `later`. An empty `now` is a coat for the wear. A soft part smooth already in grey: say so now, it goes to the highpoly before anything is drawn.
 
-## 2. Name them blind
-Before reading the list, write for each part what it is made of. Wrong or "some plastic" = fault, whatever the numbers say. Then hold it against the photograph.
+## 1. The whole beside the sketch
+The same side, the same size, first at a glance, then as the user will see it, beside the accepted things of the project (`sample-….png`) if there are any. Then every part by name: **does it look like the material it has on the sketch and in the plan (`made`)?** Say what makes it so, or what spoils it: "cloth, but it looks like paper: no creases, no sag, an even edge"; "raw wood, but lacquered: one clean highlight above the fibre". Such a difference goes back; it is no matter of taste. Then: what is seen on the sketch and not here?
 
-## 3. Pairs that are taken for one another
+## 2. Close, part by part
+Beside the same place of the sketch and the photograph:
+- **Pattern:** the stuff itself, not dots, squares or blur; one size on all parts of one stuff, right against a stitch or finger.
+- **Direction:** as the part was made; no pattern cutting through folds and seams or across the fibre.
+- **Repeat:** a spot that comes back.
+- **Borders:** a second material over the first ends torn or stepped, not in a straight band; no trace of one stuff on its neighbour.
+- **Edges, ends, the inner side** have their own look.
+
+## 3. Under a small lamp
+Moved to three places, one behind at the side; soft light alone makes all materials alike.
+
 | Pair | How to tell |
 |---|---|
-| Leatherette or velvet | Move the lamp. Leatherette: a broad clear patch travels with it and breaks into glints on the grain; the outline has a thin gleam. Velvet: no patch, shade stays with the folds, the whole outline glows softly |
-| Leatherette or wet skin | wet: small white spots, the same over valleys and tops |
-| Leatherette or leather | the same grain and depth everywhere: leatherette. Pores and strength changing over the piece, clouds in the colour: leather. Thickly painted leather truly looks like leatherette: no fault |
-| Bare metal or grey paint | the highlight of metal has the colour of metal and dark surroundings make it dark; paint has its own colour in shadow and a white highlight |
-| Paint or plastic | paint: waves, thick soft edges, a trace of dry spray. Plastic: perfectly even colour, faint grain |
-| Rubber or matt plastic | rubber: grey, never black, highlight almost gone |
+| Cloth or paper | cloth: creases and sag in the shape, threads that follow them, a dull broken light. Paper: smooth planes, sharp kinks, a print |
 | Raw or varnished wood | varnish: one clean highlight above the figure |
+| Leatherette or velvet | a broad patch travels with the lamp and breaks into glints: leatherette. No patch, soft outline: velvet |
+| Bare metal or grey paint | metal colours its highlight and darkens with its surroundings; paint has a white highlight over its own colour |
 | Glass or milky plastic | in glass you recognise the lamp and see depth |
 
-If one material is wildly wrong, first ask whether its smoothness is read backwards. Then ask for a repair.
+One material wildly wrong: first ask whether its smoothness is read backwards.
 
 ## 4. Map by map
-1. **Smoothness.** Does each material have its own grey? Is there slow life inside one part, and does it follow the making (tops, brush direction, spray), or is it the colour noise once more? One flat value: fault. All parts within a hair of one grey: grave fault.
-2. **Metal.** Black and white only. White on paint, leather, rubber, rust: fault.
-3. **Colour.** Any light, shadow or dark corner painted in? Slight differences between parts? Pure black or white?
-4. **Relief.** Is the shape from the bake still as strong as before the grain? Grain of the right size against a stitch or bolt? Does it run through a seam or across a fold as if cut from a block? Is it on bolts and letters, where it must not be?
+1. **Smoothness,** in the alpha of the colour, of clear parts in the alpha of the metal map. Each material its own grey, with life inside a part. All nearly one grey: grave fault.
+2. **Metal.** Black and white only. White on paint, leather, rust: fault.
+3. **Colour.** Several tints, no light from one side, no pure black or white.
+4. **Relief.** The baked shape is as strong as before the grain. No grain on bolts and letters.
+5. **Occlusion.** Handed over and joined to the model: folds and joints grow darker when it is on. Mixed into the colour file only if the plan's `shade` says so; the .glb carries the clean colour with the map joined in either case.
 
-## 5. All together
-Grain sparkles or crawls in motion: too fine, it belongs in smoothness. Pattern stretched, blurred beside sharp, broken at a seam. The same speckle on three materials: one recipe for all. A trace of one material over its neighbour: a mask is missing.
-Squint at the small picture: the materials should still part by shine and value.
+## 5. Against the version before
+Where did contrast or grain fall? The program calls it `poorer`. A repair that made something poorer goes back, whoever asked for it. Parts the user accepted have not changed.
 
-## 6. The verdict
-For each fault: part, picture, map, what is seen, what should be seen (point to the photograph), one repair. At most five, the worst first: wrong material before wrong grain before wrong tint. "Make it more realistic" is not a remark. Do not ask for scratches or dirt: they come later. If the photograph itself is doubtful (studio light, a render), say so instead of forcing the model towards it.
+## 6. What every difference gets
+- **Mended now:** it belongs to the material.
+- **Left to the wear:** only if the list names it under `later`.
+- **To the user:** it cannot be done, or wishes exclude each other.
+
+The list is a plan. A smoothness that left it and now looks like the sketch is right; one that keeps to it and looks like lacquer is wrong.
+
+Poorer than the sketch is never "known and left". But calm stuffs stay calm: moulded plastic, paint, glass.
+
+## 7. The verdict
+For each fault: part, picture, what is seen, what should be seen, and **where it is broken:** shape too smooth or without thickness: the highpoly; the picture shows no material: the pictures; the entry itself is wrong (stuff, part, width, a forgotten coat or sign): [List to blame]; pattern askew because of the pieces: the layout; scale, shine, tint, border: here.
+Say what is missing and what it should resemble. Do not ask for "smoother", "calmer", "finer": a pattern is made anew, not taken away. Wrong material comes first, then pattern, then tint. Name what is good, so that it stays.

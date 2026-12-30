@@ -3,7 +3,8 @@ You get: `layout-N.png` with its pieces coloured; the thing from eight sides in 
 
 Look in this order. For each fault write: place, what the picture shows, cause, cure.
 
-1. **Stripes from the front.** Follow the lines over every visible cut. A herringbone, stripes lying across a belt, plank or sleeve, a sideways step? On cloth, wood, leather, brushed metal, stitches: a fault. On felt, paint, castings: only a remark. Is the pattern right for how the part is made: along a strap, straight through a plate, down a sleeve, round a turned part?
+0. **Which side counts.** The front is the side turned to the user in use (`seen.json`), also when it is the back of the thing.
+1. **Stripes from the front.** Follow the lines over every visible cut. A herringbone, stripes lying across a belt, plank or sleeve, a sideways step? On cloth, wood, leather, brushed metal, stitches: a fault. On felt, paint, castings: only a remark. Is the pattern right for how the part is made and for `along.json`: along a strap, straight through a plate, down a sleeve, round a turned part?
 2. **Cuts in sight.** Does one run down the front, over a calm field, down the middle of a bevel, or jump from row to row so that the border looks like a key? Could it lie under a ribbon, in a groove, on a real seam, behind? A cut on a real joint is no fault, even in front.
 3. **Flat colours close by.** The lowest row of `cuts.png`. Steps along the borders. Even fine teeth: a remark. Long steps, or different ones on the two sides, on a straight visible edge: a fault; the piece lies askew or its neighbour does.
 4. **Checker.** Squares alike in size on neighbouring parts? Oblong, leaning, kinked on a flat face? A slow bend on a curved place is normal.

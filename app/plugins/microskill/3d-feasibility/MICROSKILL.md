@@ -4,6 +4,15 @@ Part by part:
 - What is shape (seen in the outline, or thick enough to throw a shadow), what is relief a normal map can carry, what is only colour.
 - What is risky: fur, fringe, chains, nets, thin hanging ends, layers tangled into each other. For each say how it can be made for this camera and budget, or what could stand in its place.
 - What contradicts itself: a part that both grows out and is screwed on, an opening too small for what goes through, a hinge without an axis.
+- **More than one plain material?** Glass or a lens, holes cut by the picture (lace, net, leaves, fringe), something that glows, a coat over another surface: each may need a material of its own. Name which, and hold it against the number the task allows.
+- **What opens shows its inside.** Behind a lid, bolt or visor there is something: say what has to be built there and what may stay dark.
+- **What it hides on a body:** hair, beard, ears, neck, the collar beneath. The game has to be able to hide them, or the shape has to leave room.
 - Roughly how many triangles, as a range, with what you assumed; hold it against the task or an accepted thing of the project.
 Say also what this one side does not tell (thickness, back, underside, how it opens): the views will have to show it.
+**Say aloud, before anything is built, what will only come near:**
+- fur, hair, feathers: shape made of strips or shells, never a flat map;
+- velvet and suede with their glowing outline, living skin, wax, leaves with light through them: a plain game shader cannot do it, another shader is the user's choice;
+- a face, a body, muscles, rich drapery: weak when built by script. Better a start from a scan or a generator with a new mesh over it, or a human sculptor;
+- threads and fine nets on a small screen: they flicker or vanish in motion, and only the game on the real device shows it.
+For each: how near it can come, and what the user has to decide.
 If it can be simplified without losing its idea, say how, and let it pass. Reject only what cannot be built or loses its idea when simplified.

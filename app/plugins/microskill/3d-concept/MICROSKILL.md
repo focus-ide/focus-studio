@@ -7,6 +7,7 @@ You give the user something to choose from. Later others build it as a 3D model:
 - two or three worlds nobody expects beside it. For a cowboy hat: cyberpunk, deep-sea diving, samurai armour, beekeeping. Something true is taken from there: a material, a joint, a way to wear it.
 Look at pictures, not only at words. Use general words in the search, never the name of the user's project.
 Then write down the first five solutions anybody would think of. These you do not draw, unless the user asked for one. Take from what you found a direction for each idea: one may be calm, the others dare something. Borrow a direction, a material, a principle, never somebody's design as it stands.
+The search does not answer: wait a little and try once more, then work by the pictures in the task and by what you know, and say so. It is no reason to stop.
 Fresh does not mean strange: it is still the thing that was asked for, at home in its project.
 
 **Then see it in use.** If you were not given such a picture, before any idea draw one quick picture of the thing where it will be used and as its user sees it: a tool in the hand, a cupboard in its room. No detail, no beauty, it is made up from the task. The ideas follow from what it shows.
@@ -15,6 +16,10 @@ Fresh does not mean strange: it is still the thing that was asked for, at home i
 1. Look at every picture you were given. What the task fixes stays the same in every idea: required parts, fastenings, sizes, materials, style. Vary what it leaves open.
 2. Begin with the outline. Each idea has a different arrangement of the large shapes, so that they can be told apart small and filled black. Not the same thing in five colours.
 3. Large shapes, then middle, then small. Gather detail where it matters (joints, openings, grips) and leave calm surfaces beside it.
-4. Every part has a reason: what it does, what it is made of, what holds it. All of it fits the lore of the thing: where it comes from in its world, how old it is, how it is used. Nothing floats, no tube ends nowhere.
+4. Every part has a reason: what it does, what it is made of, what holds it. All of it fits the lore of the thing: where it comes from in its world, how old it is, how it is used. Nothing floats, no tube ends nowhere. The stuff is seen by itself, without a caption: how it creases, sags, cracks, is cut or frayed at its edge, which way its thread or fibre runs. The model will be held against this picture down to its surface, so a part that might as well be plastic has to be drawn again, and dirt does not stand in for a material.
+5. A map or a scheme in the task (where dirt, grip, a sign should be) tells the **place**, not the drawing: do not trace its borders, let the thing itself give the shape of the mark.
+
+**Drawing one again.** Begin from the cleanest accepted picture, not from your last correction: copied from round to round, lines go wavy and edges round off. If the clean one is far away by now, draw anew by it and by all the user has said. Change what was asked and look whether everything else is still there: edges, marks, proportions.
+
 One file for each idea. The thing alone and whole, straight from the side that shows most of it, the same side and framing for all; no perspective, even light, no words, a plain background of a colour that is nowhere on the thing. Nothing lost in shadow.
 In the text, in the order of the files: the side it is seen from, its idea in one line and what it grew from, and the one feature that must not be lost later.

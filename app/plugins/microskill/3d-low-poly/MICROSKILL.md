@@ -50,9 +50,9 @@ An N-sided ring of radius R misses the circle by R·(1 − cos(180°/N)), so N �
 
 **Profile first.** Take the profile of the highpoly, make it dense, drop points as long as the line stays within e (Douglas–Peucker), keep corners and contact points. Do the same along the length. Ten good points beat forty even ones.
 
-**On a soft part** make a grid along and across it. Put the next line where a section's error is largest, one at a time, until all is under e. Snap points to a slightly smoothed highpoly, then shift them along the normal until the faces, not only the points, lie half in and half out. Sewn cloth that has a flat pattern: lay the grid on the flat pattern, carry it over to the worn shape, give thickness last.
+**On a soft part** make a grid along and across it. Put the next line where a section's error is largest, one at a time, until all is under e. Snap points to a slightly smoothed highpoly (only so far that no dent of the outline is lost), then shift them along the normal until the faces, not only the points, lie half in and half out. Sewn cloth that has a flat pattern: lay the grid on the flat pattern, carry it over to the worn shape, give thickness last.
 
-Bake once, roughly, as soon as the big parts stand. It shows more than an hour of thinking.
+In doubt whether a place will bake (a deep recess, a leaning bolt, a round rim): try that one pair of parts alone, with throwaway coordinates. The whole thing is baked once, after the layout is accepted.
 
 ## 4. Real shape or map
 | Real | Map |
@@ -72,7 +72,7 @@ A thing that stands out needs at least a rough body of its own: from above the m
 **A small cut or boss** is set into the one face it stands on. Its lines do not run across the whole part.
 Density differs from place to place, dense at rims, bends and folds, empty on plates; but not within one curve.
 
-**Cloth and leather.** First the plain rings of the sleeve, leg or bag, then the large folds laid over them, even across the rings: a foot, a crest, a foot, more if broad and round. A fold is real if higher than 0.5% of S or on the outline. Its lines run out in one triangle where it dies. Small folds and creases go to the map. The hem gets its waves: it is outline. Cloth that the engine will simulate is an even grid that ignores the folds.
+**Cloth and leather.** First the plain rings of the sleeve, leg or bag, then the large folds laid over them, even across the rings: a foot, a crest, a foot, more if broad and round. A fold is real if higher than 0.5% of S or on the outline. Its lines run out in one triangle where it dies. Small folds and creases go to the map. The hem gets its waves: it is outline. So are the crumple and sag of a soft part and the larger notches of a torn edge, splintered end or bark: the outline of the highpoly is followed within e there too, not evened out. A bag or sleeve with a straight outline is paper again, and an edge cut straight is a paper edge. Single loose threads go to the material pictures. Cloth that the engine will simulate is an even grid that ignores the folds.
 **Thickness.** The seen edge is turned in: outside, edge, 3–5 t of inside, stop. The whole inside only where one looks in.
 **Strap.** Outer face and two sides, no bottom where it lies. Points by bend: dense round the buckle, sparse on straights. Where the highpoly leaves the body, it leaves too. Put a line of the cloth under it along the strap's edge, so that both bend alike.
 **Brim.** Top, underside, rim. Steps round the head by section 2; 3–5 rings from crown to rim by the profile. Its slow wave is outline: look from the front, from low down, from 3/4. Rim: one strip, two if rolled and over 4 sp.
@@ -105,7 +105,7 @@ Look at the mesh **without any map**, dark and glossy, before all else. The map 
 - Normals that came with an imported or joined mesh may be locked: you change edges and nothing happens. Clear them, then set your own. Apply scale first.
 - Bake with exactly these normals. Change normals, triangles or bevels, and bake again.
 
-For the layout maker: hard edges marked sharp and seam; a soft hidden line for each tube, ring and strap, straight along the piece at the back; borders of materials; faces in even rungs on strips, for he cannot lay a tangled one straight.
+For the layout maker: hard edges marked sharp and seam; a soft hidden line for each tube, ring and strap, straight along the piece at the back; `along.json` of the highpoly, corrected where you turned, renamed or split a part (yours is the one the layout and the materials go by; every soft part has its line, if only `"says": "no direction"`), and the flat pattern if there is one; borders of materials; faces in even rungs on strips, for he cannot lay a tangled one straight.
 
 ## 8. Fitting it for the bake
 **Fit.** Most faults come from a light mesh that follows the heavy one badly. Mend this first, touch settings later. The light surface runs through the middle of the heavy one, not round it; flat faces coincide; do not lift a face to catch its bolts, the shell reaches them. Rims lie at the same height within 0.5 px.
@@ -143,8 +143,9 @@ Added loops stay. Some remove them after the bake when it looks right; on slante
 2. Slivers beside a bevel: bring the ends together in one point on the flat side, so that few wide triangles are left.
 3. **Round caps:** no fan from the middle or from one corner. Cut the largest triangle first, then the largest in each remaining bow, and so on.
 4. Many edges into one point: harmless on a flat, a pinch on a curve. There spread them over two or three points of the next edge.
-5. A point lying on a neighbour's edge without being joined makes sparks: merge it or give the neighbour a point.
-6. Out go: points with two edges that bend nothing, edges under 1 px, double faces, inward-bent faces, points at the same place that are not merged.
+5. A point lying on a neighbour's edge without being joined makes sparks: merge it or give the neighbour a point, unless the two are separate parts.
+6. Out go: points with two edges that bend nothing, double faces, faces turned inside out. **Look before you delete:** a very short edge may hold a highlight, a bevel or a bend; points at one place may be a hard edge, a lid that lifts, a mouth that opens. An edge goes only by the test of section 1, points are merged only inside one skin. Do it part by part, not with one distance for all, and look at the gloss afterwards.
+   Scale, merging, hard and soft edges are settled here, before you hand over: the layout maker does not touch them.
 7. After a boolean merge, dissolve flat leftovers, look at each sliver left.
 8. **Fix the triangles yourself, last, before layout and bake.** Of the two diagonals take the one nearer to the highpoly; on bends the same way all round, mirrored on the other side. Nobody changes them afterwards.
 
@@ -167,7 +168,7 @@ They weigh distance only. On hard things they eat the round rims of holes first,
 2. No map, dark gloss with stripes: flats calm, roundings even, no crease.
 3. Wire over grey, each part: could a third go? Slivers? Do neighbours line up?
 4. Hard edges alone, red on grey: closed lines, each with a reason?
-5. After the bake light beside heavy, same camera, low light, then turned by 90°: the worst groove, bolt, rim, bevel close.
+5. If you baked a trial pair: light beside heavy, same camera, low light, then turned by 90°: the worst groove, bolt, rim, bevel close.
 6. Bends at the greatest angle.
 
 Numbers: triangles, points after splitting, share per part, slivers, open edges, hard edges without cut, distance both ways, largest slide.

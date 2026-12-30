@@ -1,175 +1,159 @@
 # Clean materials
-Every part as it left the workshop, before any wear. Maps to hand over: colour with smoothness in its alpha, metal, relief, glow. The relief of the shape comes from the bake; you add only the grain of the material.
+Every part as it left the workshop, before any wear. You do not make patterns by formula. The artist draws a picture of each material, the program `swatch` prepares and measures it, the program `lay` puts it on the model. You choose, set the numbers, and answer for how the thing looks.
 
-**Measures.** px = one pixel of the final map on the thing: √(outer area / 0.7) / map side; 0.5 m² on a 2048 map is about 0.4 mm. Sizes are in real millimetres, colours in sRGB 0–255. **S = smoothness = 1 − roughness**, the same number in Blender's main shader and in Unity. Numbers here are starting points; a good photograph beats them.
+**The measure is the chosen sketch.** Lay the thing beside it, same side, same size: no part may look poorer than there. Photographs serve for physics (shine, size, depth).
 
-## 1. First the list of materials
-Do this before opening Blender. One row for each part, also for the thread, the glue line, the pin, the inner side.
+**Three layers carry a material,** and none can stand in for another:
+
+| Layer | Carries | Comes from |
+|---|---|---|
+| Outline | silhouette, large folds, thickness | the mesh |
+| Relief | whatever is wider than about 8 px: creases, dents, seams, cracks, knots, torn edges | the highpoly, already baked |
+| Picture | whatever is finer: threads, fibres, pores, grain, small changes of tone | the material pictures |
+
+The drawing of threads on a smooth cone is printed paper. A part that does not look like its material in plain grey goes back to the highpoly: say what is missing.
+
+**Measures.** px = one pixel of the final map on the thing: √(outer area / 0.7) / map side; 0.5 m² on a 2048 map is about 0.4 mm. Sizes are in real millimetres, colours in sRGB 0–255. **S = smoothness = 1 − roughness.** Numbers here are starting points; a good photograph beats them, and the sketch beats both in how rich the thing looks.
+
+## 1. The list of materials
+Before anything is laid. A row for each material, also for the thread, the glue line, the pin, the inner side, the cut edge and the end face. Others hold the list against the sketch, so say where on the sketch each sign is seen.
 
 | Field | What to write |
 |---|---|
-| Part, material | what it really is: not "leather" but "PVC on cotton backing, embossed" |
-| Made and finished how | rolled, cast, pressed, woven; then brushed, sprayed, dyed, waxed |
-| Bare metal or not | what the light meets first. Paint, rust, thick dirt, lacquered wood: not metal |
-| Colour | middle, darkest and lightest value, second and third tint, and why they differ |
-| S | middle, spread inside the part, what drives the spread |
-| Pattern | cell, thread or scratch size in mm, depth in mm, direction |
-| Answer to light | where the highlight sits, how wide, broken by what, what the rim does |
-| Not to be confused with | the nearest wrong material, and the one sign that parts them |
-| Photographs | links and what each one proves |
+| What it is | not "leather" but "PVC on cotton backing, embossed"; how it was made and finished |
+| Parts | every part of the plan has a material; `made` and `shows` of the plan are your beginning. Also what exists only in the highpoly and lies baked on another part (stitching, rivets, a weld, lettering): its name stands in `parts.json`, `Bag__stitches` |
+| Pattern | cell, thread or scratch in mm, depth in mm, which way it runs on the part |
+| S | from dull to shiny inside the part, and what drives the change |
+| Metal | what the light meets first. Paint, rust, thick dirt, lacquered wood: not metal |
+| Colour | middle, darkest, lightest, second and third tint, and why they differ |
+| Known by | the two or three signs without which it is another material; the nearest wrong material |
+| Photographs | link, and what each one proves |
 
-The last two rows are what the judge will use, so write them so that somebody else can say yes or no.
-Then sort the rows by S. Neighbours on the thing should differ by at least 0.1 in S or clearly in pattern; if three materials sit within 0.05, look at the photographs again. The whole thing must be readable with the colour switched off.
+**`now` and `later`.** Go over the sketch part by part and sort all that is seen on its surface. `now`: what belongs to the stuff itself or lies evenly all over it, even if the stuff is old: uneven threads, fuzz, bark, knots, the grey of old timber, casting skin. `later`: what has a place and a cause: soot at a vent, grease from hands, rubbed edges, runs. In doubt it is `now`. The wear step takes only what stands under `later`; a poor material is not left there in the hope that dirt will cover it.
+
+**`stuffs.json`:** the same for the programs, one entry a material: `id`, `parts`, `what`, `wide` (mm of the thing across the picture), `count` (threads, rings, scales across that width; 0 if they cannot be counted), `along`, `shine` [from, to], `metal`, `depth` in mm, `now`, `later`; where needed `picture` and `clear`. An `id` is letters and digits only.
+- **An empty `now`** makes the entry a coat for the wear step: soot, rust, bloom, moss, whatever under `later` has a pattern of its own. Order it here, together with the rest, so that its picture is ready; on the clean thing it is not laid.
+- **`wide`:** one thread or cell should get at least 4 px of the map. If the real one is finer, order a picture where bunches of threads or changes in the weave are seen, as the eye sees such cloth from there; a finer repeating map in the engine only if the task allows it. A picture too narrow comes back on a long part again and again.
+- **More pictures of one stuff** are no entries of their own, they belong to its entry by name: `<id>_edge` a frayed or cut edge, `<id>_end` an end face, `<id>_2`, `<id>_3` other cuts of the same piece. Say in `what` which of them you need.
+- **Smooth stuffs** (bare metal, glass, plastic, rubber, paint, enamel, powder coat): the colour is one constant value. Order a grey picture of the finish alone: brush lines, orange skin, moulding grain. A coloured picture of chrome brings painted reflections, one of enamel painted stains. If the finish cannot be seen at the size of the map, write `"picture": false`: an even coat, nothing is drawn.
+- **`clear`,** 0 to 1, for what one sees through: 0 is solid. Glass is a material of its own, as the plan names it under `materials`.
+
+**The list is a plan, the sketch is the measure.** Laying it you may find that a number is wrong (raw wood came out as lacquer): change it in `lay.json` until it looks like the sketch, and say in the text which number and why. If the entry itself is wrong (another stuff, a forgotten part or coat, a sign under the wrong heading, a width no picture can hold), the list is corrected: say so, and when [List to blame] comes, mend these entries and leave all others with their ids, so that their accepted pictures stay good.
+
+Then sort the rows by S. Neighbours on the thing should differ by at least 0.1 in S or clearly in pattern. With the colour switched off the materials should still part.
 
 ## 2. Photographs: find them and read them
-**Search for three kinds** for each material: (a) *close, with a scale*: "PVC leatherette swatch macro", "12 oz duck canvas close up ruler"; (b) *a whole object in ordinary light*: the same sort of thing on an auction or repair page, taken by phone from many sides; (c) *the same object used for years*, kept for the wear step. Search the trade name of the finish ("semi-aniline", "phosphated steel", "fine texture powder coat"), not the look ("dark leather").
+**Three kinds** for each material: close with a scale ("12 oz duck canvas close up ruler"); a whole object in ordinary light, from an auction or repair page; the same object used for years, kept for the wear. Search the trade name of the finish ("phosphated steel", "fine texture powder coat"), not the look.
 
-**Read S from the highlight.** Find a round place (cylinder, ball, rolled edge) lit by a small lamp. Measure the width of the highlight at half its brightness, w, and the visible diameter of the round place, D.
+**Read S from the highlight.** Find a round place (cylinder, ball, rolled edge) lit by a small lamp. Width of the highlight at half its brightness, w, against the diameter of the round place, D:
 
 | w / D | 0.03 | 0.06 | 0.10 | 0.17 | 0.25 | 0.37 | over 0.5 |
 |---|---|---|---|---|---|---|---|
 | S | 0.8 | 0.7 | 0.6 | 0.5 | 0.4 | 0.3 | 0.2 or less |
 
-A large lamp or window widens the highlight: subtract its own width as seen in something shiny nearby, else you will take a glossy thing for a dull one. No round place: a window you can recognise means S over 0.8; a soft patch with a visible place 0.5–0.7; only a slow change from light to dark under 0.35.
+A large lamp or window widens it: subtract its own width as seen in something shiny nearby. No round place: a window you can recognise means S over 0.8; a soft patch with a visible place 0.5–0.7; only a slow change from light to dark under 0.35.
 
-**Read the grain** by counting cells or threads along a known length (coin, stitch of 3–4 mm, screw head, finger 16–20 mm). Look whether the shine sits on the tops or in the valleys, whether the pattern repeats, whether it stretches at bends.
-**Read colour** in the lit part away from the highlight, never in it, and correct by something white in the picture. Two photographs that disagree: trust the plain one.
+**Read the pattern** by counting threads or cells along a known length (coin, screw head, finger 16–20 mm). Does the shine sit on the tops or in the valleys, does the pattern repeat, does it stretch at bends?
+**Read colour** in the lit part away from the highlight, and correct by something white in the picture. Two photographs that disagree: trust the plain one.
+**No numbers from** renders, texture-shop pictures, catalogue shots with a softbox on both sides, wet things, heavy phone sharpening. As an example of character for the artist they are welcome.
 
-**Do not trust:** renders and texture-shop pictures; catalogue shots with a softbox on both sides (everything looks satin); wet or freshly oiled things; pictures whose shadows are blocked to black; heavy phone sharpening, which makes grain look deeper; a single picture for colour.
-**Write down** for each material: link, what it proves, w/D, cells in 10 mm, rim lighter or darker than the middle, one sentence "it is right when…".
+## 3. From picture to thing
+1. **Look at the sheet of `swatch` first,** at the size of the map and at the size the user sees: there the material itself must be read, not dots or a grid. What it names (`seam`, `light`, `fine`, `dots`, `grid`, `count`, `flat`) goes back to the artist as a wish: what is missing, what it should resemble. 
+2. **Try one part before all.** Lay the largest or the most doubtful material on its part, take the sheet beside the sketch, settle it there. Then the rest.
+3. **Write `lay.json`.** All lengths and places in millimetres, axes as in the .glb, Y up. For each part:
+   - `on` which stuff, `tint`, `depth`, `shine`, `metal`, `hollows`;
+   - `along`: which way the picture's upright runs: the axis from `along.json` of the game mesh; `"strip"` for what winds round or bends (wrapping, rope, strap): it follows each piece of the layout lengthwise; `"any"` for stuffs without a direction. Without it the long axis of the part. `turn`: degrees away from that;
+   - `colour`: `picture`, or `flat` for metal, plastic, rubber, glass, paint, enamel, powder coat: one even colour, the picture works only in shine and relief;
+   - `height`: which tone lies deep, `dark` or `light`; `none` where tone says nothing about depth (print, dye, a spotted hide);
+   - `mix`: a second or third picture of the same stuff in large soft patches; `shift`: another cut of the picture; `vary`: slow change of tone. These three keep a tile from being seen;
+   - `places`: a picture of its own at one place: `part`, `on`, `at` [x, y, z], `wide`.
 
-## 3. Colour, metal, smoothness: rules for all
-1. **Metal is 0 or 1.** Grey only in the one pixel of a border and in thin dirt over metal. Bare metal: base colour 170–255, for that is its reflection. Everything else sits between 40 and 240, down to 30 for the blackest cloth or paint; coal is about 50, rubber 53. Two samples of one stuff differ by a tenth: aim at the place, not at one exact value.
+   Same stuff, same millimetres on every part: a coarser weave on one of two sleeves is a fault. A darker or cleaner part gets another `tint`, not another scale.
+4. **Direction** as the part was made. It comes from `along.json` of the **game mesh**, for there it was corrected after parts were turned or split; that of the highpoly is out of date: threads along the piece as it was cut, fibre along the board or branch, brush lines along the bar and round a turned face, scales and hair the way they lie. Wound strips each follow their own winding.
+5. **Colour and grain come from one picture,** in one place: the light thread is also the raised one. Height read from tone is a guess: check it on a crease under a moving lamp.
+6. **Tie them to the baked relief:** a little darker and duller in creases and grooves, lighter on ridges (`hollows`). Without it the pattern floats over the folds like a film. The relief itself must stay as strong as before the grain.
+7. **`over`:** a second stuff on the same part (char over wood, bare weave under a peeled coat, primer under paint), where `where` says: `up` [from, to], `edges`, `hollows`, `towards` a side (a cut end), `mask` (a picture on the layout), all that are named at once. `ragged`: its border is torn by the picture, never a straight band. A picture of an edge (`<id>_edge`) needs its line: `up`, or `border: true` for the open rim of the part; with `cut: true` the model ends where the threads end.
+8. **Large parts** need slow change over the pattern: a part cut from another piece, a side a little paler. Broad masks for this may be computed; the pattern itself may not. A single striking spot that comes back is a matter for the picture.
+9. **One-off places** (a face, embroidery, a sign, one great knot) are not tiles: `places`, from the chosen sketch or drawn for it, its borders cleaned.
+
+If no drawn picture will do for a stuff, a scanned material under a free licence may stand in, with the user's consent.
+
+**What `lay` says** you answer: pixels to one thread, how often the same tile is seen, where the pattern runs across a part, parts without a material.
+
+**Occlusion.** `<name>_AO.png` is always handed over and sits in the .glb as its occlusion map. If the engine has a place for it, keep it out of the colour. If the task says there is none, it is mixed into the colour file for the game (`shade`), softly and in the tint of the part, never black; the .glb still carries the clean colour with the map beside it, or it would be shaded twice.
+
+**Glass and other clear parts** have a set of maps of their own and a material of their own in the .glb: how solid they are lies in the alpha of the colour (`_AlbedoAlpha`), so the smoothness goes into the alpha of the metal map (`_MetallicSmoothness`). No other light or shadow is painted in.
+
+## 4. Colour, metal, smoothness: rules for all
+1. **Metal is 0 or 1.** Grey only in the one pixel of a border and in thin dirt over metal. Bare metal: colour 170–255, for that is its reflection. Everything else sits between 40 and 240, down to 30 for the blackest cloth or paint; coal is about 50, rubber 53.
 2. **Paint on steel is paint.** If a painted part glints like coloured metal, its metal map is wrong.
-3. **S tells the story.** Give each part a middle value, then three layers of change: slow (over 1/3 to 1 of the part, ±0.04–0.08: spraying, tanning, handling in the workshop), middle (10–30 mm, ±0.03), and one tied to the relief (tops smoother than valleys, or the reverse). Drive the layers by different causes; do not simply copy the colour noise into S. A layer that cannot be seen in the picture under a moving lamp is too weak: double it or drop it.
-4. **Colour has gradients too:** ±3–6% in value from part to part, a slow change inside large parts, pieces cut from different sheets or hides slightly unlike. Build a colour from two or three tints of nearly the same value (a warm and a cold one), softly mixed; one flat brown is dead. Keep them pale: real glass, dust and steel have far less colour than one thinks. No light, no shadow, no occlusion painted in.
-5. **Order of repair:** highlight first (S), then grain, then colour. Most "wrong colour" is wrong S.
-6. **Every material behind its own mask,** one part or group each, made from part names; the tool `bake` leaves a map of the parts, `_Parts.png` with `parts.json`. A glass layer that lies faintly over the whole body is a common fault, seen only in the separate maps.
-7. **Know which way the map runs.** Test on two pixels before anything else: a chrome patch must come out with alpha near 1, felt near 0. Read backwards, leatherette turns to velvet and glass to frosted plastic, and people then "repair" a map that was right.
+3. **S has life inside a part:** from the pattern (tops and valleys), and a slow change over the part from how it was made. One flat value is dead, except in chrome and glass; a change nobody sees under a moving lamp is too weak.
+4. **Colour has tints:** several of nearly the same lightness, a warm and a cold one, thread by thread or patch by patch. One flat brown is dead. Real glass, dust and steel have far less colour than one thinks.
+5. **Look for the fault in this order:** shape, then S, then pattern, then colour. Most "wrong colour" is wrong S: varnished instead of raw is a matter of S alone.
+6. **Every stuff ends at its part.** A trace of one material over its neighbour shows only in the separate maps.
+7. **Know which way the map runs.** A chrome patch must come out with alpha near 1, felt near 0.
 
-## 4. Building in Blender
-**A board of samples first.** For every material a cylinder 40 mm wide, a ball, and a bent sheet, with the real grain in mm, one small lamp from the upper side, one from behind at the side, a grey world, standard view transform. Render it next to the photograph and settle it there; only then put it on the thing. Put three versions of S side by side, 0.2, 0.55 and 0.8: with one and the same grain the first looks like velvet, the last like wet skin. A cloth or leather sample needs a fold and a seam, on a ball no cloth looks like cloth.
+## 5. What makes them known
+Sizes in mm. S with few exceptions is an estimate, not a measurement: check it on a photograph. Not in the table: ask what makes it known in the outline, in the relief and in the picture, and write that down.
 
-**Coordinates.**
-- Hard parts: object coordinates in metres, scale applied. Noise in space has no seams and the same size on every part. Noise Scale = 1000 / size in mm.
-- Straps, brushed and turned metal, wood: the pattern needs a direction. Store a vector on the points of the dense mesh (along, across, height) and use it as coordinates.
-- Cloth and leather that were simulated or bent: store the flat coordinates **before** the simulation. The weave then follows the folds. Space coordinates cut through folds like through a block of marble.
+| Material | Known by | S | Taken for something else when |
+|---|---|---|---|
+| Coarse cloth: canvas, sacking | threads one can follow, each with its own thickness and tone, thick places, fuzz; creases and a frayed or hemmed edge in the shape. Canvas threads 0.6–1 apart, sacking wider | 0.05–0.15, waxed 0.35 | even dots in a square grid; threads running straight through folds |
+| Fine cloth: shirting | threads below the pixel: a trace of direction, soft folds, seams | 0.15 | a visible weave: a toy's sacking |
+| Wool cloth, felt | twill lines 1–2 apart under a haze of fibre; felt has fibre without threads and pressed smoother places | 0.08–0.15 | clean lines; fur at the outline |
+| Knit, mail | loops or rings that hold one another, 2–6 wide; from about 8 px wide they belong to the highpoly | knit 0.1, rings as their metal | a print of rings on a smooth shirt |
+| Rope, cord | strands in the shape, fibres along each strand, single hairs | 0.1–0.15 | a tube with slanted stripes |
+| Leatherette, vinyl | stamped grain, the same all over: cells 0.8–2, depth 0.03–0.15; a wide clear highlight broken into glints; few soft folds | 0.55, valleys 0.1 duller | velvet (S under 0.3), wet skin (over 0.7), honeycomb |
+| Smooth leather | pores and creases that change over the hide, cells 0.4–1, depth 0.01–0.05; clouds of tint 20–60 wide | 0.45, waxed 0.65, raw 0.35 | the same grain on every panel: vinyl |
+| Rough or oiled leather | rounded pads of two sizes, 1.5–4, depth 0.1–0.3 | 0.35, tops smoother | depth from a harsh photograph: reptile |
+| Suede, velvet | no highlight; patches lighter and darker as the pile lies, 10–40 wide | 0.15–0.3 | leather, as soon as a highlight travels |
+| Raw wood | fibres that run on and bend round knots, growth lines 1–5 apart, darker end face with rings; cracks and knots in the relief; colour about 135,92,60 | 0.15–0.3, dark lines rougher | varnish: a clean highlight above the figure |
+| Bark, char, stone, concrete | plates, cubes, chips or pits in the relief; many close tones | dull; char and polished stone glint on single faces | a photograph glued on a smooth body |
+| Varnished wood | the figure lies below one clean highlight; pores half filled | 0.8, oiled 0.45 | raw wood, when the highlight breaks |
+| Brushed, turned metal | highlight drawn out across the lines; lines follow the work, 0.1–0.4 wide, and live in S more than in relief | 0.6–0.65 | grey paint: metal 0, colour 128 |
+| Cast or blasted metal | lumps 0.5–2, depth 0.05–0.15; blasted: fine even grain; machined faces brighter | 0.3–0.35 | stone, when its metal is 0 |
+| Blackened steel | dark skin, bright only where cut. Metal 1 with colour 85–115 is a compromise: say so | 0.55 | black plastic |
+| Chrome | the surroundings in it; no pattern | 0.95 | grey, judged under an empty sky |
+| Paint on metal | white highlight over a coloured body; thin on sharp edges, gathered in corners; brush lanes or slow waves of the spray | gloss 0.65, matt 0.3 | plastic: too even; metal: a coloured highlight |
+| Powder coat | rounded small details, waves 1–8 wide, depth 0.02–0.05 | 0.55, textured 0.3 | brushed steel showing through |
+| Matt, glossy plastic | colour perfectly even; fine moulding grain, or none with slow shrink marks; parting line in the shape | 0.42; 0.85 | noise added to make it "richer": here calm is right |
+| Rubber | colour 45–60, never black, a grey bloom | 0.28 | matt plastic, if both have one S |
+| Glass | you recognise the lamp in it and see depth; dark ring at the rim | 0.95–1 | milky: S too low or the map read backwards |
 
-**Grain below the size of a pixel.** One cell or thread needs 4 px, better 6. For px = 0.4 mm a grain of 1 mm cannot be drawn. Choose in this order: (1) a tiling detail map in the engine, if it is allowed; (2) enlarge the grain, up to twice, the same for all parts; (3) leave the relief out and give its effect to S. For (3): if the slopes of the lost relief spread by σ (standard deviation of rise over run), the new roughness is ⁴√(r⁴ + 2σ²). A grain drawn too fine comes out as sparkle near and as felt from afar.
+Bare metal, colour as reflection: iron and steel 192,189,186; aluminium 245,246,246; brass 244,228,173; copper 251,216,184; chromium 196,197,196; titanium between 178,169,162 and 206,200,194.
 
-**Adding grain to the baked relief.** Never lay one normal map over another by overlay or by averaging: both go flat. In the low-poly material: baked map (Non-Color) → Normal Map node → *Normal* input of a Bump node; grain as height in **metres** → *Height*; Strength 1, **Distance 1** (the default in 5.2 is 0.001 and the grain vanishes); Bump → shader. Then bake NORMAL, tangent space, from the low poly itself, not from the highpoly, into a new image, margin type Extend. The slope that comes out is the true one, so depth is a number you can check. Mask the grain off at bolts, letters, stitches and sharp edges.
-
-**Baking the rest.** Do not bake the diffuse colour: metals come out black. Feed colour, S and metal one after another into an Emission shader and bake EMIT, 1–4 samples, no colour management on data images (Non-Color). POSITION bakes add the samples up in 5.2: use exactly 1 sample. Join S into the alpha with numpy, mark the image as channel-packed alpha. PNG, never a lossy format. Read the saved file back and compare three known pixels.
-
-**Helpers worth writing once:** `noise(mm)`, `warp(mm, amount)`, `cells(mm)` (Voronoi, distance to edge), `weave(step)`, `bump(height_mm)`, `spread(value, range)`. Then a material is a few lines and a table of numbers. Leatherette on such helpers, sizes in mm, tried on a sample:
-```python
-w   = warp(3.2, 0.7)                    # coordinates shifted by slow noise
-big = smooth(cells(1.6, w), 0, 0.35)    # distance to cell edge -> 0..1
-sml = smooth(cells(0.7, w), 0, 0.18)
-top = big * (0.65 + 0.35*sml)           # two sizes: not a honeycomb
-bump(top * 0.12)                        # mm; times 0.001 into Height
-rough = lerp(top, 0.58, 0.42) + spread(noise(25), 0.04)
-```
-
-## 5. Recipes
-S is middle ± spread. Depth in mm. "Tops" are the raised parts of the grain.
-
-### Leatherette, vinyl, coated cloth
-*What it is:* a plastic skin of about 0.3 mm on a foamed layer and a woven backing, 1–1.5 mm in all, printed or lacquered for shine, then pressed with a patterned roller.
-*Known by:* the stamped grain. The highlight is wide but **clear**, broken into small glints on the shoulders of the grain; tops and valleys nearly one colour; the pattern even in size and depth all over; few folds, soft, with fine parallel lines in the inner bend.
-*Numbers:* not metal. S 0.55 ± 0.05, valleys 0.10–0.15 duller. Cells 0.8–2 mm, depth 0.03–0.08 fine, 0.08–0.15 medium, 0.25 at most. Colour flat, ±2%, darkest 35.
-*Grain:* the code in part 4: Voronoi distance to edge, coordinates shifted by nearly half a cell, a second cell size inside the first. The same strength over the whole panel: that sameness is the sign.
-*Mistakes:* **velvet** — S under 0.3, or fine round noise instead of cells: no highlight and a dull even shade. **Wet** — S over 0.7 everywhere with no grain in S. **Cracked mud or honeycomb** — straight valleys of one width: more shift, a softer step, the second size.
-*Honest limit:* leather with a thick painted finish has the same plastic skin on top and is bought to match vinyl. From the front only stitches, thickness, bends and cut edges part them. If the thing says "leather" and shows such a finish, this recipe is right for it.
-
-### Smooth leather
-*Known by:* pores and fine creases that change over the piece: tight on the back, loose and larger at belly and bends. Dyed leather shows its fibre and clouds of tint through the colour, painted leather hides them. The final wax or lacquer sets the shine, not the hide.
-*Numbers:* S 0.45 ± 0.10 finished; waxed or polished 0.65; raw vegetable-tanned 0.35. Cells 0.4–1 mm, depth 0.01–0.05. Colour ±8% in clouds of 20–60 mm, warm dark against cooler light, each cloud with an S of its own. Valleys may be darker or, on dry and worn hide, lighter than the tops: look at the photograph.
-*Grain:* as leatherette, but smaller, step 0–0.12, and depth multiplied by slow noise (0.2 to 1). Cut edges and the flesh side are fibrous, S 0.2.
-*Mistake:* the same grain at the same strength on every panel: that is vinyl.
-
-### Rough, pebbled, oiled leather
-Cells 1.5–4 mm, depth 0.1–0.3, two sizes mixed, pads rounded, not flat. S 0.35 ± 0.08, tops 0.1 smoother than valleys. Oiled leather goes lighter where it is bent. *Mistake:* depth taken from a strong photograph: it reads as reptile.
-
-### Suede and nubuck, velvet
-*Known by:* **no highlight at all.** Suede is short, uneven fibre: patches 10–40 mm wide lighter and darker as the nap lies, tracks where a finger went. Velvet is long, even pile: dark where you look into it, bright along the outline and on the backs of folds.
-*Numbers:* suede S 0.2 ± 0.05, nubuck 0.3; velvet 0.15. Relief almost nothing: 0.02 mm at 0.3–0.6 mm, small grains and flakes of two sizes, no threads.
-*Make:* colour carries it: patches of ±10–15% with soft edges, stretched along the nap. In Blender the bright rim is Sheen; a plain game shader has none and no map can replace it. Ask for a cloth shader; if there is none, the patches of turned pile are all you have: make them irregular, never tiled, and say aloud that the rim is missing.
-*Parting it from leatherette:* turn the lamp round. The patch that moves with the lamp and shows grain is leatherette; shade that stays with the folds and brightens at the outline is velvet.
-
-### Felt
-Matted fibre without threads. S 0.08 ± 0.03. Colour ±6% at 4–8 mm, single lighter hairs 3–10 mm long, 1 px. Relief: noise 1–1.5 mm with distortion, depth 0.05–0.1. Pressed places are smoother, S 0.15. *Mistake:* weave lines, or a fur-like outline.
-
-### Cotton, canvas, wool and knit
-Mix each colour from threads of two or three tints; a flat fill never looks woven.
-- **Cotton shirt cloth:** thread 0.15–0.3 mm, below the pixel: no weave, only S 0.15 and a trace of direction in the colour.
-- **Canvas:** threads 0.6–1 mm apart, depth 0.1–0.2, over and under in a plain weave: each thread a sine arch, neighbours half a step apart, the higher one wins. Every thread its own value ±5% and width ±10%, a thick place every 30–100 mm. S 0.15 ± 0.04; waxed 0.35 and darker.
-- **Wool cloth:** diagonal lines of a twill 1–2 mm apart under a haze of fibre. S 0.1.
-- **Knit:** columns of V loops 2–6 mm wide, depth 0.5–1.5: loops over 6 px belong to the highpoly.
-
-*Mistake for all:* a perfect grid, running straight through seams and folds. Turn the coordinates for each panel.
-
-### Bare metals
-Colour is the reflection. Measured values: iron and steel 192,189,186; aluminium 245,246,246; brass 244,228,173; copper 251,216,184; chromium 196,197,196; titanium between 178,169,162 and 206,200,194. Everything else is S and direction.
-
-| Metal and finish | S | Pattern |
-|---|---|---|
-| Steel, brushed | 0.62 ± 0.08 | lines 0.1–0.4 mm wide, 10–60 mm long, depth 0.002–0.005 |
-| Steel, turned or milled | 0.65 ± 0.05 | even arcs or rings of the tool, 0.1–0.5 mm |
-| Steel, hot rolled with scale | 0.4 ± 0.1 | blue-grey, not metal where the scale is whole |
-| Steel, blackened | 0.55 ± 0.08 | a dark skin: metal 1 with colour 85–115 is a compromise, say so |
-| Aluminium, blasted | 0.35 ± 0.04 | fine even noise, no direction |
-| Aluminium, coloured by anodising | 0.5 ± 0.05 | metal 1, tinted colour, very even |
-| Brass, copper, worked | 0.7 ± 0.08 | soft polish lines in several directions |
-| Cast iron, raw skin | 0.3 ± 0.08 | lumps 0.5–2 mm, depth 0.05–0.15; dark, dull; machined faces are steel |
-| Chrome plate | 0.95 ± 0.02 | none; slow waves of the steel beneath |
-
-*Brushed:* noise in coordinates squeezed 50 times along the brush line; let it drive S (±0.08) more than relief. The direction follows the way the piece was worked: along a bar, round a turned face, never across a weld without a break.
-*Mistakes:* grey plastic (metal 0, colour 128); steel darkened in the colour map where the surroundings should do it; a chrome part judged under an empty sky.
-
-### Paint on metal, powder coat
-Paint is a liquid that dried: it **draws back from sharp edges and gathers in inner corners.** So edges are a little thinner and crisper, corners rounder and glossier. Brushed paint has shallow lanes along the stroke. Parts painted apart differ by a hair in tint.
-- **Sprayed paint:** S 0.65 ± 0.05 half-gloss, 0.3 ± 0.05 matt. Slow waves 2–8 mm wide, 0.005–0.02 deep; thicker, softer edges; a little dry dust (S −0.15) on sides turned away from the gun.
-- **Powder coat:** thicker, rounds small details; the skin of an orange: waves 1–8 mm, depth 0.02–0.05, S 0.55 ± 0.03; textured sort: bumps 0.3–0.8 mm, S 0.3.
-
-*Known by:* a coloured body with a **white** highlight on top. A coloured highlight means metal. *Mistake:* brush lines of the steel showing through paint.
-
-### Plastic and rubber
-- **Matt moulded:** S 0.42 ± 0.04, spark-worn grain 0.1–0.4 mm, mostly below the pixel and so in S; places near ribs and gates a trifle glossier. Colour perfectly even.
-- **Glossy moulded:** S 0.85 ± 0.03, slow shrink marks over the ribs, no grain.
-- **Rubber:** colour 45–60, never black. S 0.28 ± 0.06, with a slight grey bloom in the colour; moulded parting line; rubbed ribs smoother.
-
-*Mistake:* one value for all three. Set them side by side on the board.
-
-### Wood, raw and varnished
-Colour near 135,92,60 for a middle brown. Growth lines 1–5 mm apart, stretched 10–20 times along the board, bending round knots; pores as short dark dashes 0.1 × 2–8 mm in oak and ash, none to be seen in beech or pine. The end grain shows rings and is darker. Raw: S 0.22 ± 0.06, dark lines rougher. Varnished: S 0.8 ± 0.05, colour deeper and warmer, relief only a third, because lacquer fills the pores; oil finish S 0.45.
-*Known by:* under varnish the figure lies **below** a clean highlight; in raw wood the highlight is broken by it. *Mistake:* one plank texture over two boards.
-
-### Glass and lenses
-S 0.95–1, not metal, colour nearly white, or the tint. Opaque game glass: make a lens from depth: a dark ring at the rim, a real curved surface, something behind it. A coating gives a faint violet or green reflection. Glow goes into the glow map only where light really leaves, brighter in the middle, with a dark frame. *Mistakes:* milky glass (map read backwards, or S under 0.85 all over); a flat glowing sticker.
+**What a plain game shader cannot do:** the glowing outline of velvet, light through skin and leaves, fur and hair, a highlight drawn out by brushing. Threads finer than a pixel flicker or vanish on a small screen in motion; that only the game shows. Come as near as you can and say it aloud; the choice of another shader is the user's.
 
 ## 6. Look at your work
-The tool `layers` makes the pictures of 1, 3 and 4 in one go and gives the numbers by part. Look before you hand over.
-1. Each map alone on the model: S in grey, metal in black and white, colour without light.
-2. Colour set to one grey, metal kept: do the materials still part?
-3. One small lamp, moved in three steps round the thing, against a dark ground: the highlight must travel and show the grain.
-4. The same from behind at the side: rim of leatherette stays dark with a thin gleam, cloth brightens softly.
-5. The photograph beside it, same angle of light, same size. Change one thing at a time; keep the last good state, for late touches often make it worse.
-6. At playing distance: grain gone, contrast of materials left, no sparkle.
+1. **The whole beside the sketch,** same side, same size (`sheet`). Name for every part what is seen on the sketch and not on the thing. Each such difference is mended now, or stands under `later`, or is told to the user. It is not "left".
+2. **As the user sees it:** from `eye` in `seen.json` of the blockout, at that distance, and beside the accepted things of the same project if the task has them (`sample-….png`): as rich, as sharp, at the same scale. The pattern still reads as thread, fibre or grain, without dots, squares or sparkle.
+3. **Part by part, close** (`closeup`), beside the same place of the sketch and the photograph. Does it look like the stuff in the plan, and by what?
+4. **Each map alone, then a small lamp moved round against dark** (`layers`): the highlight travels and shows the grain. Occlusion switched on and off makes a difference in folds and joints.
+5. **Against your last version** (`layers` with `was`): where contrast or grain fell though nobody asked for a calmer material, something was lost (`poorer`). Bring it back. Parts already accepted stay as they are.
 
-**By numbers,** by part: middle and spread of S against the list; share of metal between 0.1 and 0.9 under 2%; colour of non-metals within 30–240; cells per 10 mm in the finished map; slope of the grain; no part with a spread of S under 0.02 except chrome and glass.
+**By numbers,** by part: S against photograph and sketch, with every number that left the list named; share of metal between 0.1 and 0.9 under 2%; colours in range; pixels to a thread; the slope of the grain.
 
-## 7. Where scripts go wrong
+## 7. When a remark comes
+A remark about a pattern means: make it anew, never: take it away.
+
+| Remark | Do | Do not |
+|---|---|---|
+| mosaic, dots, squares | another picture: threads close together, unequal, lighter than the gaps; check the scale | blur, make finer, lower the contrast |
+| like paper, like plastic | look at the part in grey: no creases, no thickness means the highpoly | recolour it once more |
+| lacquered, wet | S of this part, against a photograph | more grain |
+| flat, dead | tints in the picture, `hollows`, `depth`, occlusion | noise over all |
+| wallpaper | another cut of the picture for each part, slow change over large ones, no striking spot | a tiny tile |
+
+The same place comes back a second time: do not turn the same knob again. Ask in which layer it is broken, and compare it with a part of this thing that came out well. Two remarks that exclude each other: do not guess, give [Dispute]. If a wish contradicts the chosen sketch, the sketch wins unless the user said it.
+
+## 8. Where it goes wrong
 | What happened | How it shows |
 |---|---|
 | Smoothness and roughness swapped | leatherette like velvet, glass milky, rubber wet |
-| Sizes in object units with unapplied scale | grain larger on one part than on its neighbour |
-| Same noise in colour, S and relief | looks like stain; use different seeds and sizes |
-| One material function with only the colour changed | everything is plastic |
-| Pattern through folds and seams | cut from a block |
-| Data image saved as colour | S off by 0.1–0.2, greyish metal |
-| Strength in place of depth | grain deeper on small maps than on large |
+| Scale different by part | one sleeve of sacking, one of linen |
+| Pattern through folds and seams, across the fibre | cut from a block |
 | Judged only in soft light | all S values look the same |
 | Alpha treated as transparency | colour lost where S is low |
+| Occlusion baked and forgotten | joints and folds without depth |
 
-**Hand over:** the maps, the list of materials with the numbers really used, the board, the photographs, which way each map runs, and what was guessed.
+**Hand over** what the task lists, the occlusion map among it, and `lay.json`. In the text: which picture lies on which part, the numbers really used, every difference from the sketch with its decision, what was guessed, and what the shape did not allow.
