@@ -136,7 +136,7 @@ function say(id: string, a: AlarmInfo) {
 /** An AI's own alarm: its text comes back to it, and to those the text names. */
 function sayFor(id: string, a: AlarmInfo, by: MemberId) {
   const m = memberOf(id, by);
-  if (m) postToChat(id, "focus", tr("main.alarmBy", { name: fullName(m), text: a.text }), { to: [by, ...(addressed(id, by, a.text) ?? [])], alarm: a.id });
+  if (m) postToChat(id, "focus", tr("main.alarmBy", { name: fullName(m), text: a.text }), { to: [by, ...(addressed(id, by, a.text) ?? [])], alarm: a.id, bell: { by, name: fullName(m), at: a.at ?? Date.now(), words: a.text, rang: true } });
 }
 
 const aimed = (id: string, a: AlarmInfo) => presentIn(tabs.get(id)!).filter((m) => !a.who.length || a.who.includes(m.id));
@@ -278,7 +278,7 @@ export function alarmByAi(id: string, agent: MemberId, o: { minutes?: number; te
   const a: AlarmInfo = { ...fresh(id), secs: Math.round(o.minutes * 60), text, by: agent };
   run(a, true);
   alarmsOf(id).push(a);
-  postToChat(id, "focus", tr("main.alarmSet", { name: fullName(m), time: moment(a.at!, uiLang()), text }), { quiet: true, knows: agent, alarm: a.id });
+  postToChat(id, "focus", tr("main.alarmSet", { name: fullName(m), time: moment(a.at!, uiLang()), text }), { quiet: true, knows: agent, alarm: a.id, bell: { by: agent, name: fullName(m), at: a.at!, words: text } });
   changed(id);
   return `Alarm ${a.id} rings at ${moment(a.at!)}: its text comes to you in the chat then, you need not wait for it. cancel="${a.id}" takes it off. It rings only while ` +
     "Focus runs with this tab open; the user sees it and may take it off.";

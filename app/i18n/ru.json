@@ -1180,6 +1180,8 @@
   "alarm.addNote": "Если лимиты кончились, начнёт, когда они вернутся",
   "alarm.mark": "будильник",
   "alarm.takeOff": "Отменить будильник",
+  "alarm.line": "{name}: будильник {when}",
+  "alarm.lines": "{name}: будильники {when}",
   "alarm.missed": "Пропущен будильник на {when}.",
   "alarm.whyClosed": "Focus был закрыт.",
   "alarm.whyTab": "Вкладка была закрыта.",

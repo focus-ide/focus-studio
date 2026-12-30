@@ -137,6 +137,12 @@
 .chat-list .alarm-ic svg { width: 14px; height: 14px; vertical-align: -2.5px; margin-right: 4px; }
 .chat-takeoff { all: unset; cursor: pointer; color: var(--accent-text); text-decoration: underline dotted; text-underline-offset: 2px; }
 .chat-takeoff:hover, .chat-takeoff:focus-visible { color: var(--text-strong); }
+/* an AI's own: one short line, what it says under it */
+.chat-bell-head { all: unset; cursor: pointer; }
+.chat-bell-head:hover, .chat-bell-head:focus-visible, .chat-bell.open .chat-bell-head { color: var(--text-dim); }
+.chat-bell .chat-takeoff { margin-left: 10px; }
+.chat-bell-says { max-width: 60ch; margin: 3px auto 5px; text-align: left; overflow-wrap: anywhere; }
+.chat-bell-says p { margin: 2px 0; }
 .chat-alarm { display: inline-flex; align-items: center; gap: 3px; }
 .chat-alarm svg { width: 14px; height: 14px; }
 /* one that was missed: yellow, as whatever waits for the person's answer */
