@@ -153,6 +153,39 @@ export async function openStudio(job, { front = "+z" } = {}) {
       camera.updateMatrixWorld();
       return draw(models, camera, w, h, mode, to, R / 2);
     },
+    /** Parts of a model in another place: moves of moves.json (moves.js), each part at the end of its way; one that comes off is not seen. They go by their names, what stands before "__". Comes back { lost: names that are not there,
+     *  back(): all as it was }. */
+    pose: (m, moves) => {
+      const base = (o) => (o.userData.name || o.name).split("__")[0], was = { box: m.box, nodes: [] }, lost = [];
+      for (const w of moves) {
+        const own = [w.name, ...w.with], met = [];
+        const find = (o) => { if (own.includes(base(o))) met.push(o); else o.children.forEach(find); };
+        find(m.root);
+        if (!met.some((o) => base(o) === w.name)) { lost.push(w.name); continue; }
+        const go = new T.Matrix4();
+        if (w.kind !== "off") {
+          const axis = new T.Vector3(...w.axis).normalize(), at = new T.Vector3(...(w.at ?? [0, 0, 0])).multiplyScalar(0.001);
+          if (w.kind === "slide") go.makeTranslation(axis.multiplyScalar(w.to / 1000));
+          else go.makeTranslation(at).multiply(new T.Matrix4().makeRotationAxis(axis, T.MathUtils.degToRad(w.to))).multiply(new T.Matrix4().makeTranslation(at.clone().negate()));
+        }
+        for (const o of met) {
+          if (o.matrixAutoUpdate) o.updateMatrix();
+          was.nodes.push([o, o.matrix.clone(), o.visible]);
+          if (w.kind === "off") { o.visible = false; continue; }
+          const up = o.parent.matrixWorld;
+          o.matrix.premultiply(up.clone().invert().multiply(go).multiply(up));
+          o.matrix.decompose(o.position, o.quaternion, o.scale);
+        }
+      }
+      m.root.updateMatrixWorld(true);
+      const seen = new T.Box3(), take = (o) => { if (!o.visible) return; if (o.isMesh) seen.expandByObject(o); o.children.forEach(take); }, root = m.root.visible;
+      m.root.visible = true; take(m.root); m.root.visible = root;
+      if (!seen.isEmpty()) m.box = new T.Box3(seen.min.multiplyScalar(1000), seen.max.multiplyScalar(1000));
+      return { lost, back: () => {
+        for (const [o, matrix, visible] of was.nodes.reverse()) { o.matrix.copy(matrix); o.matrix.decompose(o.position, o.quaternion, o.scale); o.visible = visible; }
+        m.root.updateMatrixWorld(true); m.box = was.box;
+      } };
+    },
     close: () => {
       for (const m of all) m.root.traverse((o) => { if (o.isMesh) { o.geometry?.dispose(); for (const x of [o.material].flat()) { for (const v of Object.values(x ?? {})) if (v?.isTexture) v.dispose(); x?.dispose(); } } });
       clay.dispose(); wire.dispose(); scene.environment?.dispose(); renderer.dispose(); renderer.forceContextLoss();

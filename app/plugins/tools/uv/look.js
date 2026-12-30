@@ -3,8 +3,8 @@ import { cuts, solid } from "./cuts.js";
 import { board, frame, points, studio } from "./views.js";
 
 const FRONTS = { "+z": [0, 0, 1], "-z": [0, 0, -1], "+x": [1, 0, 0], "-x": [-1, 0, 0] };
-/** Which way a thing looks, as the setting "front" says it. */
-export const way = (front) => FRONTS[front];
+/** Which way a thing looks, as the setting "front" says it: a name or, level, the way itself. */
+export const way = (front) => FRONTS[front] ?? front;
 /** The side of a picture from all sides, and of one close by. */
 const WIDE = 460, NEAR = 360;
 /** Close by a border is shown so near that a point of the texture is about four of the picture; no nearer than a hundredth of the thing. */
@@ -14,11 +14,11 @@ const CALM = 0.2;
 const round = (v, k = 3) => Number(v.toFixed(k));
 
 /** all: every part of the model { pos, index }, squares: [{ name, S, island (layout.js, gather and join), number: of a piece, w, h: its texture, dense: points a metre, parts: [{ name, pos, index, uv, normals?, mark?, plain?, calm? }] }],
- *  o: { front, sharp, hard (cuts.js), dressed: the pictures are wanted though neither check is on, close: so many places close by, at: places to be shown close whatever is there: x, y, z, x, …, png(width, height, at(x, y)): the bytes of a picture }, W: the words of the tool. */
+ *  o: { front, eye?, sharp, hard (cuts.js), dressed: the pictures are wanted though neither check is on, close: so many places close by, at: places to be shown close whatever is there: x, y, z, x, …, png(width, height, at(x, y)): the bytes of a picture }, W: the words of the tool. */
 export async function look(job, all, squares, o, W) {
   const on = ["sight", "turned"].some((id) => job.on(id)), parts = squares.flatMap((q) => q.parts.map((p) => ({ ...p, square: q })));
   if (!parts.length || (!on && !(o.dressed && job.set.shots))) return;
-  const front = way(o.front), world = solid(all), { runs, ...sum } = cuts(parts, world, { front, sharp: o.sharp, hard: o.hard, angle: job.of("turned").angle }), place = placer(all, front, W);
+  const front = way(o.front), world = solid(all), { runs, ...sum } = cuts(parts, world, { front, eye: o.eye, sharp: o.sharp, hard: o.hard, angle: job.of("turned").angle }), place = placer(all, front, W);
   const calm = (r) => !!parts[r.part].calm, least = (id, r) => (job.of(id).least / 100) * world.size * (r && calm(r) ? CALM : 1), met = { sight: runs.filter((r) => r.sight > least("sight", r)), turned: runs.filter((r) => r.shown > 0 && r.turned > least("turned")) };
   met.sight.sort((a, b) => calm(b) - calm(a) || b.sight - a.sight); met.turned.sort((a, b) => b.turned - a.turned);
   // close by: what was asked for, then what counts most: a cut at a real edge least

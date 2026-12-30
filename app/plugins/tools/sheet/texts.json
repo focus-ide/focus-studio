@@ -5,11 +5,13 @@
     "take.model": "what is shown",
     "take.pictures": "put first, as high as the model: the sketch it was made from, the version before",
     "take.body": "the body or the hand the thing is on, in the same coordinates",
+    "take.seen": "seen.json: where the eyes of the one who uses the thing are and where they look",
+    "take.moves": "moves.json: how the parts move; two sides with them at the other end of their way are added. Give both .json with their roles",
     "render": "The model opens",
     "render.say": "{file}: the model did not open ({why})",
     "set.views": "the sides, in this order; left and right are the thing's own",
     "set.styles": "plain: as the file has it; clay: without colours; wire: with the lines of its mesh. Several: all the sides in each",
-    "set.names": "names of the panels in their order instead of the usual ones, \"\" leaves one as it is",
+    "set.names": "names of the panels in their order instead of the usual ones, \"\" leaves one as it is; \"sketch.png=the sketch\" names one of the pictures by its file and takes no place in the order",
     "set.title": "a line above the sheet",
     "set.eye": "where the eyes of the one who uses the thing are, [x, y, z] in mm, y up: a panel with perspective is added, with the body if there is one",
     "set.look": "where they look, [x, y, z] in mm; without it the middle of the thing",
@@ -25,6 +27,8 @@
     "size": "size {x} × {y} × {z} mm (width, height, depth)",
     "triangles": "triangles",
     "panels": "panels: {list}",
+    "seen": "by eye as seen.json has it: from {eye} to {look}{why}",
+    "lost": "moves.json names parts the model has none of, they are not shown moved: {names}",
     "whole": "{file} is shown whole: the thing on it cannot be told from its ground, so its scale is its own"
   },
   "ru": {
@@ -33,11 +37,13 @@
     "take.model": "что показываем",
     "take.pictures": "стоят первыми, ростом с модель: эскиз, по которому делали, прошлая версия",
     "take.body": "тело или рука, на которых вещь, в тех же координатах",
+    "take.seen": "seen.json: где глаза того, кто пользуется вещью, и куда он смотрит",
+    "take.moves": "moves.json: как двигаются части; добавятся две стороны, где они в другом крайнем положении. Оба .json давать с ролями",
     "render": "Модель открывается",
     "render.say": "{file}: модель не открылась ({why})",
     "set.views": "стороны, в этом порядке; лево и право - самой вещи",
     "set.styles": "plain: как в файле; clay: без красок; wire: с линиями сетки. Несколько: все стороны в каждом",
-    "set.names": "имена картинок по порядку вместо обычных, \"\" оставляет как есть",
+    "set.names": "имена картинок по порядку вместо обычных, \"\" оставляет как есть; \"sketch.png=эскиз\" называет одну из картинок по файлу и места в порядке не занимает",
     "set.title": "строка над листом",
     "set.eye": "где глаза того, кто пользуется вещью, [x, y, z] в мм, вверх y: добавится картинка с перспективой, с телом, если оно есть",
     "set.look": "куда он смотрит, [x, y, z] в мм; без этого - на середину вещи",
@@ -53,6 +59,8 @@
     "size": "размер {x} × {y} × {z} мм (ширина, высота, глубина)",
     "triangles": "треугольников",
     "panels": "на листе: {list}",
+    "seen": "глазами, как в seen.json: из {eye} на {look}{why}",
+    "lost": "moves.json называет части, которых в модели нет, сдвинутыми они не показаны: {names}",
     "whole": "{file} показан целиком: вещь на нём не отделить от фона, масштаб у него свой"
   }
 }

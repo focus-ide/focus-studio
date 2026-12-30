@@ -6,6 +6,7 @@ import bpy
 import numpy as np
 from mathutils.bvhtree import BVHTree
 
+from marks import BASE, measured
 from plain import many_rays, paint
 
 SHADE = 0.25            # how far a shade reaches, of the size of the thing
@@ -23,6 +24,10 @@ class Baker:
         # one picture for all, or one for each material
         names = sorted({n for g in groups for n in g.low.names})
         self.kinds = [None] if job.set.atlas == "one" or len(names) < 2 else names
+        # what moves or comes off shares no shade with the rest: each loose part of a piece is lit in a turn of its own
+        for g in groups:
+            g.turns = sorted({h.alone for h in g.highs}, key=lambda n: n or "")
+        self.thin = {}
         for g in groups:
             self.reach(g)
         self.blank = {k: paint(f"onto {k}", lambda m, n, l, c: c.__setattr__("default_value", (1, 1, 1, 1))) for k in self.kinds}
@@ -80,25 +85,31 @@ class Baker:
                     draw(out[self.kinds[0] if len(self.kinds) < 2 else x.names[x.m[c // 3]]], p, q, wide)
         return out if any_hard else None
 
-    def beside(self, g):
-        """The parts of other pieces that can throw a shade onto this one: no farther off than a shade reaches."""
+    def beside(self, g, alone):
+        """The parts of other pieces that can throw a shade onto this one: no farther off than a shade reaches, and moving as it does."""
         low, top = np.min([h.box[0] for h in g.highs], 0), np.max([h.box[1] for h in g.highs], 0)
-        by = [h for h in self.highs if h not in g.highs and np.linalg.norm(np.maximum(0, np.maximum(h.box[0] - top, low - h.box[1]))) < self.size * SHADE]
+        by = [h for h in self.highs if h not in g.highs and h.alone == alone and np.linalg.norm(np.maximum(0, np.maximum(h.box[0] - top, low - h.box[1]))) < self.size * SHADE]
         for h in by:
             h.less = h.less or h.thin(self.size * min(1 / 600, self.job.set.edge / 400))
         return by
 
-    def shoot(self, kind, side, samples, onto, own, straight=False):
-        """own: only the parts of the piece can be met. onto: a picture for each material."""
+    def shoot(self, kind, side, samples, onto, own, straight=False, turn=None):
+        """own: only the parts of the piece can be met. onto: a picture for each material. turn: shade is taken, for the parts of the piece whose turn it is; the others stay black and throw none."""
         for k, image in onto.items():
             self.blank[k].node_tree.nodes.active.image = image
         s = bpy.context.scene
         s.cycles.samples = samples
         for g in self.groups:
+            if turn is not None:
+                if turn >= len(g.turns):
+                    continue
+                for h in g.highs:
+                    h.o.visible_shadow = h.alone == g.turns[turn]
+                    h.o.data.materials[0] = self.shade[h.soft] if h.o.visible_shadow else self.black
             for other in self.groups:
                 other.o.hide_render = other is not g
             # Cycles reads in everything that is not hidden, anew for each piece, and millions of faces cost more than the rays: its own parts in full, for the shade the neighbours thinned
-            by = self.beside(g) if own and samples > 1 else []
+            by = self.beside(g, g.turns[turn]) if turn is not None else []
             for h in self.highs:
                 h.o.hide_render = not own or h not in g.highs
                 if h.less:
@@ -119,14 +130,14 @@ class Baker:
             out[k] = im
         return out
 
-    def taken(self, kind, side, samples, own=True):
+    def taken(self, kind, side, samples, own=True, turn=None):
         """By both sorts of rays, if it needs them, laid over each other."""
         if not own or not self.straight:
-            return self.once(kind, side, samples, own)
-        a = self.once(kind, side, samples, own, True)
+            return self.once(kind, side, samples, own, turn=turn)
+        a = self.once(kind, side, samples, own, True, turn)
         if self.near is None:
             return a
-        for k, b in self.once(kind, side, samples, own).items():
+        for k, b in self.once(kind, side, samples, own, turn=turn).items():
             w = np.repeat(np.repeat(self.near[k], side // len(self.near[k]), 0), side // len(self.near[k]), 1)[..., None]
             if kind == "EMIT" and samples == 1:
                 w = np.round(w)                 # parts: one colour or the other
@@ -135,16 +146,16 @@ class Baker:
             a[k] = a[k] * (1 - w) + b * w
         return a
 
-    def once(self, kind, side, samples, own=True, straight=False):
+    def once(self, kind, side, samples, own=True, straight=False, turn=None):
         onto = self.pictures(side)
         many_rays(samples > 1)
         try:
-            self.shoot(kind, side, samples, onto, own, straight)
+            self.shoot(kind, side, samples, onto, own, straight, turn)
         except RuntimeError:
             if samples == 1:
                 raise
             many_rays(False)                # a card that is full or too old
-            self.shoot(kind, side, samples, onto, own, straight)
+            self.shoot(kind, side, samples, onto, own, straight, turn)
         out = {}
         for k, im in onto.items():
             a = np.empty(side * side * 4, np.float32)
@@ -175,9 +186,12 @@ class Baker:
                 out[k, "normal"] = np.where(long > 1e-6, v / np.maximum(long, 1e-6), [0, 0, 1]) * 0.5 + 0.5
         del relief
         if "ao" in s.maps or "curvature" in s.maps:
-            shade = paint("shade", self.shades)
-            self.dress(lambda h: shade)
-            for k, a in self.taken("EMIT", side, 8).items():
+            if "curvature" in s.maps:
+                self.soften()
+            self.shade = {soft: paint(f"shade {soft}", lambda m, n, l, c, soft=soft: self.shades(n, l, c, soft)) for soft in (False, True)}
+            self.black = paint("black", lambda m, n, l, c: c.__setattr__("default_value", (0, 0, 0, 1)))
+            self.dress(lambda h: self.black)
+            for k, a in self.lit(side).items():
                 a, ok = a[..., :3], a[..., 3] > 0.5
                 if "ao" in s.maps:
                     out[k, "ao"] = spread(a[..., :1], ok, pad, 1)
@@ -201,9 +215,41 @@ class Baker:
                 bpy.data.objects.remove(g.open)
         return out
 
-    def shades(self, m, n, links, colour):
-        """red: how open to the sky; green: how much stands within reach before the surface, a hollow; blue: how little is behind it, an edge that stands out."""
+    def lit(self, side):
+        """Shade and curvature, turn by turn laid together: in each the places of the others are black."""
+        out = self.taken("EMIT", side, 8, turn=0)
+        for i in range(1, max(len(g.turns) for g in self.groups)):
+            for k, a in self.taken("EMIT", side, 8, turn=i).items():
+                out[k][..., :3] += a[..., :3]
+                out[k][..., 3] = np.maximum(out[k][..., 3], a[..., 3])
+        for h in self.highs:
+            h.o.visible_shadow = True
+        return out
+
+    def soften(self):
+        """How thick the soft parts are: a ray that comes out on the other side of a cloth would call all of it an edge."""
+        soft = [h for h in self.highs if h.soft]
+        if not soft:
+            return
+        mm = uv = 0.0
+        for g in self.groups:
+            a, b, c = (g.low.v[g.low.t[:, i]] for i in range(3))
+            d, e = g.low.uv[:, 1] - g.low.uv[:, 0], g.low.uv[:, 2] - g.low.uv[:, 0]
+            mm, uv = mm + np.linalg.norm(np.cross(b - a, c - a), axis=1).sum(), uv + np.abs(d[:, 0] * e[:, 1] - d[:, 1] * e[:, 0]).sum()
+        point, of = float((mm / max(uv, 1e-9)) ** 0.5) / self.job.set.size, {}
+        for h in soft:
+            n = len(h.o.data.vertices)
+            of.setdefault(BASE(h.name), []).append((n * measured(h, self.size * self.job.set.edge / 100, point), n))
+        self.thin = {k: v for k, v in ((k, 100 * sum(a for a, _ in l) / sum(n for _, n in l)) for k, l in of.items()) if v >= 1}
+
+    def shades(self, n, links, colour, soft):
+        """red: how open to the sky; green: how much stands within reach before the surface, a hollow; blue: how little is behind it, an edge that stands out. soft: no farther behind it than half of its thickness."""
         join, near = n.new("ShaderNodeCombineColor"), self.size * self.job.set.edge / 100
+
+        def told(name):
+            x = n.new("ShaderNodeAttribute")
+            x.attribute_name = name
+            return x.outputs["Fac"]
         for i, (inside, far) in enumerate(((False, self.size * SHADE), (False, near), (True, near))):
             ao = n.new("ShaderNodeAmbientOcclusion")
             ao.inside, ao.samples = inside, 16
@@ -213,6 +259,15 @@ class Baker:
                 less.operation = "SUBTRACT"
                 less.inputs[0].default_value = 1
                 links.new(ao.outputs["AO"], less.inputs[1])
+                if soft:
+                    if inside:
+                        ao.only_local = True        # what lies on a cloth or goes through it is not its other side
+                        links.new(told("near"), ao.inputs["Distance"])
+                    much = n.new("ShaderNodeMath")
+                    much.operation = "MULTIPLY"
+                    links.new(less.outputs[0], much.inputs[0])
+                    links.new(told("sure"), much.inputs[1])
+                    less = much
                 links.new(less.outputs[0], join.inputs[i])
             else:
                 links.new(ao.outputs["AO"], join.inputs[i])

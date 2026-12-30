@@ -10,6 +10,7 @@ import numpy as np
 from compare import compare
 from files import light_glb, with_normals
 from glb.main import bring
+from marks import BASE, marked
 from plain import png
 from rays import Baker
 from shapes import Low, heavy
@@ -25,34 +26,39 @@ def run(job):
         bare = [x.name for x in lows if x.uv is None]
         if bare or not lows:
             job.find("uv", n=max(1, len(bare)), vars={"names": ", ".join(bare[:6]) or "-"})
-            return rest(job, ("edges", "missed", "turned", "relief", "apart", "pairs"), "noUv")
+            return rest(job, ("edges", "missed", "turned", "relief", "apart", "partners", "plan"), "noUv")
         highs = [h for f in job.files.high for h in heavy(f)]
         if not highs:
             raise ValueError("there is no mesh in the heavy model")
         whole = np.vstack([x.v for x in lows])
         size = float(np.linalg.norm(np.ptp(whole, axis=0)))
         hard_edges(job, lows)
+        marks = marked(job, highs)
         groups = pair(job, lows, highs)
         baker = Baker(job, groups, highs, size)
         fits(job, groups, size)
         out = baker.maps()
         missed(job, baker)
-        taken = {}
+        if baker.thin:
+            job.fact("thin", names=", ".join(f"{n} {v:.0f} %" for n, v in baker.thin.items()))
+        taken, which = {}, {}
         for (group, kind), a in out.items():
             f = f"{name}{'' if group is None else '_' + group}_{dict(normal='Normal', ao='AO', curvature='Curvature', parts='Parts')[kind]}.png"
             if kind == "normal":
                 taken[group] = png(a, 8)
                 if s.green == "down":
                     a = a * [1, -1, 1] + [0, 1, 0]
-            job.file(f, png(a, int(s.bits) if kind == "normal" else 8))
+            to = job.file(f, png(a, int(s.bits) if kind == "normal" else 8))
+            if kind == "parts":
+                which[group] = to
         if "parts" in s.maps:
-            job.file("parts.json", json.dumps(baker.colours, ensure_ascii=False, indent=1))
+            job.file("parts.json", json.dumps({**baker.colours, **({"*": marks} if any(marks.values()) else {})}, ensure_ascii=False, indent=1))
         job.fact("size", s.size, "px")
         job.fact("way", len(groups))
         if not taken:
             return rest(job, ("turned", "relief"), "noNormal")
         with_normals(glb, job.file(f"{name}.glb"), taken)
-        compare(job, job.file(f"{name}.glb"), highs, groups, size)
+        compare(job, job.file(f"{name}.glb"), highs, groups, which, baker.colours)
     finally:
         if glb != job.files.model[0] and os.path.exists(glb):
             os.remove(glb)
@@ -87,9 +93,6 @@ def here(p):
     return {"point": [round(float(p[0]), 5), round(float(p[2]), 5), round(float(-p[1]), 5)]}
 
 
-BASE = lambda n: n.split("__")[0].removesuffix("_high").removesuffix("_low").removesuffix("_LOD0")
-
-
 class Group:
     """What is taken together: a piece of the light model and the heavy parts that belong to it, so that no neighbour leaves its print."""
     def __init__(self, low, highs):
@@ -108,7 +111,7 @@ def pair(job, lows, highs):
         lost = [n for n in of if n not in {BASE(x.name) for x in lows}]
         alone = [x for x, ok in zip(lows, named) if not ok]
         if lost or alone:
-            job.find("pairs", n=len(lost) + len(alone), vars={"lost": ", ".join(lost[:8]) or "-", "alone": ", ".join(x.name for x in alone[:8]) or "-"})
+            job.find("partners", n=len(lost) + len(alone), vars={"lost": ", ".join(lost[:8]) or "-", "alone": ", ".join(x.name for x in alone[:8]) or "-"})
         left = nearest(alone, [h for n in lost for h in of[n]])      # a name written wrong: what is left over on both sides belongs together
         return [Group(x, of[BASE(x.name)] if ok else left[alone.index(x)] or highs) for x, ok in zip(lows, named)]
     # no names to go by: each heavy part belongs to the piece of the light model it lies nearest to

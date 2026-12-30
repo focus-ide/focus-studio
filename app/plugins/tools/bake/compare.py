@@ -3,12 +3,14 @@ import bpy
 import numpy as np
 
 from glb.main import bring
+from marks import BASE
 from plain import VIEWS, Camera, lit, looks, paint, png, straight
 
 SIDE = 560
 
 
-def compare(job, path, highs, groups, size):
+def compare(job, path, highs, groups, which, colours):
+    """which: the pictures of the parts, by the name of a material, None: one for all; colours: of each part there."""
     if not (job.on("turned") or job.on("relief") or job.set.shots):
         return
     light = [o for o in bring(path) if o.type == "MESH"]
@@ -19,6 +21,7 @@ def compare(job, path, highs, groups, size):
         if tex:
             tex.colorspace_settings.name = "Non-Color"
         mapped[m.name] = paint("mapped " + m.name, lambda m2, n, l, c, tex=tex: looks(m2, n, l, c, tex))
+    parted = {k: paint(f"parts {k}", lambda m, n, l, c, f=f: flat(n, l, c, f)) for k, f in which.items()}
     dense = paint("dense", lambda m, n, l, c: looks(m, n, l, c))
     for h in highs:
         h.o.data.materials.clear()
@@ -32,11 +35,14 @@ def compare(job, path, highs, groups, size):
         for o, ms in zip(light, own):
             o.hide_render = which == "heavy"
             for slot, m in zip(o.material_slots, ms):
-                slot.material = naked if which == "naked" or not m else mapped[m.name]
-        a = cam.shot()
+                slot.material = naked if which == "naked" or not m else mapped[m.name] if which == "mapped" else parted.get(m.name) or parted.get(None) or naked
+        a = cam.shot(1 if which == "parts" else 8)
+        if which == "parts":
+            return a[..., :3] * 255
         return straight(a), a[..., 3] > 0.99
 
     seen = off = bent = turned = 0
+    sides, by = {}, {}                  # the places with relief and those of them that are turned round: from each side, on each part
     worst, wrong, sheets, limit = None, None, [], job.of("relief").angle
     for name, d in VIEWS.items():
         cam.turn(d)
@@ -49,6 +55,13 @@ def compare(job, path, highs, groups, size):
         does = ok & (np.linalg.norm(a, axis=2) > 0.15)
         back = does & ((a * b).sum(2) < -0.02)
         seen, off, bent, turned = seen + int(ok.sum()), off + int((angle > limit).sum()), bent + int(does.sum()), turned + int(back.sum())
+
+        sides[name] = int(does.sum()), int(back.sum())
+        if parted and job.on("turned"):
+            at = shot("parts")
+            for part, c in colours.items():
+                mine, had = np.abs(at - c).max(2) < 1.5, by.get(BASE(part), (0, 0))
+                by[BASE(part)] = had[0] + int((does & mine).sum()), had[1] + int((back & mine).sum())
 
         def place(mask):
             n = mask[:SIDE // 20 * 20, :SIDE // 20 * 20].reshape(SIDE // 20, 20, SIDE // 20, 20).sum((1, 3))
@@ -64,14 +77,19 @@ def compare(job, path, highs, groups, size):
             else:
                 wrong = at if at[0] and (wrong is None or at[0] > wrong[0]) else wrong
         if job.set.shots:
-            sheets.append(row(heavy @ cam.axes.T, ok1, lite @ cam.axes.T, ok2, angle, limit))
+            sheets.append(row(heavy @ cam.axes.T, ok1, lite @ cam.axes.T, ok2, angle, limit, does, back))
     share, over = 100 * off / max(1, seen), 100 * turned / max(1, bent)
     job.fact("differs", round(share, 2), "%")
     shots = ["relief-1.png", "relief-2.png"]
     if job.set.shots:
         for f, part in zip(shots, (sheets[:4], sheets[4:])):
             job.image(f, png(np.vstack(part[::-1])))
-    names = list(VIEWS)
+    names, of = list(VIEWS), lambda a: 100 * a[1] / max(1, a[0])
+    if job.on("turned") and bent >= seen * 0.002:
+        job.fact("turned.sides", list=", ".join(f"{n} {of(a):.1f} %" for n, a in sides.items()))
+        worst_parts = sorted(((n, a) for n, a in by.items() if a[0] >= max(50, bent * 0.002) and a[1]), key=lambda x: -x[1][1])
+        if worst_parts:
+            job.fact("turned.parts", list="; ".join(f"{n} {of(a):.1f} % ({100 * a[1] / turned:.0f} %)" for n, a in worst_parts[:12]))
     for check, value, at in (("relief", share, worst), ("turned", over, wrong)):
         if not job.on(check):
             continue
@@ -81,7 +99,7 @@ def compare(job, path, highs, groups, size):
         elif at and value >= job.of(check).least:
             p = at[3]
             job.find(check, measured=value, limit=job.of(check).least, unit="%", place=at[2] or at[1], where={"view": at[1], "point": [round(p[0], 5), round(p[2], 5), round(-p[1], 5)]},
-                     vars={"view": at[1]}, **({"shot": shots[names.index(at[1]) // 4]} if job.set.shots else {}))
+                     vars={"view": at[1], "own": f"{of(sides[at[1]]):.1f}"}, **({"shot": shots[names.index(at[1]) // 4]} if job.set.shots else {}))
 
 
 def inner(ok, n):
@@ -90,11 +108,20 @@ def inner(ok, n):
     return ok
 
 
-def row(heavy, ok1, lite, ok2, angle, limit):
-    """Heavy and light with the light from the left, both with the light from the right, and where they part. n: to the right, up, to the eye."""
+def flat(n, links, colour, path):
+    """A picture as it is, each point by itself."""
+    tex = n.new("ShaderNodeTexImage")
+    tex.image, tex.interpolation = bpy.data.images.load(path), "Closest"
+    tex.image.colorspace_settings.name = "Non-Color"
+    links.new(tex.outputs[0], colour)
+
+
+def row(heavy, ok1, lite, ok2, angle, limit, does, back):
+    """Heavy and light with the light from the left, both with the light from the right, where they part, and where the relief is turned round. n: to the right, up, to the eye."""
     part = np.clip(angle / (2 * limit), 0, 1)[..., None]
     grey = lit(heavy, ok1, (-0.7, 0.5, 0.5)) * 0.35 + 0.1
     heat = grey * (1 - part) + np.array([1, 0.25, 0.1]) * part
+    inside_out = np.where(back[..., None], [1, 0.2, 0.9], np.where(does[..., None], grey * 0.6 + np.array([0.05, 0.2, 0.4]), grey))
     line = np.full((SIDE, 4, 3), 0.05)
     left, right = (-0.8, 0.45, 0.4), (0.8, 0.45, 0.4)
-    return np.hstack([lit(heavy, ok1, left), line, lit(lite, ok2, left), line, lit(heavy, ok1, right), line, lit(lite, ok2, right), line, heat])
+    return np.hstack([lit(heavy, ok1, left), line, lit(lite, ok2, left), line, lit(heavy, ok1, right), line, lit(lite, ok2, right), line, heat, line, inside_out])

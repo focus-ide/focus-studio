@@ -48,6 +48,26 @@
         0,
         1
       ]
+    },
+    {
+      "role": "seen",
+      "ext": [
+        ".json"
+      ],
+      "count": [
+        0,
+        1
+      ]
+    },
+    {
+      "role": "moves",
+      "ext": [
+        ".json"
+      ],
+      "count": [
+        0,
+        1
+      ]
     }
   ],
   "checks": {

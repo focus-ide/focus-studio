@@ -5,6 +5,7 @@ import { gather, join, shape, middle, groups, inside, cover, stray, blobs, gaps,
 import { flatChannels, looksNormal, curl, lengths, hiddenEdge, wrapJump, blowup } from "./maps.js";
 import { layoutPicture, crop, tiles } from "./draw.js";
 import { look } from "./look.js";
+import { seenOf } from "../_lib/seen.js";
 
 const LAYOUT = ["stretch", "density", "overlap", "padding", "sight", "turned"];
 /** An edge of the thing bent by more than this, or by more than that with its normals parted, is a real one: the eye expects a break there (as in "unwrap"). */
@@ -17,6 +18,17 @@ const round = (v, k = 1) => Number(v.toFixed(k));
 
 async function wordsOf(job) {
   try { const t = JSON.parse(await job.io.text(`${job.dir}/texts.json`)); return t[job.lang] ?? t.en; } catch { return {}; }
+}
+
+const SIDE = { front: "+z", back: "-z", left: "+x", right: "-x" };
+/** From where the cuts are judged: as the call says it, else from the eyes of seen.json, else +z. front: level, the thing stands upright on the pictures; eye: the way to the eyes themselves. */
+async function facing(job) {
+  const seen = job.set.front === "auto" ? await seenOf(job) : undefined;
+  if (!seen) return { front: job.set.front === "auto" ? "+z" : job.set.front };
+  const to = seen.eye.map((v, c) => v - seen.look[c]), long = Math.hypot(...to), level = Math.hypot(to[0], to[2]);
+  if (["sight", "turned"].some((id) => job.on(id))) job.fact("seen", undefined, undefined, { eye: seen.eye.join(", "), look: seen.look.join(", "), why: seen.why && ` (${seen.why})` });
+  // (who looks straight down sees no side: then the one that the file names)
+  return { front: level > long * 0.1 ? [to[0] / level, 0, to[2] / level] : SIDE[seen.side] ?? "+z", eye: to.map((v) => v / long) };
 }
 
 /** Words for a place on the model: its height, side and face, by its bounding box (glTF: Y up, the front looks to +Z, its left is +X). */
@@ -113,7 +125,7 @@ async function layout(job, model, textures, W) {
     const met = new Map();
     shown.push({ name: set.label, S, island: join(S, true), number: (i) => met.get(i) ?? met.set(i, met.size).get(i), w: sw, h: sh, dense: middle(F.dens, F.area) * z, area: F.area.reduce((s, v) => s + v, 0), parts: parts.flatMap((p) => (uvsFor(p, slot) ? [{ ...p, uv: uvsFor(p, slot) }] : [])) });
   }
-  await look(job, model.parts, shown, { front: job.set.front, sharp: SHARP, hard: HARD, close: job.set.close, at: job.set.at, png: (w, h, at) => job.io.png(drawn(w, h, at)) }, W);
+  await look(job, model.parts, shown, { ...(await facing(job)), sharp: SHARP, hard: HARD, close: job.set.close, at: job.set.at, png: (w, h, at) => job.io.png(drawn(w, h, at)) }, W);
   if (!any) for (const id of LAYOUT) job.unchecked(id, "no-uv");
   else if (bare.length) {  // parts without a layout are not looked at: say how much of the model was
     for (const id of LAYOUT) job.seen(id, done, all);

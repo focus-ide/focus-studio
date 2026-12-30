@@ -23,12 +23,12 @@ export function solid(shapes) {
   return { all: tree(P, T), size: Math.hypot(...hi.map((v, c) => v - lo[c])) || 1 };
 }
 
-/** parts: [{ pos, index, uv, normals?, mark?: what was said of its edges (../unwrap/marks.js), plain?: its material has no direction }], world: what solid() gives of the whole model, o: { front, sharp, hard: cosines: an edge that is bent so much, or
+/** parts: [{ pos, index, uv, normals?, mark?: what was said of its edges (../unwrap/marks.js), plain?: its material has no direction }], world: what solid() gives of the whole model, o: { front, eye?: the way to the one who looks, if they do not look level from the front; sharp, hard: cosines: an edge that is bent so much, or
  *  is bent and has its normals parted, is a real edge of the thing where the eye expects a break: such cuts are left out, and so are those somebody asked for; angle: from how many degrees on the pattern counts as turned }.
  *  Comes back { runs: every cut in one go from fork to fork, sight, turned, across: metres of all: in sight from the front; where the pattern turns by more than angle; those of them where it turns by about 90 degrees }.
  *  A run: { part, sight, turned: metres of it, angle: how far the pattern turns there, seen: metres in sight from any side but below, whole: all of it, hard, point: the middle of what counts, uv, up: which way the surface looks there, ends }. */
-export function cuts(parts, world, { front, sharp, hard, angle = 15 }) {
-  const eyes = [front, unit([front[0], 0.5, front[2]]), ...SIDES.map((name) => frame(front)[name]).filter((d) => d !== front && d[1] >= 0)], out = [];
+export function cuts(parts, world, { front, eye = front, sharp, hard, angle = 15 }) {
+  const eyes = [eye, unit([front[0], 0.5, front[2]]), ...SIDES.map((name) => frame(front)[name]).filter((d) => d !== front && d[1] >= 0)], out = [];
   for (const [part, m] of parts.entries()) for (const b of bodies(m)) {
     const isSharp = sharpness(b, { sharp, hard }), { N } = mesh(b), corner = (k) => m.index[b.faces[(k / 3) | 0] * 3 + (k % 3)], uv = (k) => [m.uv[corner(k) * 2], m.uv[corner(k) * 2 + 1]], place = (k) => [0, 1, 2].map((c) => m.pos[corner(k) * 3 + c]), list = [];
     const far = (k, q) => { const [a, c] = [uv(k), uv(q)]; return Math.abs(a[0] - c[0]) + Math.abs(a[1] - c[1]) > 1e-6; }, same = (k, q) => { const [a, c] = [uv(k), uv(q)]; return [0, 1].every((d) => { const off = Math.abs(a[d] - c[d]); return Math.abs(off - Math.round(off)) < 1e-6; }); };

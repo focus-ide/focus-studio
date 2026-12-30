@@ -134,6 +134,8 @@ const seamless = () => { const g = grain(N, 4); return png(N, N, (x, y) => [clam
 const normalModel = (pic) => model(sheetOf(), [{ normal: 0 }], [pic]);
 /** Two halves of a board in one mesh, cut apart in the layout; across: the second one lies on its side there. */
 const halves = (across) => { const l = quad([-1, 0, 0, 1], 0, [0.05, 0.05, 0.45, 0.45]), r = quad([0, 0, 1, 1], 0, [0.55, 0.05, 0.95, 0.45]); return [{ name: "board", positions: [...l.positions, ...r.positions], uvs: [...l.uvs, ...(across ? [0.95, 0.45, 0.95, 0.05, 0.55, 0.05, 0.55, 0.45] : r.uvs)], indices: [...l.indices, ...r.indices.map((i) => i + 4)] }]; };
+/** The same halves, and where the eyes of the one who uses them are. */
+const seenBy = (eye) => async (kit) => [...(await textured(halves())(kit)), await kit.file("seen.json", JSON.stringify({ eye, look: [0, 500, 0], side: "left", why: "held in the hand" }))];
 const one = (name, make, expect, set) => ({ name, make, ...(set ? { set } : {}), expect });
 const CLAMP = 33071;
 /** A strip repeated along u only: its texture meets itself left to right (or not), its top and bottom differ. */
@@ -174,6 +176,9 @@ export default [
   one("a cut in sight, nobody asked", textured(halves()), { verdict: "clean" }),
   one("a cut in sight", textured(halves()), { verdict: "look", finds: { sight: 1 } }, { preset: "cuts" }),
   one("the same cut on a thing that looks the other way", textured(halves()), { verdict: "clean" }, { preset: "cuts", front: "-z" }),
+  one("the same cut on a thing that its user sees from behind", seenBy([300, 900, -2000]), { verdict: "clean" }, { preset: "cuts" }),
+  one("... and in front of their eyes, whatever its left", seenBy([-900, 900, 2000]), { verdict: "look", finds: { sight: 1 } }, { preset: "cuts" }),
+  one("the side said in the call is stronger than the file", seenBy([300, 900, -2000]), { verdict: "look", finds: { sight: 1 } }, { preset: "cuts", front: "+z" }),
   one("a cut at which the pattern turns by a right angle", textured(halves(true)), { verdict: "look", finds: { sight: 1, turned: 1 } }, { preset: "cuts" }),
   one("metal flat in its channel", model(cube(cells()), [{ base: 0, orm: 1 }], [clean(), orm(false)()]), { verdict: "look", finds: { channels: 1 } }),
   one("roughness and metal both drawn", model(cube(cells()), [{ base: 0, orm: 1 }], [clean(), orm(true)()]), { verdict: "clean" }),

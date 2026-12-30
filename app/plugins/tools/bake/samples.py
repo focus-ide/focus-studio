@@ -1,4 +1,5 @@
 """A box with rounded edges, a knob and a pit on it, and the plain box that is to look like it; then what goes wrong with such pairs."""
+import json
 import math
 
 import bpy
@@ -152,6 +153,35 @@ def misnamed(kit):
     return [a, glb(kit, "heavy.glb", [heavy_box("Left"), heavy_box("Right", (0.45, 0, 0))])]
 
 
+def cloth(kit):
+    """A cloth eight millimetres thick in shallow waves: thinner than the edges are wide."""
+    a = glb(kit, "light.glb", [light_box("Cloth", size=(0.4, 0.3, 0.01))])
+    fresh()
+    bpy.ops.mesh.primitive_grid_add(x_subdivisions=200, y_subdivisions=150, size=1)
+    o = bpy.context.object
+    o.name = o.data.name = "Cloth"
+    for v in o.data.vertices:
+        x, y = v.co.x * 0.4, v.co.y * 0.3
+        v.co = x, y, 0.0015 * math.sin(x * 90) * math.cos(y * 25)
+    o.data.shade_smooth()
+    o.modifiers.new("thick", "SOLIDIFY").thickness, o.modifiers["thick"].offset = 0.008, 0
+    return [a, blend(kit, "heavy.blend")]
+
+
+def lid(kit):
+    """A lid that lies on a box and comes off."""
+    x, y = light_box("Box"), light_box("Lid", (0, 0, 0.14), (0.3, 0.2, 0.08))
+    lay(x, (0, 0, 0.5))
+    lay(y, (0.5, 0.5, 0.5))
+    a = glb(kit, "light.glb", [x, y])
+    fresh()
+    return [a, glb(kit, "heavy.glb", [heavy_box("Box", relief=0), heavy_box("Lid", (0, 0, 0.14), relief=0, size=(0.3, 0.2, 0.08))])]
+
+
+def planned(make, *parts):
+    return lambda kit: [*make(kit), kit.file("plan.json", json.dumps({"parts": parts}))]
+
+
 def sample(name, make, verdict="clean", finds=None, **settings):
     return {"name": name, "make": make, "set": {"size": 512, "padding": 4, **settings}, "expect": {"verdict": verdict, "finds": finds or {}}}
 
@@ -168,5 +198,9 @@ SAMPLES = [
     sample("... and as one mesh", one_mesh),
     sample("a side is missing", half_there, "fault", {"missed": 1, "relief": 1}),
     sample("quite another shape", other_shape, "look", {"apart": 1}, missed=False, relief=False, turned=False),
-    sample("a name written wrong", misnamed, "look", {"pairs": 2}),
+    sample("a name written wrong", misnamed, "look", {"partners": 2}),
+    sample("a thin cloth that the plan calls soft", planned(cloth, {"name": "Cloth", "soft": True}), size=1024, padding=8, edge=4, missed=False),
+    sample("a lid that the plan calls loose", planned(lid, {"name": "Box"}, {"name": "Lid", "loose": True})),
+    sample("... on one skin with its box, all taken together", planned(lid, {"name": "Lid", "loose": True}), pairs="all", relief=False, apart=False),
+    sample("a part that only the plan knows", planned(pair(), {"name": "Box"}, {"name": "Hood", "soft": True, "loose": True}), "look", {"plan": 1}),
 ]
