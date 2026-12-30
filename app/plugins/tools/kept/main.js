@@ -52,17 +52,24 @@ function places(flags, cols, rows) {
   return out;
 }
 
+/** One accepted picture for all the new ones, or several: then each new one is held against that of its own name. With none there is nothing to hold them against. */
 export async function run(job) {
-  const { set, files } = job, ru = job.lang === "ru", common = (f) => import(job.io.url(`${job.lib}/${f}.js`)), { thingOn } = await common("thing"), { sheetOf } = await common("panels");
+  const { accepted = [], new: news } = job.files, name = (p) => lastOf(p, 1).replace(/\.[^.]*$/, "").toLowerCase();
+  if (!accepted.length) return job.fact("none");
+  if (accepted.length === 1) return against(job, accepted[0], news, 0);
+  for (const [i, p] of news.entries()) { const was = accepted.find((a) => name(a) === name(p)); if (was) await against(job, was, [p], i); else job.fact("alone", undefined, undefined, { file: lastOf(p, 1) }); }
+}
+async function against(job, accepted, news, first) {
+  const { set } = job, many = job.files.new.length > 1, ru = job.lang === "ru", common = (f) => import(job.io.url(`${job.lib}/${f}.js`)), { thingOn } = await common("thing"), { sheetOf } = await common("panels");
   if (set.asked.length % 2) throw new Error("asked is one or several places, each from and to by the height: [0.1, 0.45]");
   const read = async (path) => {
     const pic = await job.io.pixels(path), on = thingOn(pic), whole = new OffscreenCanvas(pic.width, pic.height);
     whole.getContext("2d").putImageData(pic, 0, 0);
-    return { path, on, whole, w: pic.width, h: pic.height, box: on?.box ?? [0, 0, pic.width, pic.height] };
+    return { path, pic, on, whole, w: pic.width, h: pic.height, box: on?.box ?? [0, 0, pic.width, pic.height] };
   };
   // files of one name are told apart by their folders
-  const given = [files.accepted[0], ...files.new], short = new Set(given.map((p) => lastOf(p, 1))).size === given.length ? 1 : 2, baseOf = (p) => lastOf(p, short);
-  const was = await read(files.accepted[0]), [bx0, by0, bx1, by1] = was.box, k = (H * 0.92) / (by1 - by0), W = Math.ceil((bx1 - bx0) * k + H * 0.08), n = W * H, ox = (W - (bx1 - bx0) * k) / 2 - bx0 * k, oy = (H - (by1 - by0) * k) / 2 - by0 * k;
+  const given = [accepted, ...news], short = new Set(given.map((p) => lastOf(p, 1))).size === given.length ? 1 : 2, baseOf = (p) => lastOf(p, short);
+  const was = await read(accepted), [bx0, by0, bx1, by1] = was.box, k = (H * 0.92) / (by1 - by0), W = Math.ceil((bx1 - bx0) * k + H * 0.08), n = W * H, ox = (W - (bx1 - bx0) * k) / 2 - bx0 * k, oy = (H - (by1 - by0) * k) / 2 - by0 * k;
   const maskOf = (p) => { const c = new OffscreenCanvas(p.w, p.h), g = c.getContext("2d"), d = g.createImageData(p.w, p.h); for (let i = 0; i < p.w * p.h; i++) { d.data[i * 4 + 3] = !p.on || p.on.mask[i] ? 255 : 0; } g.putImageData(d, 0, 0); return c; };
   /** A picture laid out so: s points for one of its own, moved by x, y. */
   const laid = (canvas, { s, x, y }, w = W, h = H, z = 1) => { const c = new OffscreenCanvas(w, h), g = c.getContext("2d", { willReadFrequently: true }); g.imageSmoothingQuality = "high"; g.setTransform(s * z, 0, 0, s * z, x * z, y * z); g.drawImage(canvas, 0, 0); return c; };
@@ -73,8 +80,9 @@ export async function run(job) {
   const high = (y) => Math.min(1, Math.max(0, (H * 0.96 - y) / (H * 0.92))), cm = set.tall >= 100, reads = (v) => (set.tall ? `${Number((v * set.tall / (cm ? 10 : 1)).toPrecision(3)).toLocaleString(ru ? "ru" : "en")}` : `${Math.round(v * 100)}`), unit = set.tall ? (cm ? (ru ? " см" : " cm") : ru ? " мм" : " mm") : "%";
   if (!was.on) for (const id of ["outline", "edge"]) job.unchecked(id, "ground");
 
-  for (const [index, path] of files.new.entries()) {
+  for (const [index, path] of news.entries()) {
     const now = await read(path), file = baseOf(path), both = was.on && now.on;
+    if (now.w === was.w && now.h === was.h && now.pic.data.every((v, i) => v === was.pic.data[i])) { job.fact("same", undefined, undefined, { file }); continue; }
     if (was.on && !now.on) for (const id of ["outline", "edge"]) job.unchecked(id, "ground");
     // the same place of the picture, or thing upon thing: whichever covers better, then a little to and fro
     const z = 0.25, w4 = Math.ceil(W * z), h4 = Math.ceil(H * z), small = bits(maskOf(was), home, w4, h4, z), theirs = maskOf(now), grey = lab(laid(was.whole, home, w4, h4, z).getContext("2d").getImageData(0, 0, w4, h4).data, w4 * h4).L;
@@ -109,7 +117,7 @@ export async function run(job) {
 
     const found = KINDS.flatMap((id) => (job.on(id) ? places(flags[id], cols, rows).filter((p) => p.n >= (id === "outline" ? 1 : id === "edge" ? 3 : 2)).map((p) => ({ ...p, id, top: high(p.y0 * CELL), low: high(p.y1 * CELL), worth: p.n * (id === "outline" ? 2 : 1) * Math.min(3, Math.abs(p.sum / p.n) / (id === "colour" ? job.of("colour").far : id === "outline" ? CELL * 4 : Math.log(job.of(id).times))) })) : []));
     for (const p of found) { const c = (p.top + p.low) / 2; for (let i = 0; i < set.asked.length; i += 2) if (c >= set.asked[i] && c <= set.asked[i + 1]) p.asked = true; }
-    const told = found.filter((p) => !p.asked).sort((x, y) => y.worth - x.worth), shown = told.slice(0, set.most).sort((x, y) => y.top - x.top), shot = files.new.length > 1 ? `kept-${index + 1}.jpg` : "kept.jpg";
+    const told = found.filter((p) => !p.asked).sort((x, y) => y.worth - x.worth), shown = told.slice(0, set.most).sort((x, y) => y.top - x.top), shot = many ? `kept-${first + index + 1}.jpg` : "kept.jpg";
 
     const zoom = set.size / H, framed = (canvas, at) => {
       const c = laid(canvas, at, Math.round(W * zoom), set.size, zoom), g = c.getContext("2d");

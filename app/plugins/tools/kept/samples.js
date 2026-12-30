@@ -19,5 +19,7 @@ export default [
   { name: "a limb is gone", make: two({ arm: false }), set: { only: ["outline"] }, expect: { finds: { outline: 1 } } },
   { name: "a stain where none was", make: two({ stain: true }), set: { only: ["colour"] }, expect: { finds: { colour: 1 } } },
   { name: "the stain was asked for", make: two({ stain: true }), set: { only: ["colour"], asked: [0.25, 0.6] }, expect: { finds: {} } },
+  { name: "a set: each against its own, the one that is the same passed over", make: async (kit) => [`accepted=${await kit.file("was/a.png", post())}`, `accepted=${await kit.file("was/b.png", post())}`, `new=${await kit.file("now/a.png", post())}`, `new=${await kit.file("now/b.png", post({ seed: 2, arm: false }))}`], set: { only: ["outline"] }, expect: { finds: { outline: 1 } } },
+  { name: "nothing was accepted yet", make: async (kit) => [`new=${await kit.file("now.png", post())}`], expect: { verdict: "clean" } },
   { name: "the grain is gone", make: two({ grain: false, seed: 1 }), set: { only: ["detail"] }, expect: { loose: true } },
 ];

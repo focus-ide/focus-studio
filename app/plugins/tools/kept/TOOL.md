@@ -3,7 +3,7 @@
 **When.** A picture was accepted, one thing on it was to be changed, and it was drawn anew. A generator draws all of it again, and what nobody asked for changes with it: a torn edge comes out smooth, a clean place dirty, a part is gone.
 Hold every new one against the accepted one before you hand it on, and before you choose.
 
-**What to give.** `accepted=` the picture that was accepted, `new=` one or several (up to 8) of the same thing from the same side. The thing on an even or see-through ground; it may stand a little elsewhere or be of another size.
+**What to give.** `accepted=` the picture that was accepted, `new=` one or several (up to 8) of the same thing from the same side. Several accepted ones, a set drawn anew: each new one is held against that of its own name. A picture that is the very same is passed over. The thing on an even or see-through ground; it may stand a little elsewhere or be of another size.
 
 **What to turn.**
 - Where the change was asked for: `asked: [0.1, 0.45]`, from and to by the height of the thing, 0 the bottom, 1 the top. What changed there is only counted, so what is left is what nobody asked for.
