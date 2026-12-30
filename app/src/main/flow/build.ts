@@ -203,10 +203,10 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
   const shut = () => shutEach || stagesAround(s, stage).some((x) => shutStages.has(x));
 
   const inner: FlowScheme[] = [], known = (id: string) => [s, ...inner].some((x) => x.squares.some((q) => q.id === id));
-  const does = (who: string, ais: FlowAi[] = [], team?: { all: string[]; says: number }) => (w: unknown, o?: unknown) => {
+  const does = (who: string, ais: FlowAi[] = [], team?: { all: string[]; says: number; enough?: number }) => (w: unknown, o?: unknown) => {
     const called = team?.all.join(" + ") ?? who, where = "does", text = name(w, where), plain = `${called}/${text}`, twin = casts.find((x) => x.q.id === plain);
     // (two participants of one name in two blocks may do things of one name)
-    const id = twin && ais.length && !ais.some((a) => twin.ais.includes(a)) ? `${plain} @ ${around(cur, stage)[0]}` : plain, label = `"${called || "user"}: ${text}"`, v = options(o, who ? ["shows", "sees", "microskills", "asks", "mustAsk"] : ["shows", "main", "wait", "then"], where), shows = v.shows, skills: unknown[] = [v.microskills ?? []].flat(), only = seesOf(v.sees, `${where}, ${label}`), main = v.main === undefined ? undefined : parcelName(v.main, "does, main");
+    const id = twin && ais.length && !ais.some((a) => twin.ais.includes(a)) ? `${plain} @ ${around(cur, stage)[0]}` : plain, label = `"${called || "user"}: ${text}"`, v = options(o, who ? ["shows", "sees", "microskills", "asks", "mustAsk"] : ["shows", "main", "wait", "then", "tells"], where), shows = v.shows, skills: unknown[] = [v.microskills ?? []].flat(), only = seesOf(v.sees, `${where}, ${label}`), main = v.main === undefined ? undefined : parcelName(v.main, "does, main");
     let wait: FlowSquare["wait"];
     if (v.wait !== undefined || v.then !== undefined) {
       const m = /^(\d+)\s*(m|h|d)$/.exec(String(v.wait ?? "")), then = parcelName(v.then, "does, then"), p = all.find((x) => x.name === then)?.content;
@@ -214,12 +214,13 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
       if (p && (p.text || p.files || p.pick)) bad(`does: then is a parcel that is its name alone (nobody writes a text when the user does not answer), [${then}] holds more.`);
       if (m && then) wait = { ms: Number(m[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[m[2] as "m" | "h" | "d"], then };
     }
+    if (v.tells !== undefined && v.tells !== true) bad(`does: tells is true (the one who leads is woken when the square opens) or left out; got ${quote(v.tells)}.`);
     if (shows !== undefined && !Array.isArray(shows)) bad(`does: shows is a list of parcels; got ${quote(shows)}.`);
     const advice = who ? adviceOf(v.asks, v.mustAsk, `does, ${label}`)! : [];
     if (advice.length && (only || shut())) bad(`does, ${label}: it sees only what it is handed (sees: "only"), and an expert reads the tab's folder: through its answer the rest would come in. Take asks and mustAsk away, or sees. To have such a work checked put an expert's own step after it: review.does("checks it").`);
     if (skills.some((x) => typeof x !== "string" || !x)) bad(`does: microskills is a list of names, ["3d-concept"]; got ${quote(v.microskills)}.`); // (whether there are such ones is looked at where they lie, scheme.ts)
     const q: FlowSquare = { id, who, what: text, shows: (Array.isArray(shows) ? shows : []).filter((p) => !(p instanceof AllRef)).flatMap((p) => parcelName(p, "does, shows") ?? []),
-      ...(Array.isArray(shows) && shows.some((p) => p instanceof AllRef) ? { showsAll: shows.flatMap((p) => (p instanceof AllRef ? [p.name] : [])) } : {}), ...(main ? { main } : {}), ...(wait ? { wait } : {}), ...(only || (ais.length && shut()) ? { sees: "only" as const } : {}), ...(team ? { team: team.all, says: team.says } : {}), ...(skills.length ? { microskills: [...new Set(skills.map(String))] } : {}), ...(advice.length ? { advice } : {}), at: placeOf() ?? { line: 1, col: 1 } };
+      ...(Array.isArray(shows) && shows.some((p) => p instanceof AllRef) ? { showsAll: shows.flatMap((p) => (p instanceof AllRef ? [p.name] : [])) } : {}), ...(main ? { main } : {}), ...(wait ? { wait } : {}), ...(v.tells === true ? { tells: true as const } : {}), ...(only || (ais.length && shut()) ? { sees: "only" as const } : {}), ...(team ? { team: team.all, says: team.says, ...(team.enough ? { enough: team.enough } : {}) } : {}), ...(skills.length ? { microskills: [...new Set(skills.map(String))] } : {}), ...(advice.length ? { advice } : {}), at: placeOf() ?? { line: 1, col: 1 } };
     if (known(id)) bad(`does: ${label} is there already. Two squares of one participant need different words.`); else put(q, ais);
     const on = (kind: "call" | "give", key: "asks" | "checks") => (fn: unknown) => {
       if (typeof fn !== "function") return bad(`${kind === "call" ? "onCall" : "onGive"} takes a function; got ${quote(fn)}.`);
@@ -411,13 +412,14 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
     ai: aiIn(s, undefined, "block"),
     /** Several AIs do one thing together. */
     team: (list: unknown, o?: unknown) => {
-      const where = "block.team", v = options(o, ["gives", "messages"], where), refs = (Array.isArray(list) ? list : []).filter((x): x is AiRef => x instanceof AiRef), all = refs.map((x) => x.name);
+      const where = "block.team", v = options(o, ["gives", "messages", "enough"], where), refs = (Array.isArray(list) ? list : []).filter((x): x is AiRef => x instanceof AiRef), all = refs.map((x) => x.name);
       if (!Array.isArray(list) || all.length !== list.length || new Set(all).size !== all.length || all.length < TEAM[0] || all.length > TEAM[1])
         bad(`${where}: the first word is a list of ${TEAM.join(" to ")} different participants, the values that block.ai(...) returned: block.team([anna, vera]).`);
       const gives = v.gives === undefined ? all[0] : v.gives instanceof AiRef ? v.gives.name : "";
       if (v.gives !== undefined && !all.includes(gives)) bad(`${where}: gives is the one of the team who hands over the common result; got ${what(v.gives)}.`);
       if (v.messages !== undefined && !(Number.isInteger(v.messages) && Number(v.messages) >= all.length && Number(v.messages) <= 60)) bad(`${where}: messages is how many of them one call may take at most, from one for each to 60; got ${quote(v.messages)}.`);
-      return { does: does(gives, refs.map((x) => x.ai), { all: [gives, ...all.filter((n) => n !== gives)], says: Number(v.messages ?? SAYS) }) };
+      if (v.enough !== undefined && !(Number.isInteger(v.enough) && Number(v.enough) >= 1 && Number(v.enough) < all.length)) bad(`${where}: enough is how many of them do when the others are at their usage limits, from 1 to ${all.length - 1}; got ${quote(v.enough)}.`);
+      return { does: does(gives, refs.map((x) => x.ai), { all: [gives, ...all.filter((n) => n !== gives)], says: Number(v.messages ?? SAYS), ...(v.enough !== undefined ? { enough: Number(v.enough) } : {}) }) };
     },
     arrow: arrowOf(s, start, end, "block"),
     stage: stageIn(),

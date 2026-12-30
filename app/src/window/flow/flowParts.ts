@@ -203,6 +203,7 @@ export function givensView(id: string, page: HTMLElement, api: FlowPartsApi, s: 
     one.append(h("div", "flow-by", [...(all.length > 1 ? [t("flow.round", { no: g.round })] : []), ...(q ? [q.team?.join(" + ") || (q.code ? "Focus" : q.each ? q.what : q.expert ? t("flow.expert") : q.who) || t(g.term ? "flow.byTerm" : "chat.you")] : []), clock(g.at)].join(" · ")));
     if (p.content.hidden && !over) { one.append(h("div", "flow-none", t("flow.hidden"))); box.append(one); continue; }
     for (const x of g.unadvised ?? []) one.append(h("div", "flow-by flow-xnone", `${t("flow.xNoAdvice")}: ${x.why}`));
+    if (g.absent) one.append(h("div", "flow-by flow-xnone", t("flow.absent", { who: g.absent.join(", ") })));
     if (g.text) one.append(h("div", "flow-text", g.text));
     if (g.along?.length) one.append(fileTiles(id, page, api, g.along));
     if (g.files.length) one.append(fileTiles(id, page, api, g.files, g.fresh, packOf(s, g, givens)), ...[seeRow(id, page, api, g, givens)].filter((x) => !!x));

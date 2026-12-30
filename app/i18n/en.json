@@ -1366,6 +1366,8 @@
   "flow.stuck": "Workflow \"{name}\": {square} - stuck. {why}",
   "flow.stuckOnly": "(The step is closed: it sees only what it is handed. Do not tell it where the material comes from, what was before it or what others were told.)",
   "flow.limit": "Workflow \"{name}\": {who} is at its usage limit until {time}",
+  "flow.spared": "Workflow \"{name}\": {who} is at the usage limit, \"{square}\" goes on without",
+  "flow.absent": "Without {who}: could not take part",
   "flow.yourTurn": "Workflow \"{name}\" waits for you: {square}",
   "flow.programStopped": "The program of {who} stops again and again.",
   "flow.silent": "The turn ended with nothing given; a reminder did not help.",

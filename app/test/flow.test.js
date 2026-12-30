@@ -2043,6 +2043,32 @@ test("a remark beside an empty decision is not the work: of a thing the model go
   assert.deepEqual(files, ["{\"a\":1}"]);
 });
 
+test("enough: a team goes on by itself without one who is at the limit for long, the parcel says who was missing; tells: the one who leads is woken when the user's square opens", async () => {
+  const t = addTab("enough1", [["m1", "claude", "John"]]), limit = (s) => instead("members/autopause", "overSoft", () => (m) => (m.worker?.as === "Bob" ? [{ kind: "week", pct: 99, resets: Date.now() / 1000 + s }] : []), () => (async () => {
+    const l = await run.startRun(t, "Judges", "m1", { text: "x", files: [] }), n = l.r.no, of = (x) => t.workers.findLast((m) => m.worker.as === x);
+    await turn();
+    await given(t.id, of("Ann"), l.r.calls[0].id, { parcel: "Text", text: "v1" });
+    await turn();
+    return { l, n, of };
+  })());
+  fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Judges.ts"), `export default (flow) => {
+  const block = flow.block("Judges"), task = block.input("Task", { text: true }), text = block.parcel("Text", { text: true }), told = block.parcel("Told", { text: true }), ok = block.parcel("Ok");
+  const writes = block.ai("codex", { name: "Ann", prompt: "a" }).does("writes"), judge = block.team([block.ai("claude", { name: "Bob", prompt: "b" }), block.ai("gemini", { name: "Cid", prompt: "c" })], { enough: 1 }).does("judge"), reads = block.person.does("reads", { tells: true });
+  block.arrow(block.start, writes, task); block.arrow(writes, judge, text); block.arrow(judge, reads, told); block.arrow(reads, block.end, ok);
+};`);
+  const short = await limit(300); // it is back in five minutes: that is waited for
+  assert.deepEqual([short.l.r.calls.at(-1).state, short.l.r.calls.at(-1).trouble?.k, short.l.r.calls.at(-1).without], ["waiting", "limit", undefined]);
+  run.stopRun(t.id, "m1");
+  const { l, of } = await limit(9000), c = l.r.calls.at(-1);
+  assert.deepEqual([c.state, c.trouble, c.without], ["open", undefined, ["Bob"]]);
+  assert.match(await given(t.id, of("Cid"), c.id, { parcel: "Told", text: "fine" }), /^Taken/);
+  await turn();
+  assert.deepEqual(l.r.givens.at(-1).absent, ["Bob-1"]);
+  assert.ok(main("chat/chatState").tabState(t.id).msgs.some((m) => /reads/.test(m.text) && m.to?.includes("m1") && !m.quiet));
+  run.stopRun(t.id, "m1");
+});
+
 test("of a team that speaks blind first each has one word, and it says something; one at its limit before the call began is left out", async () => {
   const t = addTab("blind1", [["m1", "claude", "John"]]);
   fs.mkdirSync(places.tabRoot(t.home), { recursive: true });

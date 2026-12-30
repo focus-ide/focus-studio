@@ -816,8 +816,21 @@ function tellStuck(l: Live, c: FlowCall) {
   if (paused(l)) l.unheard.add(c.id); else l.unheard.delete(c.id);
   tell(l, "flow.stuck", { square: squareName(l, c), why: `${why.length > 700 ? `${why.slice(0, 699)}…` : why}${only(l, c) ? ` ${tr("flow.stuckOnly")}` : ""}` });
 }
+/** So long (seconds) a team waits for one of its own at the limit, when the scheme says that the others do. */
+const SPARE_S = 600;
+/** Those of a team without whom a call goes on: at their limits for long, while enough of the others are left (block.team, enough). at: one who is known to be. */
+function spared(l: Live, c: FlowCall, all: Member[], at?: { m: Member; till: number }): Member[] {
+  const enough = squareOfCall(l, c).enough, now = Date.now() / 1000;
+  if (!enough) return [];
+  const out = all.filter((m) => ((m === at?.m ? at.till : heldTill(m)) ?? 0) - now > SPARE_S);
+  if (!out.length || all.length - out.length < enough) return [];
+  tell(l, "flow.spared", { who: out.map(inWords).join(", "), square: squareName(l, c) }, { quiet: true });
+  return out;
+}
 function held(l: Live, c: FlowCall, m: Member, till: number) {
   if (c.trouble?.k === "limit") return;
+  const out = l.asks.has(c.id) ? spared(l, c, castNow(l, c), { m, till }) : [];
+  if (out.length) { log(`workflow [${l.tab.id}]: ${goWithout(l, c, out.map(as), "")}`); save(l); show(l.tab.id); return; }
   const time = autoWhen(till, uiLang());
   tell(l, "flow.limit", { who: inWords(m), time }, { quiet: true });
   trouble(l, c, "limit", time, m);
@@ -835,7 +848,7 @@ function step(l: Live) {
     c.place = undefined;
     /** There are places for it; else it asks for them from now on, or as it did. */
     const placed = () => { const no = hinders(l, c, since, beside); if (no) c.place = { ...no, since: since ?? Date.now() }; return !no; };
-    if (!who) { Object.assign(c, { state: "open", askedAt: Date.now() }); tell(l, "flow.yourTurn", { square: squareName(l, c) }, { quiet: true }); continue; }
+    if (!who) { Object.assign(c, { state: "open", askedAt: Date.now() }); tell(l, "flow.yourTurn", { square: squareName(l, c) }, { quiet: !squareOfCall(l, c).tells }); continue; }
     if (l.asks.has(c.id) || c.trouble?.k === "failed") continue;
     const failed = (a: Ask) => (e: unknown) => {
       if (l.r.state !== "running" || l.asks.get(c.id) !== a) return;
@@ -867,7 +880,10 @@ function step(l: Live) {
       void compute(l, c, a).catch(failed(a));
       continue;
     }
-    const all = allOf(l, c).map((n) => workerOf(l, c, n)), over = all.find((m) => heldTill(m));
+    let all = allOf(l, c).map((n) => workerOf(l, c, n));
+    const out = spared(l, c, all);
+    if (out.length) { c.without = [...(c.without ?? []), ...out.map(as)]; c.trouble = undefined; all = all.filter((m) => !out.includes(m)); }
+    const over = all.find((m) => heldTill(m));
     if (!all.every(free)) continue; // their turns' end comes back here
     if (over) { held(l, c, over, heldTill(over)!); continue; }
     const made = madeCalls(l);
@@ -1596,7 +1612,7 @@ async function take(l: Live, c: FlowCall | undefined, g: Pick<Gift, "term" | "by
     while (!no && l.coming.size) { await Promise.allSettled([...l.coming]); no = over(); }
     // from here to the giving nothing is waited for: no word and no other parcel comes in between
     if (!no && o.who !== undefined) no = late(l, c, o.who) || notAgreed(l, c) || notHeard(l, c);
-    if (!no && o.who !== undefined) Object.assign(gift, unadvised(squareOf(p.s, c.square)!, c));
+    if (!no && o.who !== undefined) Object.assign(gift, unadvised(squareOf(p.s, c.square)!, c), c.without?.length ? { absent: c.without.map((n) => shownAs(l, n)) } : {});
     if (!no) {
       gift = entered(l.s, l.r, p, c, gift, o.who !== undefined ? c.basis?.[o.who] : o.by ? c.basis?.[o.by] : o.program ? c.basis?.[CODE] : undefined);
       if (squareOf(p.s, c.square)!.gate) { gift.parcel = gateWay(l.s, l.r, p, c, gift).parcel; no = refusal(p.s, p.r, c, gift); }

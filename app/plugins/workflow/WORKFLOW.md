@@ -76,7 +76,7 @@ block.input(name, content?): Parcel             // one; what workflow_start must
 block.parcel(name, content?): Parcel            // default: the name alone, a bare "Good"
 block.review(name, { of, files?, kind? }): Parcel   // what is said of a work: words, and remarks one by one, see "The case"
 block.ai(kind, { name, prompt, model?, effort?, tier?, memory?, allow?, mcp? }): Participant   // kind: "claude" | "codex" (ChatGPT) | "gemini"; stage.ai and one.ai: one that lives in a stage or in one thing of a "for each", see "Where an AI lives"
-block.team([a, b, ...], { gives?, messages? }): Participant   // 2 to 6 AIs that do a square together, see "Together"
+block.team([a, b, ...], { gives?, messages?, enough? }): Participant   // 2 to 6 AIs that do a square together, see "Together"
 block.person: Participant                       // the user
 block.code.does(what, { run })                  // a square without an AI: your code; or { command, exit, in?, timeout? }: a program; or { tool, files, set?, fault, pass }: one of the precise tools of Focus
 block.code.reviews(what, { gives, tool | command | run })   // a program that only says what it found; an AI judges it, see "The case"
@@ -153,6 +153,8 @@ The file has one `export default (flow) => { ... }`: no `import`, not `async`. I
   bare "Good" comes: what is it about? An AI's square needs it for what it should have at hand again, such as the task and its own last work.
   What is older than the work it stands beside is marked as from an earlier round. `block.all(reply)` in `shows` puts everything given under that name there, not the last alone;
   what is chosen there is chosen from the newest.
+- The one who leads is told of an open square of the user's only for the record. Does the scheme want something of it there (to lay the pictures side by side, to say what to look at)? `block.person.does("Accepts", { shows: [model], tells: true })`
+  wakes it when the square opens. What it is to do then stands in the task or in the words of the template.
 - The user may be away: `block.person.does("Accepts", { shows: [patch], wait: "12h", then: later })`: without an answer for so long the bare parcel [later] goes on by itself. Their square shows how much time is left and what goes then. Once they have begun to answer (words, a file, a choice that is not sent yet) the time stands still. What the time decided is told as that, not as their word.
 - What the user has written, marked on a picture or attached at their square goes along with any button they press, a bare parcel too: its `text` and the files beside it reach the next participants as the user's words.
 
@@ -466,6 +468,8 @@ const talks = critics.does("discuss the sketch", { shows: [task, sketch] });
   the others look at them and say in the chat what is to be changed.
 - The one who gives says in the chat what it is going to give; the parcel is taken once each of the others has agreed, or when the `messages` of the call are used up (20 without it; from one for each to 60): then its text says
   where they differ. A word of the user in that chat sets the agreement back: they agree anew. Focus tells them all this, and that nobody takes a part.
+- `enough: 1`: so many of them do when the others are at their usage limits for more than ten minutes. The call goes on without those by itself, and everybody who gets the parcel reads who was missing. Without it the call waits until
+  the limit renews or the one who leads says `without`. Right for judges, where one pair of eyes now is better than two in three hours; not where the work needs all of them.
 - **The prompts give nobody a part or a side of the task.** They may differ in experience and in temper, never in the share of the work; the task and what to look at is the same for all, best the same text (a const). Against mere
   nodding: each says an opinion of their own with a reason on every point before agreeing, and agrees only after having looked at the whole result.
 
@@ -628,7 +632,7 @@ const builds = block.code.does("builds the page", {
   nothing. Those at work read it at once, and nothing made without knowing it is taken; the others read it with their next call. `item`: one thing of a "for each". `allow`: the numbers of the remarks (`workflow_state` lists them) they let be with these words; for what a gate found that is the only way but mending. What the words mean you say, Focus only looks whether the user wrote
   them; the user sees in the chat which remarks you named. An interrupted run is told only when `runs` names it. Do not
   make a number of a soft word.
-- You are woken when the run ends, is stopped or a call stands. Then the reason says what to do:
+- You are woken when the run ends, is stopped or a call stands, and when a square of the user's opens that says `tells: true`: get ready what the scheme or the task wants for it. Then the reason says what to do:
   - the participant cannot go on or gave nothing: `workflow_answer(call, text)` tells it how to go on. Participants are told to ask you for whatever they miss or do not understand, and they see only their calls: a thing from another tab, an earlier
     version, what the user meant. Find it yourself and answer with the full paths of the files (`text`), or put them into the folder of the call; ask the user only when you cannot find it;
   - some of a team cannot work now (a limit) or say nothing, and waiting makes no sense: `workflow_answer(call, without: ["Max"])` goes on without them;

@@ -24,14 +24,15 @@ export interface FlowAi {
  *  call. asks, checks: the scheme's own code runs before the call and on what was given.
  *  showsAll: parcels put before it with everything given under their names; wait: the user did not answer for so long, then this parcel goes.
  *  stage: the part of the work it belongs to, the innermost one; of a square inside of a "for each" that of the whole.
- *  team: it is done by several AIs that talk it over in the square's chat, who among them gives the parcel; says: so many messages of AIs a call may have there.
+ *  team: it is done by several AIs that talk it over in the square's chat, who among them gives the parcel; says: so many messages of AIs a call may have there; enough: so many of them do when the others are at their limits for long.
  *  gate: a check whose findings are facts (it does not build, a test fails): with one of them open the work goes back to its author, else on; Focus says which, not the program.
  *  blind: the first word of each of the team is seen by the others only when all have said theirs.
  *  sees: "only" - its AIs are handed what came and what is in shows, and what the user says to this very square; of the rest of the run they are told nothing (main/flow/apart.ts).
+ *  tells: of the user's square, the one who leads is woken when it opens, not only told for the record.
  *  main: of the user's square, the parcel it is about: shown first and large; without it the window finds it itself (window/flow/flowOutcome.ts).
  *  expert: it is done by this expert (who: "expert"): it is handed what came and what is in shows, thinks it over and gives one parcel of words.
  *  advice: whom its AIs may ask on the way; must: without the answer to a question put in this very call nothing is taken. */
-export interface FlowSquare { id: string; who: string; what: string; shows: string[]; stage?: string; main?: string; team?: string[]; says?: number; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; showsAll?: string[]; wait?: { ms: number; then: string }; gate?: { back: string; on: string }; blind?: true; sees?: "only"; /** What its AIs are handed with every call, by name (microskills.ts). */ microskills?: string[]; expert?: string; /** ... in so many minutes at most. */ minutes?: number; advice?: { expert: string; must?: true }[]; at: FlowAt }
+export interface FlowSquare { id: string; who: string; what: string; shows: string[]; stage?: string; main?: string; team?: string[]; says?: number; enough?: number; tells?: true; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; showsAll?: string[]; wait?: { ms: number; then: string }; gate?: { back: string; on: string }; blind?: true; sees?: "only"; /** What its AIs are handed with every call, by name (microskills.ts). */ microskills?: string[]; expert?: string; /** ... in so many minutes at most. */ minutes?: number; advice?: { expert: string; must?: true }[]; at: FlowAt }
 /** A square that does its own small scheme for each thing (who: "each"): of - the parcel whose files, or lines of text, are the things; item - what
  *  the inner scheme calls one of them, its input; atOnce: so many side by side; all: the parcel with what came out of every one, in order. */
 export interface FlowEach { of: string; item: string; atOnce: number; all: string; scheme: FlowScheme }
@@ -79,7 +80,9 @@ export interface FlowPut { path: string; sec?: number; frames?: string[]; sound?
 export interface FlowGiven { no: number; parcel: string; from: string; call?: number; text: string; files: FlowFile[]; round: number; at: number; fresh?: number[]; parts?: FlowPart[]; along?: FlowFile[]; of?: number;
   term?: true; by?: string; quote?: string; word?: number; basis?: number; points?: FlowRemark[]; checked?: FlowChecked[]; missed?: true | string; ord?: number;
   /** Its square had to ask these experts, and there was no answer to be had: why. */
-  unadvised?: { expert: string; why: string }[] }
+  unadvised?: { expert: string; why: string }[];
+  /** Those of a team who did not take part: they were at their limits, or said nothing. */
+  absent?: string[] }
 /** A question put to an expert in a call. no: its number among the tab's consultations, 0: it was not even taken; expert: as the scheme names it; by: the seat of the AI that asked, none - the step is the expert's own.
  *  asked: no answer yet; answered: it is there, the one who asked has not read it; heard: it has; none: there is none, why. */
 export interface FlowAsked { no: number; expert: string; by?: string; at: number; state: "asked" | "answered" | "heard" | "none"; why?: string }

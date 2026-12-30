@@ -1366,6 +1366,8 @@
   "flow.stuck": "Workflow «{name}»: {square} — стоит. {why}",
   "flow.stuckOnly": "(Шаг закрытый: он видит только переданное. В ответе не говорите, откуда материал, что было до него и что сказано другим.)",
   "flow.limit": "Workflow «{name}»: {who} на лимите до {time}",
+  "flow.spared": "Workflow «{name}»: {who} на лимите, «{square}» идёт дальше без него",
+  "flow.absent": "Без участия: {who}",
   "flow.yourTurn": "Workflow «{name}» ждёт вас: {square}",
   "flow.programStopped": "Программа {who} снова и снова останавливается.",
   "flow.silent": "Ход закончен, но ничего не отдано; напоминание не помогло.",

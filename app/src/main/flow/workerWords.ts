@@ -87,7 +87,7 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block:
 
 const files = (list: FlowFile[], fresh?: number[]) => list.map((f, i) => `  ${i + 1}. ${f.role ? `${f.role}: ` : ""}${f.path}${f.size ? "" : " (a folder: read in it what you need, change nothing)"}${fresh?.includes(i + 1) ? " (new)" : ""}`).join("\n");
 const from = (s: FlowScheme, g: FlowGiven) => (g.from === "start" ? "the task" : `from ${doneBy(squareOf(s, g.from) ?? { who: "" }) || "the user"}, round ${g.round}`);
-const parcel = (s: FlowScheme, g: FlowGiven) => `[${g.parcel}], ${from(s, g)}${g.unadvised ? ` (it had to be made with the advice of ${g.unadvised.map((x) => `${x.expert}, but there was none: ${x.why}`).join("; ")})` : ""}${textOf(g) ? `:\n${textOf(g)}` : ""}${g.files.length ? `\n  files${g.fresh ? ", only the new ones have changed" : ""}:\n${files(g.files, g.fresh)}` : ""}`;
+const parcel = (s: FlowScheme, g: FlowGiven) => `[${g.parcel}], ${from(s, g)}${g.unadvised ? ` (it had to be made with the advice of ${g.unadvised.map((x) => `${x.expert}, but there was none: ${x.why}`).join("; ")})` : ""}${g.absent ? ` (made without ${g.absent.join(", ")}, who could not take part)` : ""}${textOf(g) ? `:\n${textOf(g)}` : ""}${g.files.length ? `\n  files${g.fresh ? ", only the new ones have changed" : ""}:\n${files(g.files, g.fresh)}` : ""}`;
 const arrowOf = (s: FlowScheme, c: FlowCame): FlowArrow | undefined => s.arrows.find((a) => a.id === c.arrow);
 
 const KIND: Record<MemberKind, string> = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
