@@ -15,9 +15,11 @@
 .way-ic { flex: none; width: 34px; height: 16px; overflow: visible; fill: none; stroke: var(--way); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .way-line { opacity: .5; stroke-dasharray: 1.5 3.5; }
 .way-from, .way-to { opacity: .7; }
-.way-dot { fill: var(--way); stroke: none; animation: way-go 1.3s cubic-bezier(.6, 0, .3, 1) infinite; }
+.way-dot { fill: var(--way); stroke: none; }
+/* only while it is seen: the page would be laid out anew in every frame for a hidden one, too */
+.way.on .way-dot { animation: way-go 1.3s cubic-bezier(.6, 0, .3, 1) infinite; }
 .way-ok { opacity: 0; stroke: var(--ok); stroke-width: 2.2; stroke-dasharray: 20; stroke-dashoffset: 20; }
-.way.done .way-dot { animation: none; }
+.way.on.done .way-dot { animation: none; }
 .way.done :is(.way-line, .way-from, .way-to, .way-dot) { opacity: 0; transition: opacity .15s; }
 .way.done .way-ok { opacity: 1; stroke-dashoffset: 0; transition: stroke-dashoffset .3s .1s ease-out; }
 @keyframes way-go { 0% { transform: none; opacity: 0; } 12% { opacity: 1; } 78% { transform: translateX(25px); opacity: 1; } 100% { transform: translateX(25px); opacity: 0; } }
@@ -37,7 +39,7 @@
 .way-over:has(.way.on.waits) { height: auto; padding: 10px 14px 4px; }
 .way-over .way.waits { position: relative; top: 0; max-width: 100%; flex-wrap: wrap; justify-content: flex-end; pointer-events: auto; }
 .way-over .way.waits .way-words { flex: 1 1 260px; }
-.way.waits .way-dot { animation: none; }
+.way.on.waits .way-dot { animation: none; }
 .way-over .way.waits .way-first { display: block; white-space: normal; overflow-wrap: anywhere; }
 .way-over .way.waits .way-text { white-space: normal; }
 .way-over .way.waits .way-more { margin-left: 5px; font-size: 13px; color: var(--text); }
@@ -56,4 +58,4 @@
 .gp-stack { transition: opacity .2s; }
 .files.moving .gp-stack { opacity: .45; pointer-events: none; }
 
-@media (prefers-reduced-motion: reduce) { .way-dot { animation: none; transform: translateX(12px); } }
+@media (prefers-reduced-motion: reduce) { .way.on .way-dot { animation: none; transform: translateX(12px); } }

@@ -17,6 +17,9 @@ const BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 const WHY = { closed: "alarm.whyClosed", tab: "alarm.whyTab", asleep: "alarm.whyAsleep" } as const;
 /** From the window to the edges of Focus (points); how long a line opens (ms, styles/alarms.css). */
 const EDGE = 8, UNFOLD_MS = 210;
+/** When the window is drawn once unseen: so long after the first tab, and after each opening of it; its line folds again in the middle (ms). */
+const WARM_AFTER = 4000, WARM_NOW = 60, WARM_MS = 600;
+let warmed = false;
 
 export class Alarms implements AlarmHost {
   /** The clock above the chat (at the right end of the AIs' bar). */
@@ -44,6 +47,19 @@ export class Alarms implements AlarmHost {
     this.add.append(t("alarm.new"));
     this.add.addEventListener("click", () => void api.alarmNew(id).then((aid) => { this.opening = aid ?? ""; this.openNew(); }));
     void api.alarmsGet(id).then((l) => this.set(l)).catch(() => undefined);
+    if (!warmed) { warmed = true; window.setTimeout(() => this.warm(), WARM_AFTER); }
+  }
+  /** Draws the window with a line that unfolds and folds, too faint to be seen: what the graphics card needs for it is made ready now, not at the person's
+   *  click, which would stop for half a second. Among other programs that draw much it forgets that again: so at each opening. */
+  private warm() {
+    const box = h("div", "alarm-pop"), rows = (["say", "pause"] as const).map((act, i) => new AlarmRow(this, { id: "", secs: 3600, act, text: "", wake: true, warn: true, who: [], ...(i ? {} : { at: Date.now() + 3600_000 }) }));
+    box.inert = true;
+    box.style.cssText = "left: 0; top: 0; opacity: .004; pointer-events: none";
+    box.append(...rows.map((r) => r.el), this.add.cloneNode(true));
+    document.body.append(box);
+    rows[0].open();
+    window.setTimeout(() => rows[0].close(), WARM_MS / 2);
+    window.setTimeout(() => box.remove(), WARM_MS);
   }
 
   get(aid: string): AlarmInfo | undefined { return this.list.find((a) => a.id === aid); }
@@ -75,6 +91,7 @@ export class Alarms implements AlarmHost {
     document.addEventListener("keydown", this.key);
     window.addEventListener("resize", this.place);
     window.addEventListener("blur", this.left);
+    window.setTimeout(() => { if (this.box) this.warm(); }, WARM_NOW);
     void startChoices(this.api).then((c) => { // what is on the computer may have changed since
       this.installed = KINDS.filter((k) => c.installed[k]).flatMap(picksOf);
       for (const r of this.rows.values()) if (r.opened) r.more();
