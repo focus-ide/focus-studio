@@ -85,6 +85,18 @@ function dominators(arrows: Arrows, points: string[]): Map<string, Set<string>> 
   return dom;
 }
 
+/** Whether two squares, neither of which stands above the other, can really be at work at once: from the last square both must go through one parcel has to lead to them by two arrows. Where it gives either the one
+ *  parcel or the other (a button, a judge's choice), only one of them is called. */
+export function atOnce(s: FlowScheme): (a: string, b: string) => boolean {
+  const all = withThen(s.arrows.filter((x) => !x.context)), dom = dominators(all, s.squares.map((q) => q.id));
+  return (a, b) => {
+    const both = [...(dom.get(a) ?? [])].filter((x) => dom.get(b)?.has(x)), last = both.sort((x, y) => (dom.get(y)?.size ?? 0) - (dom.get(x)?.size ?? 0))[0];
+    if (!last || last === a || last === b) return true;
+    const from = all.filter((x) => x.from === last), to = (x: FlowArrow, y: string) => x.to === y || reach(all.filter((z) => z.from !== last), x.to).has(y);
+    return from.some((x) => to(x, a) && from.some((y) => y !== x && y.parcel === x.parcel && to(y, b)));
+  };
+}
+
 /** The valve's way to `then` is an arrow too (thenOf: of which one). */
 type Way = FlowArrow & { thenOf?: FlowArrow };
 export const withThen = (arrows: FlowArrow[]): Way[] =>

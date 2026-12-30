@@ -7,7 +7,7 @@ import type { FlowAi, FlowAt, FlowBuild, FlowCall, FlowCode, FlowContent, FlowFa
 import type { MemberKind } from "../../tabTypes";
 import type { Report } from "../tools/toolReport";
 import { failures } from "./failures";
-import { above, checkedBy, CODE, doneBy, EACH, EXPERT, judgesWork, leapt, markBack, MINUTES, placesOf, reach, stagesAround, wakersOf, withThen } from "./graph";
+import { above, atOnce, checkedBy, CODE, doneBy, EACH, EXPERT, judgesWork, leapt, markBack, MINUTES, placesOf, reach, stagesAround, wakersOf, withThen } from "./graph";
 
 /** What the scheme's code is told of a call, and what it may say to it. */
 export interface CallView { id: number; n: number; came: FlowGiven[]; last(parcel: unknown): FlowGiven | undefined; all(parcel: unknown): FlowGiven[]; /** Of the last finished run of this workflow in the tab. */ before(parcel: unknown): FlowGiven | undefined }
@@ -519,7 +519,7 @@ function whole(s: FlowScheme, around?: FlowScheme): FlowFault[] {
   const up = new Map(s.squares.map((q) => [q.id, new Set(above(s, q.id))]));
   for (const q of s.squares) if (q.code?.join) out.push(...unlikeWork(s, q, up, !!around));
   if (out.some((f) => !f.warn)) return out;
-  const beside = (a: string, b: string) => a !== b && !up.get(a)!.has(b) && !up.get(b)!.has(a);
+  const once = atOnce(s), beside = (a: string, b: string) => a !== b && !up.get(a)!.has(b) && !up.get(b)!.has(a) && once(a, b);
   for (const a of withThen(s.arrows)) if (a.to === "end") {
     const cut = s.squares.filter((q) => beside(a.from, q.id));
     if (cut.length) out.push({ ...a.at, warn: true, text: `[${a.parcel}] ends the run while ${cut.map(label).join(", ")} may still be at work: that work is cut off. Lead both ways into one square first if it matters.` });

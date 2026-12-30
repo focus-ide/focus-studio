@@ -2277,6 +2277,14 @@ test("the scheme with a gate in the help is one that is taken as it stands", () 
   assert.deepEqual(build(text, "Catalogue", "workflow/runs/1/folder").faults, []);
 });
 
+test("a step only one button leads to is not told to be at work beside the end; one that is called together with it is", () => {
+  const of = (more) => build(`export default (flow) => { const block = flow.block("B"), a = block.input("A", { text: true }), p = block.parcel("P", { text: true }), w = block.parcel("W", { text: true }), ok = block.parcel("Ok"), n = block.parcel("N", { text: true });
+    const ai = block.ai("codex", { name: "X", prompt: "x" }), makes = ai.does("makes"), mends = ai.does("mends"), sees = block.person.does("sees");
+    block.arrow(block.start, makes, a); block.arrow(makes, sees, p); block.arrow(sees, block.end, ok); ${more} };`).faults.filter((f) => /cut off/.test(f.text)).length;
+  assert.equal(of("block.arrow(sees, mends, w); block.arrow(mends, makes, n);"), 0);
+  assert.equal(of("block.arrow(makes, mends, p); block.arrow(mends, block.end, n);"), 2);
+});
+
 test("the user tells all of the runs beside each other from the window, and lets a remark be as it was in the version they looked at", async () => {
   const t = writing("tell2"), ask = (title) => run.startRun(t, "Notes", "m1", { text: "a note", files: [] }, undefined, { title }), a = await ask("One"), b = await ask("Two"), of = (n) => t.workers.find((m) => m.name === n);
   await turn();
