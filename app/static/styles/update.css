@@ -1,7 +1,7 @@
-/* The small window of an update: its picture, the words on the picture's dark side, the bar. The installer shows the same
+/* The small window of an update: its picture (made small beforehand and a little soft: a browser that shrinks it leaves steps on its thin bright lines), the words on the picture's dark side, the bar. The installer shows the same
    window as a picture and draws its own bar in the place of this one. */
 html, body { margin: 0; height: 100%; overflow: hidden; }
-body { background: linear-gradient(90deg, #07080ce0 0, #07080cb0 42%, #07080c30 75%, #07080c20), linear-gradient(0deg, #07080cb0 0, transparent 45%), url(../update.jpg) 60% 40% / cover #07080c;
+body { background: linear-gradient(90deg, #07080ce0 0, #07080cb0 42%, #07080c30 75%, #07080c20), linear-gradient(0deg, #07080cb0 0, transparent 45%), image-set(url(../update.jpg) 1x, url(../update@2x.jpg) 2x) 60% 40% / cover #07080c;
   font: 14px/1.45 "Segoe UI", system-ui, sans-serif; color: #fff; text-shadow: 0 1px 4px #000a; user-select: none; cursor: default; }
 main { box-sizing: border-box; padding: 26px 28px 24px; }
 header { display: flex; align-items: center; gap: 14px; }
