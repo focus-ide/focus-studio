@@ -89,6 +89,7 @@ SAMPLES = [
            make({"Bag": {**BAG, "mix": ["bars"], "vary": 0.1}, "Pipe": {**PIPE, "colour": "flat", "tint": [150, 150, 150], "metal": 1, "height": "none"}},
                 [{"parts": ["Bag"], "on": "bars", "where": {"up": [10, 30], "ragged": "weave"}}, {"parts": ["Pipe"], "on": "weave", "where": {"edges": [0.2, 0.6]}}], [{"part": "Bag", "on": "weave", "at": [0, 0, 30], "wide": 20, "turn": 30}]), shade="colour"),
     sample("glass has maps of its own", make({"Bag": BAG, "Pipe": {**PIPE, "clear": 0.7, "glow": [20, 60, 90]}}, two=True), name="thing"),
+    sample("glass in one material with the rest", make({"Bag": BAG, "Pipe": {**PIPE, "clear": 0.7}}), "fault", {"mixed": 1}),
     sample("even coats only, no picture at all", make({"Bag": {"on": "enamel", "tint": [200, 30, 30]}, "Pipe": {"on": "enamel", "tint": [230, 230, 220]}}, drawn=False)),
     sample("a part was forgotten", make({"Bag": BAG}), "fault", {"bare": 1}),
     sample("a part that is not there", make({**BOTH, "Strap": BAG}), "fault", {"names": 1}),

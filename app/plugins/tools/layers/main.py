@@ -7,110 +7,135 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
+from away import SRGB, far, sketched, use
 from glb.main import bring, readable
-from plain import VIEWS, Camera, lit, looks, png, straight
+from glbfile import Glb
+from grain import against, alike, crops, kept, regions
+from layout import density
+from pictures import covers, read
+from plain import VIEWS, Camera, lit, png, straight
+from seen import points_a_mm
+from skin import Guide, Skin
 
 WEAR = ("hollow", "rim", "much")
+ROLES = ("model", "before", "was")
 
 
 def run(job):
-    baked = {k: f for f in job.files.get("baked") or [] for k in ("Parts", "Curvature", "AO") if f.endswith(f"_{k}.png")}
-    names = next((json.load(open(f, encoding="utf8")) for f in job.files.get("baked") or [] if f.endswith(".json")), None)
-    with readable(job, "model", "before") as at:
-        now = Skin(bring(at(job.files.model[0])))
-        was = Skin(bring(at(job.files.before[0]))) if job.files.get("before") else None
-    if not now.things:
-        raise ValueError("there is no mesh in the model")
-    guide = Guide(baked) if baked else None
+    baked = {}
+    for f in job.files.get("baked") or []:
+        for k in ("Parts", "Curvature", "AO", "Normal"):
+            if f.endswith(f"_{k}.png"):
+                baked.setdefault(k, []).append(f)
+    names = next((json.load(open(f, encoding="utf-8-sig")) for f in job.files.get("baked") or [] if f.endswith(".json")), None) or {}
+    soft = set(names.pop("*", {}).get("soft", []))
+    names = names if "Parts" in baked else {}
+    with readable(job, *ROLES) as at:
+        now, before, was = (loaded(at(job.files[r][0])) if job.files.get(r) else None for r in ROLES)
+        if not now.things:
+            raise ValueError("there is no mesh in the model")
+        hung = shaded(at(job.files.model[0]))
+    for x in (before, was):
+        if x:
+            x.hide(True)
+    over = {}
+    if job.files.get("masks") and job.files.get("plan"):        # what lay put over the parts, each stuff by its colour
+        with open(job.files.plan[0], encoding="utf-8-sig") as f:
+            over = covers(json.load(f))
+        baked["Masks"] = job.files.masks
+    guide = Guide(baked, [m.name for m, *_ in now.mats]) if baked else None
     cam = Camera(now.points(), job.out, job.set.size)
-    if was:
-        was.hide(True)
-    seen = measure(now, was, guide, cam)
-    counted(job, seen, names if "Parts" in baked else None)
-    worn(job, seen, was, baked)
+    seen = measure(now, before, guide, cam)
+    counted(job, seen, names, over)
+    worn(job, seen, before, baked, names, soft)
+    dark(job, now, cam, seen, hung)
+    grain(job, now, was, guide, names)
+    away(job, now, cam, guide, names)
     show(job, now, cam, seen if "AO" in baked or "Curvature" in baked else None)
 
 
-class Skin:
-    """The materials of a model, each with a lamp of its own that can show one map alone."""
-    def __init__(self, objects):
-        self.things = [o for o in objects if o.type == "MESH"]
-        self.mats = []
-        for o in self.things:
-            if not o.data.materials:
-                o.data.materials.append(bpy.data.materials.new("none"))
-            for slot in o.material_slots:
-                slot.material = slot.material or bpy.data.materials.new("none")
-        for m in {s.material for o in self.things for s in o.material_slots}:
-            m.use_nodes = True
-            n, links = m.node_tree.nodes, m.node_tree.links
-            body = next((x for x in n if x.type == "BSDF_PRINCIPLED"), None) or n.new("ShaderNodeBsdfPrincipled")
-            out = next((x for x in n if x.type == "OUTPUT_MATERIAL"), None) or n.new("ShaderNodeOutputMaterial")
-            glow = n.new("ShaderNodeEmission")
-            self.mats.append((m, n, links, body, out, glow))
-
-    def points(self):
-        return np.array([(o.matrix_world @ v.co)[:] for o in self.things for v in o.data.vertices])
-
-    def hide(self, off):
-        for o in self.things:
-            o.hide_render = off
-
-    def wear(self, what, guide=None):
-        """what: all, colour, maps (smoothness, metal, curvature), guide (parts), shade (openness), relief."""
-        for m, n, links, body, out, glow in self.mats:
-            for l in list(glow.inputs[0].links):
-                links.remove(l)
-            links.new((body if what == "all" else glow).outputs[0], out.inputs[0])
-            if what == "colour":
-                feed(links, body.inputs["Base Color"], glow.inputs[0])
-            elif what == "relief":
-                half = n.new("ShaderNodeVectorMath")
-                half.operation = "MULTIPLY_ADD"
-                half.inputs[1].default_value = half.inputs[2].default_value = (0.5, 0.5, 0.5)
-                bent = body.inputs["Normal"].links
-                links.new(bent[0].from_socket if bent else n.new("ShaderNodeNewGeometry").outputs["Normal"], half.inputs[0])
-                links.new(half.outputs[0], glow.inputs[0])
-            elif what == "maps":
-                join, less = n.new("ShaderNodeCombineColor"), n.new("ShaderNodeMath")
-                less.operation = "SUBTRACT"
-                less.inputs[0].default_value = 1
-                feed(links, body.inputs["Roughness"], less.inputs[1])
-                links.new(less.outputs[0], join.inputs[0])
-                feed(links, body.inputs["Metallic"], join.inputs[1])
-                if guide and "Curvature" in guide.maps:
-                    links.new(guide.node(n, "Curvature"), join.inputs[2])
-                links.new(join.outputs[0], glow.inputs[0])
-            elif what in ("Parts", "AO"):
-                links.new(guide.node(n, what), glow.inputs[0])
+def loaded(path):
+    there = {x.name for some in (bpy.data.objects, bpy.data.materials) for x in some}
+    return Skin(bring(path), there)
 
 
-def feed(links, socket, to):
-    if socket.links:
-        links.new(socket.links[0].from_socket, to)
+def shaded(path):
+    """The materials of the file as it is that lack their shade; None: such a file cannot say it."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in (".glb", ".gltf"):
+        return None
+    j = Glb(path).j if ext == ".glb" else json.load(open(path, encoding="utf-8-sig"))
+    mats, used = j.get("materials", []), {p.get("material", -1) for m in j.get("meshes", []) for p in m["primitives"]}
+    return [mats[i].get("name", str(i)) if i >= 0 else "-" for i in sorted(used) if i < 0 or mats[i].get("occlusionTexture", {"strength": 0}).get("strength", 1) == 0]
+
+
+def dark(job, skin, cam, seen, hung):
+    """Is the shade in the hand-over itself, and does it do anything? Two sides under an even sky, without it and with it."""
+    if hung is None:
+        job.unchecked("shade", "noShade")
+    elif hung:
+        job.find("shade", n=len(hung), vars={"names": ", ".join(hung[:8])})
+    elif np.ptp(np.percentile(seen["shade"], (1, 99))) < 0.03:
+        job.find("shade", say="shade.blank", shot="shade.png")
+    if not job.set.lamps:
+        return
+    row = []
+    for v in job.set.views[:2]:
+        cam.turn(VIEWS[v])
+        a = {}
+        for k in ("colour", "relief", "shade"):
+            skin.wear(k)
+            a[k] = cam.shot(4)
+        sky = 0.7 + 0.3 * (straight(a["relief"]) @ cam.axes.T)[..., 1:2]
+        for shade in (1, a["shade"][..., :1]):
+            row += [on_ground(np.dstack([a["colour"][..., :3] * sky * shade, a["colour"][..., 3]]), True), np.full((cam.side, 4, 3), 0.03)]
+    job.image("shade.png", png(np.hstack(row[:-1])))
+
+
+def grain(job, now, was, guide, names):
+    """What the maps themselves tell: against the baked relief, against the hand-over before."""
+    look = (lambda mat: guide.pixels("Parts", mat)) if names else None
+    mine = regions(now, names, look)
+    held, old = mine, {}
+    if was and names and alike(now, was):
+        old = regions(was, names, look)
+    elif was:                                       # another layout: the map of the parts does not fit the old one, so mesh against mesh, in millimetres
+        held, old = regions(now, {}, None), regions(was, {}, None)
+    if mine and guide and "Normal" in guide.maps:
+        kept(job, mine, lambda mat: guide.pixels("Normal", mat))
     else:
-        to.default_value = socket.default_value
+        job.unchecked("relief", "noNormal" if mine else "noMaps")
+    if not was or not set(old) & set(held):
+        return job.unchecked("poorer", "noMaps" if was else "noWas")
+    table, lost, changed = against(job, held, old)
+    job.file("against.json", json.dumps(table, ensure_ascii=False, indent=1))
+    if lost or changed:
+        job.image("was.png", png(crops(held, old, lost + [n for n in changed if n not in lost])))
 
 
-class Guide:
-    """What was baked beside the relief, lying on the same layout."""
-    def __init__(self, files):
-        self.maps = {}
-        for k, f in files.items():
-            im = bpy.data.images.load(f)
-            im.colorspace_settings.name = "Non-Color"
-            self.maps[k] = im
+def away(job, now, cam, guide, names):
+    """As others see it: beside the sketch, and from afar on its way."""
+    if not job.files.get("sketch"):
+        job.unchecked("sketch", "noSketch")
+    elif job.on("sketch"):
+        a = sketched(job, now, cam, guide, names, read(job.files.sketch[0]))
+        if a is not None:
+            job.image("sketch.png", png(a))
+    if job.on("shimmer"):
+        laid = now.parts()
+        side = max([a.shape[0] for m in now.maps().values() for a in m.values() if a is not None], default=0)
+        if job.set.far and laid and side:
+            high = job.set.far
+            if job.files.get("seen"):               # as many points as it takes in the picture of the one who uses it
+                points = now.points() * 1000
+                high = int(np.clip(points_a_mm(job.files.seen[0], points) * np.ptp(points, axis=0).max(), 32, 480))
+            job.image("far.png", png(far(job, now, job.set.views[0], density(laid, side), high)))
+        else:
+            job.unchecked("shimmer", "noMaps" if job.set.far else "noFar")
+    use(cam)
 
-    def node(self, n, k):
-        tex = n.new("ShaderNodeTexImage")
-        tex.image, tex.interpolation = self.maps[k], "Closest" if k == "Parts" else "Linear"
-        return tex.outputs[0]
 
-
-SRGB = lambda c: np.where(c <= 0.0031308, c * 12.92, 1.055 * np.clip(c, 1e-9, None) ** (1 / 2.4) - 0.055)
-
-
-def measure(now, was, guide, cam):
+def measure(now, before, guide, cam):
     """Every point of eight pictures: colour as it is stored, smoothness, metal, and what the baked maps say of the place."""
     rows = {}
     def take(k, a, ok):
@@ -126,33 +151,37 @@ def measure(now, was, guide, cam):
         take("smooth", a[..., 0], ok), take("metal", a[..., 1], ok)
         if guide and "Curvature" in guide.maps:
             take("curve", a[..., 2], ok)
-        for k in ("Parts", "AO"):
+        for k in ("Parts", "AO", "Masks"):
             if guide and k in guide.maps:
                 now.wear(k, guide)
                 take(k, cam.shot(1)[..., :3], ok)
+        now.wear("shade")
+        take("shade", cam.shot(1)[..., 0], ok)
         ys, xs = np.nonzero(ok)
         take("view", np.full(ok.shape, list(VIEWS).index(name)), ok), rows.setdefault("at", []).append(np.stack([xs, ys], 1))
-        if was:
-            now.hide(True), was.hide(False)
-            was.wear("colour")
+        if before:
+            now.hide(True), before.hide(False)
+            before.wear("colour")
             take("colour0", SRGB(cam.shot(1)[..., :3]), ok)
-            was.wear("maps")
+            before.wear("maps")
             a = cam.shot(1)
             take("smooth0", a[..., 0], ok), take("metal0", a[..., 1], ok)
-            now.hide(False), was.hide(True)
+            now.hide(False), before.hide(True)
     return {k: np.concatenate(v) for k, v in rows.items()}
 
 
-def counted(job, seen, names):
+def counted(job, seen, names, over):
     whole = np.ones(len(seen["smooth"]), bool)
-    parts = {}
-    for n, c in (names or {}).items():
-        base = n.split("__")[0]
-        mask = np.abs(seen["Parts"] * 255 - c).max(1) < 2.5
-        parts[base] = parts[base] | mask if base in parts else mask
-    parts = {n: m for n, m in parts.items() if m.sum() > 40} or {"": whole}
+    parts = {n: np.abs(seen["Parts"] * 255 - c).max(1) < 2.5 for n, c in names.items()}
+    if over:
+        parts = {f"{n or '*'}{end}": m & on for n, m in (parts or {"": whole}).items() for end, on in split(seen["Masks"] * 255, over) if not end or (m & on).any()}
+    small = [n for n, m in parts.items() if m.sum() <= 40]                # hidden, or a few points of the pictures: nothing can be said of them
+    if small:
+        job.fact("unseen", n=len(small), names=", ".join(small))
+    parts = {n: m for n, m in parts.items() if n not in small} or {"": whole}
     table = {}
-    for n, m in parts.items():
+    for n in sorted(parts, key=lambda n: -int(parts[n].sum())):
+        m = parts[n]
         lo, mid, hi = np.percentile(seen["smooth"][m], (10, 50, 90))
         table[n or "*"] = {"smoothness": [round(float(x), 3) for x in (lo, mid, hi)], "metal": round(float(100 * (seen["metal"][m] > 0.5).mean()), 1), "colour": [int(x) for x in np.median(seen["colour"][m], 0) * 255]}
         if len(table) <= 16:
@@ -162,6 +191,8 @@ def counted(job, seen, names):
         dull = [n for n, t in table.items() if t["smoothness"][2] - t["smoothness"][0] < job.of("flat").spread]
         if dull:
             job.find("flat", n=len(dull), vars={"names": ", ".join(dull[:8])})
+        if names:
+            job.seen("flat", len(parts), len(parts) + len(small))
     if job.on("alike"):
         mids = [t["smoothness"][1] for t in table.values()]
         if len(mids) < 2:
@@ -180,7 +211,13 @@ def counted(job, seen, names):
                 job.find("extreme", measured=share, limit=e.least, unit="%", key=way, vars={"way": way})
 
 
-def worn(job, seen, was, baked):
+def split(look, over):
+    """Where the part itself is bare, and where each of the coverings lies on it."""
+    by = {f" + {n}": np.abs(look - c).max(1) < 2.5 for n, c in over.items()}
+    return [("", ~np.any(list(by.values()), 0)), *by.items()]
+
+
+def worn(job, seen, was, baked, names, soft):
     if not was or "Curvature" not in baked:
         for c in WEAR:
             job.unchecked(c, "noBefore" if not was else "noCurve")
@@ -193,6 +230,9 @@ def worn(job, seen, was, baked):
     if "AO" in seen:
         deep |= seen["AO"][:, 0] < 0.55
     out = (seen["curve"] > 0.58) & ~deep
+    for n, c in names.items():             # what is soft bends everywhere: it has no edges to be rubbed
+        if n in soft or n.split("__")[0] in soft:
+            out = out & (np.abs(seen["Parts"] * 255 - c).max(1) >= 2.5)
     job.fact("marked", round(100 * float(marked.mean()), 1), "%")
     if rubbed.sum() > 50:
         of = lambda m: round(100 * float((rubbed & m).sum() / rubbed.sum()), 1)
