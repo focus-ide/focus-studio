@@ -20,7 +20,9 @@ For the one who writes the scheme when the user wants a 3D model of a thing: gea
 
 **Whoever works by a long microskill has lost some points of it half way.** So after highpoly, game mesh, layout, materials and wear sits one more AI of the maker's kind with the maker's own microskill, before the judges. Its prompt says: you make nothing; go through the microskill point by point, hold each against the files, name what was forgotten and where. Call its square by what it does for the user, "validates the mesh": of microskills they need not know. The maker mends that first, only then the judges look. They have their own microskill and other eyes; one does not stand in for the other.
 
-**In every group of squares** one makes, programs measure, an AI that did not make it judges. A program sends work back by itself only for a fact. After two returns on the same point the user decides. A square that lacks something asks you, the lead: answer from the task, else ask the user. Where no program exists yet, a square with a script stands in for it, plainly marked; an AI never pretends to measure.
+**In every group of squares** one makes, programs measure, an AI that did not make it judges, each round in a new conversation (`memory: "call"`): one who remembers passes over what it once called good. A program sends work back by itself only for a fact. After two returns on the same point the user decides. A square that lacks something asks you, the lead: answer from the task, else ask the user. Where no program exists yet, a square with a script stands in for it, plainly marked; an AI never pretends to measure.
+
+**What THE USER is to accept** lies before them on one sheet with numbers (the tool `sheet`): the chosen picture, all sides, as its user sees it; what was mended also close up (`closeup`). A picture drawn anew is first held against the accepted one (`kept`).
 
 **Hand things on whole.** The chosen picture, the base views, the list of parts and of disagreements go to the blockout and its judges; the blockout file, its script and table go to the highpoly, its program and the game mesh. A picture of a model is not the model.
 

@@ -10,4 +10,5 @@ Take the list of parts and of disagreements, the pictures laid over the base vie
 7. **Size against the body or the hand,** if there is one: the gap between head and shell, the grip against the palm. Not a bucket, not a toy.
 8. **Guesses:** look at each one and say whether it is believable; the user must see them.
 A difference from a view that is not a base is no fault.
+Seen whole it hides much: look at every part close up too, the same place from all sides beside the chosen picture (the tool `closeup`).
 Now it costs a changed number, after the lock it costs everything: say all of it now, the heaviest first, with the part and what to change.

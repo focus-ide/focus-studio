@@ -1049,6 +1049,8 @@ without an AI. The user sees them only through what the AIs do with them: there 
 - **Blender**: Focus starts one at the first need, keeps it for the calls that follow, two at most side by side, and closes it three minutes after the last call and with Focus. It works in an empty file and touches
   nothing of the user's own Blender. Blender has to be installed; the tools that need it say so when it is not.
   The tools for models read `.blend` and `.fbx` through it too, scripts inside such a file are not run.
+- **To show and to hold side by side**: `sheet` puts a model on one numbered sheet for the user: the sketch first, its sides at one scale, then as the one who uses it sees it, with the mesh when asked. `closeup` shows one and the same
+  place large on several pictures and on a model from all its sides. `kept` holds a picture that was drawn anew against the accepted one and marks what else has changed.
 - `blender` runs a script of the caller's in it. An AI may call it by itself only as a participant to whom the scheme gave `allow: ["blender"]`; in a square of a workflow it goes like any command.
 
 ## YouTube
