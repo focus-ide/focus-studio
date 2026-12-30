@@ -29,6 +29,26 @@ export const NAMES: Record<string, string> = {
   Natalie: "Натали", Olivia: "Оливия", Pamela: "Памела", Paula: "Паула", Phoebe: "Фиби", Ramona: "Рамона", // i18n-ignore: names
   Sarah: "Сара", Sheila: "Шейла", Shirley: "Ширли", Stella: "Стелла", Theresa: "Тереза", Wanda: "Ванда", // i18n-ignore: names
   Wendy: "Венди", // i18n-ignore: names
+  Albie: "Алби", Alfie: "Алфи", Brad: "Брэд", Donnie: "Донни", Eddie: "Эдди", Ernie: "Эрни", Fletch: "Флетч", // i18n-ignore: names
+  Frankie: "Фрэнки", Greg: "Грег", Jake: "Джейк", Joe: "Джо", Josh: "Джош", Kenny: "Кенни", Larry: "Ларри", // i18n-ignore: names
+  Louie: "Луи", Leo: "Лео", Matt: "Мэтт", Nate: "Нейт", Nico: "Нико", Ozzy: "Оззи", Quinn: "Квинн|Квин", // i18n-ignore: names
+  Ronnie: "Ронни", Rudy: "Руди", Sam: "Сэм", Spence: "Спенс", Stan: "Стэн", Stu: "Стю", Ted: "Тед|Тэд", // i18n-ignore: names
+  Timmy: "Тимми", Toby: "Тоби", Tris: "Трис", Vince: "Винс", Wally: "Уолли", Walt: "Уолт", Billy: "Билли", // i18n-ignore: names
+  Liam: "Лиам", Winnie: "Винни", Zack: "Зак", Abby: "Эбби", Angie: "Энджи", Bella: "Белла", Trixie: "Трикси", // i18n-ignore: names
+  Bev: "Бев", Cami: "Ками", Delia: "Делия", Cindy: "Синди", Debby: "Дебби", Lola: "Лола", Dora: "Дора", Ellie: "Элли", // i18n-ignore: names
+  Eva: "Ева", Flo: "Фло", Trudy: "Труди", Hattie: "Хэтти", Inga: "Инга", Izzy: "Иззи", Jenny: "Дженни", Judy: "Джуди", // i18n-ignore: names
+  Julie: "Джули", Kim: "Ким", Margo: "Марго", Peggy: "Пегги", Tilly: "Тилли", Missy: "Мисси", Mindy: "Минди", // i18n-ignore: names
+  Mimi: "Мими", Nikki: "Никки", Trisha: "Триша", Becky: "Бекки", Rosie: "Рози", Susie: "Сьюзи|Сюзи", Nessa: "Несса", // i18n-ignore: names
+  Viv: "Вив", // i18n-ignore: names
+  Fred: "Фред", Ben: "Бен", Danny: "Дэнни", Dave: "Дэйв|Дейв", Fergus: "Фергус", Hank: "Хэнк", Jimmy: "Джимми", // i18n-ignore: names
+  Lenny: "Ленни", Mickey: "Микки", Monty: "Монти", Ross: "Росс", Terry: "Терри", Willy: "Вилли", Ziggy: "Зигги", // i18n-ignore: names
+  Elmer: "Элмер", Amos: "Амос", Cyrus: "Сайрус", Bobby: "Бобби", Tommy: "Томми", Rocky: "Рокки", Robin: "Робин", // i18n-ignore: names
+  Enzo: "Энцо", Carlo: "Карло", Mario: "Марио", Hans: "Ганс", Lars: "Ларс", Sven: "Свен", Nils: "Нильс", Olaf: "Олаф", // i18n-ignore: names
+  Pablo: "Пабло", Pedro: "Педро", Diego: "Диего", Marco: "Марко", Klaus: "Клаус", Fritz: "Фриц", Magnus: "Магнус", // i18n-ignore: names
+  Joan: "Джоан", Tess: "Тесс", Mona: "Мона", Betty: "Бетти", Sally: "Салли", Kitty: "Китти", Cleo: "Клео", // i18n-ignore: names
+  Irma: "Ирма", Josie: "Джози", Kelly: "Келли", Leila: "Лейла", Lexi: "Лекси", Lulu: "Лулу", Mandy: "Мэнди", // i18n-ignore: names
+  Nelly: "Нелли", Pippa: "Пиппа", Roxy: "Рокси", Sadie: "Сэди", Thelma: "Тельма", Tracy: "Трейси", Velma: "Велма", // i18n-ignore: names
+  Zelda: "Зельда", Gabby: "Габби", Heidi: "Хайди", Astrid: "Астрид", // i18n-ignore: names
 };
 
 /** Long or tricky to type: no longer given, still heard in the tabs that have them. */

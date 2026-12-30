@@ -6,7 +6,7 @@ import { tabs } from "../tabs/tabs";
 import { byRussian, nameParts, NAMES, pickName } from "./names";
 
 /** How many of the names given last are not given again: the tabs closed lately keep theirs to themselves. */
-const NAMES_KEPT = 80;
+const NAMES_KEPT = 100;
 /** The names kept for the AIs that alarms are to add. */
 const keptNames = () => [...tabStates.values()].flatMap((st) => (st.alarms ?? []).flatMap((a) => a.name ?? []));
 /** A name nobody in the tab has or had, nor anyone in the other tabs; never one that an alarm keeps. */
