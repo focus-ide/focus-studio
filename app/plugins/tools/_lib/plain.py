@@ -14,6 +14,7 @@ def paint(name, build):
     """A material that shines by itself; build(material, nodes, links, the socket of its colour)."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
+    m.cycles.emission_sampling = "NONE"        # it is seen, it lights nothing: else Cycles makes a lamp of each face, and with millions of them that takes longer than the picture
     n, links = m.node_tree.nodes, m.node_tree.links
     n.clear()
     out, glow = n.new("ShaderNodeOutputMaterial"), n.new("ShaderNodeEmission")

@@ -31,4 +31,4 @@ Wavy rims, lines across a bevel, bolts that still lean: the light mesh has too f
 
 **Not done.** Pieces that lie over each other on the map must stand one square further, as `unwrap` puts them; which of two in one place wins is chance. No height, thickness or light from outside. A see-through heavy material is taken as solid.
 
-**Time.** At 2048 half a minute to a minute with a graphics card, about twice that without. Each piece is taken by itself: a heavy model of millions of faces in fifteen pieces takes ten to twenty minutes, and that is no reason to thin it.
+**Time.** At 2048 a heavy model of ten million triangles takes about two minutes with a graphics card, three to four without, at 4096 about five; a small one a quarter of a minute. That is no reason to thin the heavy one.

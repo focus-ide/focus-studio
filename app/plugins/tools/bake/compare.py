@@ -41,12 +41,19 @@ def compare(job, path, highs, groups, which, colours):
             return a[..., :3] * 255
         return straight(a), a[..., 3] > 0.99
 
+    # one sort after the other from all sides: what stands before the camera is read in once, then only the camera goes round
+    bpy.context.scene.render.use_persistent_data = True
+    seen_by = {}
+    for which in ("heavy", "mapped", "naked") + ("parts",) * bool(parted and job.on("turned")):
+        for name, d in VIEWS.items():
+            cam.turn(d)
+            seen_by[name, which] = shot(which)
     seen = off = bent = turned = 0
     sides, by = {}, {}                  # the places with relief and those of them that are turned round: from each side, on each part
     worst, wrong, sheets, limit = None, None, [], job.of("relief").angle
     for name, d in VIEWS.items():
         cam.turn(d)
-        (heavy, ok1), (lite, ok2), (bare, ok3) = shot("heavy"), shot("mapped"), shot("naked")
+        (heavy, ok1), (lite, ok2), (bare, ok3) = (seen_by[name, x] for x in ("heavy", "mapped", "naked"))
         ok = inner(ok1 & ok2 & ok3, 2)
         # the outline of the light one lies a point beside that of the heavy one: the nearest of the neighbours counts
         near = np.max([(np.roll(heavy, (dy, dx), (0, 1)) * lite).sum(2) for dy in (-1, 0, 1) for dx in (-1, 0, 1)], axis=0)
@@ -58,7 +65,7 @@ def compare(job, path, highs, groups, which, colours):
 
         sides[name] = int(does.sum()), int(back.sum())
         if parted and job.on("turned"):
-            at = shot("parts")
+            at = seen_by[name, "parts"]
             for part, c in colours.items():
                 mine, had = np.abs(at - c).max(2) < 1.5, by.get(BASE(part), (0, 0))
                 by[BASE(part)] = had[0] + int((does & mine).sum()), had[1] + int((back & mine).sum())

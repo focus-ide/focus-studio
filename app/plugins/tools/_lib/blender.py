@@ -11,6 +11,7 @@ import bpy
 LIB = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, LIB)
 sys.dont_write_bytecode = True
+import card  # noqa: E402
 from job import Job  # noqa: E402
 
 
@@ -39,6 +40,7 @@ def answer(m):
     os.environ["FOCUS_CALM"] = "1" if m.get("calm") else ""  # the graphics card took Blender down before: without it
     os.chdir(m["out"])
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    card.guard()
     sys.path.insert(0, m["dir"])
     try:
         spec = importlib.util.spec_from_file_location("focus_tool", os.path.join(m["dir"], m["code"]))
@@ -52,6 +54,8 @@ def answer(m):
         tool.run(job)
         return job.got
     finally:
+        if card.held:       # a picture kept ready for the next one still sits on it
+            bpy.ops.wm.read_factory_settings(use_empty=True)
         sys.path.remove(m["dir"])
         os.chdir(LIB)  # a folder somebody stands in cannot be deleted
 

@@ -1,13 +1,14 @@
-"""The taking of the maps itself: Cycles sends a ray from a shell round each piece of the light model inwards and writes what it meets on the heavy parts of that piece."""
+"""The taking of the maps itself: from a shell round each piece of the light model a ray goes inwards for every point of the map and tells what it meets on the heavy parts of that piece; how much light gets there Cycles tells."""
 import colorsys
 import math
 
 import bpy
 import numpy as np
-from mathutils.bvhtree import BVHTree
 
-from marks import BASE, measured
+from cast import cast, covered, drop, joined, mesh_of, put, stand
+from marks import BASE, thickness
 from plain import many_rays, paint
+from shapes import read
 
 SHADE = 0.25            # how far a shade reaches, of the size of the thing
 
@@ -16,30 +17,20 @@ class Baker:
     def __init__(self, job, groups, highs, size):
         self.job, self.groups, self.highs, self.size = job, groups, highs, size
         for h in highs:
-            p = h.points()
-            h.box, h.less = (p.min(0), p.max(0)), None
+            h.o.hide_render = True
         s = bpy.context.scene
-        s.render.engine, s.cycles.device, s.cycles.use_adaptive_sampling, s.cycles.use_denoising = "CYCLES", "CPU", False, False
+        s.render.engine, s.cycles.use_adaptive_sampling, s.cycles.use_denoising = "CYCLES", False, False
         self.over = 2 if job.set.size <= 2048 else 1           # the relief is taken twice as fine and brought together: no stairs on slanting edges
         # one picture for all, or one for each material
         names = sorted({n for g in groups for n in g.low.names})
         self.kinds = [None] if job.set.atlas == "one" or len(names) < 2 else names
-        # what moves or comes off shares no shade with the rest: each loose part of a piece is lit in a turn of its own
-        for g in groups:
-            g.turns = sorted({h.alone for h in g.highs}, key=lambda n: n or "")
         self.thin = {}
         for g in groups:
             self.reach(g)
-        self.blank = {k: paint(f"onto {k}", lambda m, n, l, c: c.__setattr__("default_value", (1, 1, 1, 1))) for k in self.kinds}
-        for m in self.blank.values():
-            m.node_tree.nodes.active = m.node_tree.nodes.new("ShaderNodeTexImage")
-        for g in groups:
-            g.o = g.low.mesh([self.blank[k] for k in (g.low.names if len(self.kinds) > 1 else [None])])
+            self.surface(g)
         self.near = self.rims() if job.set.rays == "mixed" else None
-        self.straight = job.set.rays == "straight" or self.near is not None
-        if self.straight:
-            for g in groups:
-                g.open = g.low.shell(g.shell)
+        # the ways of the rays, straight ones and averaged ones: where both are taken they are laid over each other
+        self.ways = ("straight", "round") if self.near is not None else ("straight",) if job.set.rays == "straight" else ("round",)
 
     def reach(self, g):
         """How far the heavy parts stand out of this piece and lie behind it: so far out the rays begin, so far in they go."""
@@ -61,11 +52,22 @@ class Baker:
             g.shell = max(out * 1.15, self.size * 0.0005)
             g.ray = g.shell + max(deep * 1.5, self.size * 0.002)
 
+    def surface(self, g):
+        """Of each corner of the light piece: its place, the direction of its light, the averaged one over all faces around, and the way of the map there."""
+        o = g.low.mesh([None])
+        me, t = o.data, g.low.t
+        me.calc_tangents(uvmap="uv")
+        corners = lambda of, name, n: read(of, name, n).reshape(-1, 3, n)
+        g.p, g.n, g.round = g.low.v[t].astype(np.float32), corners(me.corner_normals, "vector", 3), read(me.vertex_normals, "vector", 3)[t]
+        g.tangent, g.hand = corners(me.loops, "tangent", 3), read(me.loops, "bitangent_sign", 1)[::3]
+        drop(o)
+
     def rims(self):
         """Where the averaged rays have to stay, 1, and where the straight ones are right, 0. Beside a hard edge that the heavy model has rounded, straight rays of both sides see different things, and a line of light
         shows; farther in the averaged ones lean, and with them every bolt. The strip is as wide as the rounding. None: no hard edge, there the rays are averaged ones anyway."""
         side, any_hard = self.job.set.size, False
         out = {k: np.zeros((side, side), np.float32) for k in self.kinds}
+        bpy.context.view_layer.update()
         for g in self.groups:
             x = g.low
             a, b, corners, broken, _ = x.borders(math.cos(math.radians(20)))
@@ -73,10 +75,9 @@ class Baker:
             if not len(at):
                 continue
             any_hard = True
-            trees = [BVHTree.FromPolygons(h.points().tolist(), [p.vertices[:] for p in h.o.data.polygons]) for h in g.highs] if sum(len(h.o.data.polygons) for h in g.highs) < 3e6 else []
             mid = (x.v[a[at]] + x.v[b[at]]) / 2
             some = mid[np.linspace(0, len(mid) - 1, min(200, len(mid))).astype(int)]
-            off = [min((d for d in (t.find_nearest(p)[3] for t in trees) if d is not None), default=0) for p in some] or [self.size * 0.004]
+            off = [min((float(np.linalg.norm(p - np.array(q))) for ok, q, *_ in (h.o.closest_point_on_mesh(p.tolist()) for h in g.highs) if ok), default=0) for p in some]
             strip = max(float(np.percentile(off, 90)) * 3.2, self.size * 0.0015)      # a right angle rounded by r stands off by 0.41 r
             uv, edge = x.uv.reshape(-1, 2) * side, np.linalg.norm(x.v[a[at]] - x.v[b[at]], axis=1)
             for (i, i2, j, j2), long in zip(corners[at], edge):
@@ -85,193 +86,217 @@ class Baker:
                     draw(out[self.kinds[0] if len(self.kinds) < 2 else x.names[x.m[c // 3]]], p, q, wide)
         return out if any_hard else None
 
-    def beside(self, g, alone):
-        """The parts of other pieces that can throw a shade onto this one: no farther off than a shade reaches, and moving as it does."""
-        low, top = np.min([h.box[0] for h in g.highs], 0), np.max([h.box[1] for h in g.highs], 0)
-        by = [h for h in self.highs if h not in g.highs and h.alone == alone and np.linalg.norm(np.maximum(0, np.maximum(h.box[0] - top, low - h.box[1]))) < self.size * SHADE]
-        for h in by:
-            h.less = h.less or h.thin(self.size * min(1 / 600, self.job.set.edge / 400))
-        return by
-
-    def shoot(self, kind, side, samples, onto, own, straight=False, turn=None):
-        """own: only the parts of the piece can be met. onto: a picture for each material. turn: shade is taken, for the parts of the piece whose turn it is; the others stay black and throw none."""
-        for k, image in onto.items():
-            self.blank[k].node_tree.nodes.active.image = image
-        s = bpy.context.scene
-        s.cycles.samples = samples
-        for g in self.groups:
-            if turn is not None:
-                if turn >= len(g.turns):
-                    continue
-                for h in g.highs:
-                    h.o.visible_shadow = h.alone == g.turns[turn]
-                    h.o.data.materials[0] = self.shade[h.soft] if h.o.visible_shadow else self.black
-            for other in self.groups:
-                other.o.hide_render = other is not g
-            # Cycles reads in everything that is not hidden, anew for each piece, and millions of faces cost more than the rays: its own parts in full, for the shade the neighbours thinned
-            by = self.beside(g, g.turns[turn]) if turn is not None else []
-            for h in self.highs:
-                h.o.hide_render = not own or h not in g.highs
-                if h.less:
-                    h.less.hide_render = h not in by
-            bpy.ops.object.select_all(action="DESELECT")
-            for h in (g.highs if own else []):
-                h.o.select_set(True)
-            g.o.select_set(True)
-            bpy.context.view_layer.objects.active = g.o
-            bpy.ops.object.bake(type=kind, width=side, height=side, margin=0, use_clear=False, target="IMAGE_TEXTURES", use_selected_to_active=own, use_cage=own,
-                                cage_extrusion=0 if straight or not own else g.shell, cage_object=g.open.name if straight else "", max_ray_distance=g.ray if own else 0, normal_space="TANGENT", normal_r="POS_X", normal_g="POS_Y", normal_b="POS_Z")
-
-    def pictures(self, side):
+    def spots(self, side):
+        """Every point of the maps that belongs to the thing: { picture: (its places, which piece, which triangle of it, its share of the first two corners) }."""
         out = {}
         for k in self.kinds:
-            im = bpy.data.images.new(f"{k}", side, side, alpha=True, float_buffer=True, is_data=True)
-            im.generated_color = (0, 0, 0, 0)
-            out[k] = im
+            mine = [np.arange(len(g.low.t)) if len(self.kinds) < 2 else np.flatnonzero(np.array([n == k for n in g.low.names])[g.low.m]) for g in self.groups]
+            of, tri = np.repeat(np.arange(len(mine)), [len(m) for m in mine]), np.concatenate(mine)
+            at, i, w = covered(np.concatenate([g.low.uv[m] for g, m in zip(self.groups, mine)]), side)
+            out[k] = at, of[i], tri[i], w
         return out
 
-    def taken(self, kind, side, samples, own=True, turn=None):
-        """By both sorts of rays, if it needs them, laid over each other."""
-        if not own or not self.straight:
-            return self.once(kind, side, samples, own, turn=turn)
-        a = self.once(kind, side, samples, own, True, turn)
-        if self.near is None:
-            return a
-        for k, b in self.once(kind, side, samples, own, turn=turn).items():
-            w = np.repeat(np.repeat(self.near[k], side // len(self.near[k]), 0), side // len(self.near[k]), 1)[..., None]
-            if kind == "EMIT" and samples == 1:
-                w = np.round(w)                 # parts: one colour or the other
-            hit = a[k][..., 3:] > 0.5, b[..., 3:] > 0.5
-            w = np.where(hit[0] & hit[1], w, hit[1])
-            a[k] = a[k] * (1 - w) + b * w
-        return a
-
-    def once(self, kind, side, samples, own=True, straight=False, turn=None):
-        onto = self.pictures(side)
-        many_rays(samples > 1)
-        try:
-            self.shoot(kind, side, samples, onto, own, straight, turn)
-        except RuntimeError:
-            if samples == 1:
-                raise
-            many_rays(False)                # a card that is full or too old
-            self.shoot(kind, side, samples, onto, own, straight, turn)
+    def meet(self, spots, side, take, wide):
+        """What the rays of each point meet: { picture: [(which points met something, so many numbers for each) for each way of the rays] }. The averaged rays are sent only where they count: beside hard edges and where a
+        straight one met nothing. take: makes the numbers, of the piece, its triangles, what tells a value of the corners at the points, and what cast() brought."""
         out = {}
-        for k, im in onto.items():
-            a = np.empty(side * side * 4, np.float32)
-            im.pixels.foreach_get(a)
-            out[k] = a.reshape(side, side, 4)
-            bpy.data.images.remove(im)
+        for k, (at, of, tri, w) in spots.items():
+            out[k] = [(np.zeros(len(at), bool), np.zeros((len(at), wide), np.float32)) for _ in self.ways]
+            much = self.share(k, side, at)
+            for i, g in enumerate(self.groups):
+                here = np.flatnonzero(of == i)
+                for way, (hit, got) in zip(self.ways, out[k]):
+                    s = here[(much[here] > 0) | ~out[k][0][0][here]] if way == "round" and len(self.ways) > 1 else here
+                    t, q, r = tri[s], w[s, :1], w[s, 1:]
+                    mix = lambda a: a[t, 0] * q + a[t, 1] * r + a[t, 2] * (1 - q - r)
+                    n = mix(g.n if way == "straight" else g.round)
+                    d = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+                    start = mix(g.p) + (n if way == "straight" else d) * g.shell
+                    met = cast(g.met, start, -d, g.ray)
+                    hit[s], got[s] = met[0], take(g, t, mix, start - d * met[1][:, None], *met[2:])
         return out
 
-    def dress(self, mats):
-        for h in self.highs:
-            h.o.data.materials.clear()
-            h.o.data.materials.append(mats(h))
+    def share(self, k, side, at):
+        """How much the averaged rays count at these points."""
+        if self.near is None:
+            return np.full(len(at), float(self.ways == ("round",)), np.float32)
+        small = side // self.job.set.size
+        return self.near[k][at // side // small, at % side // small]
+
+    def mixed(self, k, side, at, hits):
+        """The same where one sort of rays may have met nothing: there the other counts alone."""
+        w = self.share(k, side, at)
+        return w if len(hits) < 2 else np.where(hits[0] & hits[1], w, hits[1])
 
     def maps(self):
         s, side = self.job.set, self.job.set.size
-        pad, out, plain = s.padding, {}, paint("plain", lambda m, n, l, c: None)
-        fine = side * self.over
-        self.side = side
-        self.dress(lambda h: plain)
-        self.ground = {k: a[..., 3] > 0.5 for k, a in self.taken("EMIT", side, 1, own=False).items()}
-        relief = self.taken("NORMAL", fine, 1)
-        met = {k: a[..., 3] > 0.5 for k, a in relief.items()}
-        self.met = {k: gather(m[..., None].astype(np.float32), self.over)[..., 0] > 0 for k, m in met.items()}
+        pad, out, fine = s.padding, {}, side * self.over
+        self.side, self.ground, self.met = side, {}, {}
+        for g in self.groups:
+            g.met = joined(g.highs)
+        spots = self.spots(side)
+        number = {h: i for i, h in enumerate(self.highs)}
+        whose = {g: np.array([number[h] for h in g.highs], np.float32) for g in self.groups}
+        places = self.meet(spots, side, lambda g, t, mix, p, face, n, who: np.hstack([p, face, n, whose[g][who][:, None]]), 10)      # the place, the way of the face, that of the surface, which part
+        for k, (at, *_) in spots.items():
+            self.ground[k], self.met[k] = laid(at, np.ones(len(at), bool), side), laid(at, np.any([h for h, _ in places[k]], 0), side)
+        ok = dict(self.met)
         if "normal" in s.maps:
-            for k, a in relief.items():
-                v = spread(gather((a[..., :3] * 2 - 1) * met[k][..., None], self.over), self.met[k], pad)
+            many = self.spots(fine) if fine != side else spots
+            for k, got in self.meet(many, fine, bent, 3).items():
+                at, hits = many[k][0], [h for h, _ in got]
+                w, hit = self.mixed(k, fine, at, hits)[:, None], np.any(hits, 0)
+                self.met[k] = gather(laid(at, hit.astype(np.float32)[:, None], fine), self.over)[..., 0] > 0
+                v = spread(gather(laid(at, (got[0][1] * (1 - w) + got[-1][1] * w) * hit[:, None], fine), self.over), self.met[k], pad)
                 long = np.linalg.norm(v, axis=2, keepdims=True)
                 out[k, "normal"] = np.where(long > 1e-6, v / np.maximum(long, 1e-6), [0, 0, 1]) * 0.5 + 0.5
-        del relief
+            del many, got
+        for g in self.groups:
+            drop(g.met)
         if "ao" in s.maps or "curvature" in s.maps:
-            if "curvature" in s.maps:
-                self.soften()
-            self.shade = {soft: paint(f"shade {soft}", lambda m, n, l, c, soft=soft: self.shades(n, l, c, soft)) for soft in (False, True)}
-            self.black = paint("black", lambda m, n, l, c: c.__setattr__("default_value", (0, 0, 0, 1)))
-            self.dress(lambda h: self.black)
-            for k, a in self.lit(side).items():
-                a, ok = a[..., :3], a[..., 3] > 0.5
+            lit = self.lit(side, spots, places)
+            for k, (at, *_) in spots.items():
+                w = self.mixed(k, side, at, [h for h, _ in places[k]])[:, None]
+                a = laid(at, lit[k][0] * (1 - w) + lit[k][-1] * w, side)
                 if "ao" in s.maps:
-                    out[k, "ao"] = spread(a[..., :1], ok, pad, 1)
+                    out[k, "ao"] = spread(a[..., :1], ok[k], pad, 1)
                 if "curvature" in s.maps:
-                    out[k, "curvature"] = np.clip(0.5 + 1.6 * spread(a[..., 2:3] - a[..., 1:2], ok, pad, 0), 0, 1)
+                    out[k, "curvature"] = np.clip(0.5 + 1.6 * spread(a[..., 2:3] - a[..., 1:2], ok[k], pad, 0), 0, 1)
         self.colours = {}
         if "parts" in s.maps:
             names = sorted({h.name for h in self.highs})
             for i, n in enumerate(names):
                 self.colours[n] = [round(255 * c) for c in colorsys.hsv_to_rgb(i * 0.618034 % 1, (0.55, 0.9)[i % 2], (1, 0.75, 0.5)[i % 3])]
-            mats = {n: paint(n, lambda m, x, l, c, n=n: c.__setattr__("default_value", (*[v / 255 for v in self.colours[n]], 1))) for n in names}
-            self.dress(lambda h: mats[h.name])
-            for k, a in self.taken("EMIT", side, 1).items():
-                out[k, "parts"] = spread(a[..., :3], a[..., 3] > 0.5, pad, 0, mix=False)
-        for h in self.highs:
-            if h.less:
-                bpy.data.objects.remove(h.less)
-        for g in self.groups:
-            bpy.data.objects.remove(g.o)
-            if self.straight:
-                bpy.data.objects.remove(g.open)
+            colours = np.array([self.colours[h.name] for h in self.highs], np.float32) / 255
+            for k, (at, *_) in spots.items():
+                who = np.where(self.mixed(k, side, at, [h for h, _ in places[k]]) > 0.5, places[k][-1][1][:, 9], places[k][0][1][:, 9])
+                out[k, "parts"] = spread(laid(at, colours[who.astype(int)], side), ok[k], pad, 0, mix=False)
         return out
 
-    def lit(self, side):
-        """Shade and curvature, turn by turn laid together: in each the places of the others are black."""
-        out = self.taken("EMIT", side, 8, turn=0)
-        for i in range(1, max(len(g.turns) for g in self.groups)):
-            for k, a in self.taken("EMIT", side, 8, turn=i).items():
-                out[k][..., :3] += a[..., :3]
-                out[k][..., 3] = np.maximum(out[k][..., 3], a[..., 3])
-        for h in self.highs:
-            h.o.visible_shadow = True
+    def lit(self, side, spots, places):
+        """How open to the sky each place is, how much stands close before it, a hollow, and how little is behind it, an edge that stands out: { picture: [three numbers a point, for each way of the rays] }.
+        Cycles tells it, all at once, since it reads in everything anew each time. For each question a tiny face stands at the place, unseen by the rays, with a point of one picture of its own. What must not see each other stands far
+        apart: every loose part, and each soft one once more by itself: what lies on a cloth or goes through it is not its other side."""
+        near, step, points, back = self.size * self.job.set.edge / 100, self.size * (1.2 + SHADE), [], []
+        plain, stands, spot, row = paint("plain", lambda m, n, l, c: None), [], {}, 1
+        while row ** 3 < 2 * len(self.highs):
+            row += 1
+
+        def apart(name, highs):
+            """These parts at a place of their own; without a name where they are."""
+            i = len(spot)
+            spot[name] = np.array([i % row, i // row % row, i // row ** 2], np.float32) * step
+            for h in highs:
+                h.o.data.materials.clear()
+                h.o.data.materials.append(plain)
+                o = bpy.data.objects.new(h.name, h.o.data)
+                o.location = spot[name]
+                bpy.context.scene.collection.objects.link(o)
+                stands.append(o)
+        for alone in sorted({h.alone for h in self.highs}, key=lambda n: n or ""):
+            apart(alone, [h for h in self.highs if h.alone == alone])
+        behind = {h: apart(h, [h]) or thickness(h, near) for h in self.highs if h.soft} if "curvature" in self.job.set.maps else {}
+        fine, told = self.point(), {}
+        out = {k: [np.zeros((len(at), 3), np.float32) for _ in self.ways] for k, (at, *_) in spots.items()}
+        for k, (at, *_) in spots.items():
+            hits = [h for h, _ in places[k]]
+            w = self.mixed(k, side, at, hits)
+            for i, (hit, a) in enumerate(places[k]):
+                counts = hit & ((w > 0) if i else (w < 1)) if len(self.ways) > 1 else hit
+                for number, h in enumerate(self.highs):
+                    s = np.flatnonzero(counts & (a[:, 9] == number))
+                    if not len(s):
+                        continue
+                    p, face, n = a[s, :3], a[s, 3:6], a[s, 6:9] / np.maximum(np.linalg.norm(a[s, 6:9], axis=1, keepdims=True), 1e-9)
+                    face = face * np.where((face * n).sum(1) < 0, -1, 1)[:, None] * min(fine / 8, self.size * 1e-4)     # a little before the surface or behind it: a ray must not meet the face it comes from, nor one laid into the same place
+                    sure, reach = np.ones(len(s), np.float32), np.full(len(s), near, np.float32)
+                    if h in behind:
+                        reach = behind[h](p)
+                        sure = np.clip(reach / fine - 1, 0, 1).astype(np.float32)
+                        had = told.setdefault(BASE(h.name), [0, 0])
+                        had[0], had[1] = had[0] + int((sure < 0.5).sum()), had[1] + len(s)
+                    points.append((p + face + spot[h.alone], n, np.full(len(s), near, np.float32), False))
+                    back.append((k, i, s, slice(0, 2), sure))
+                    if "curvature" in self.job.set.maps:
+                        points.append((p - face + spot[h if h in behind else h.alone], -n, np.maximum(reach, near * 1e-3), True))
+                        back.append((k, i, s, slice(2, 3), sure))
+        self.thin = {n: 100 * a / b for n, (a, b) in told.items() if a >= b * 0.01}
+        got, at = self.shaded(points), 0
+        for k, i, s, which, sure in back:
+            a = got[at:at + len(s)]
+            at += len(s)
+            if which.start:
+                out[k][i][s, 2] = (1 - a[:, 0]) * sure
+            else:
+                out[k][i][s, 0], out[k][i][s, 1] = a[:, 0], (1 - a[:, 1]) * sure
+        drop(*stands)
         return out
 
-    def soften(self):
-        """How thick the soft parts are: a ray that comes out on the other side of a cloth would call all of it an edge."""
-        soft = [h for h in self.highs if h.soft]
-        if not soft:
-            return
+    def point(self):
+        """How wide a point of the map is on the thing."""
         mm = uv = 0.0
         for g in self.groups:
             a, b, c = (g.low.v[g.low.t[:, i]] for i in range(3))
             d, e = g.low.uv[:, 1] - g.low.uv[:, 0], g.low.uv[:, 2] - g.low.uv[:, 0]
             mm, uv = mm + np.linalg.norm(np.cross(b - a, c - a), axis=1).sum(), uv + np.abs(d[:, 0] * e[:, 1] - d[:, 1] * e[:, 0]).sum()
-        point, of = float((mm / max(uv, 1e-9)) ** 0.5) / self.job.set.size, {}
-        for h in soft:
-            n = len(h.o.data.vertices)
-            of.setdefault(BASE(h.name), []).append((n * measured(h, self.size * self.job.set.edge / 100, point), n))
-        self.thin = {k: v for k, v in ((k, 100 * sum(a for a, _ in l) / sum(n for _, n in l)) for k, l in of.items()) if v >= 1}
+        return float((mm / max(uv, 1e-9)) ** 0.5) / self.job.set.size
 
-    def shades(self, n, links, colour, soft):
-        """red: how open to the sky; green: how much stands within reach before the surface, a hollow; blue: how little is behind it, an edge that stands out. soft: no farther behind it than half of its thickness."""
-        join, near = n.new("ShaderNodeCombineColor"), self.size * self.job.set.edge / 100
+    def shaded(self, points):
+        """points: [(places, which way is up there, how near is near, only that)]. Comes back for each place the share of the sky that is open, far around and near by, 1 and 1 where there is nothing."""
+        p, up, near = (np.concatenate([x[i] for x in points]).astype(np.float32) for i in range(3))
+        only, many = np.concatenate([np.full(len(x[0]), x[3]) for x in points]), len(p)
+        wide, tiny = math.ceil(many ** 0.5), self.size * 5e-6
+        a = np.cross(up, np.where(np.abs(up[:, :1]) > 0.7, [[0, 1, 0]], [[1, 0, 0]]).astype(np.float32))
+        a /= np.maximum(np.linalg.norm(a, axis=1, keepdims=True), 1e-9)
+        b = np.cross(up, a)
+        me = mesh_of("places", np.stack([p - tiny * a - tiny * b, p + tiny * a - tiny * b, p + tiny * b], 1).reshape(-1, 3), np.arange(many * 3), np.arange(many) * 3)
+        put(me, "up", "FLOAT_VECTOR", "FACE", up)
+        put(me, "near", "FLOAT", "FACE", near)
+        spot = np.stack([np.arange(many) % wide, np.arange(many) // wide], 1).astype(np.float32)
+        me.uv_layers.new(name="uv").uv.foreach_set("vector", ((spot[:, None] + np.array([[0.1, 0.1], [0.9, 0.1], [0.5, 0.95]], np.float32)) / wide).astype(np.float32).ravel())
+        im = bpy.data.images.new("shade", wide, wide, alpha=True, float_buffer=True, is_data=True)
+        im.generated_color = (0, 0, 0, 0)
 
-        def told(name):
-            x = n.new("ShaderNodeAttribute")
-            x.attribute_name = name
-            return x.outputs["Fac"]
-        for i, (inside, far) in enumerate(((False, self.size * SHADE), (False, near), (True, near))):
-            ao = n.new("ShaderNodeAmbientOcclusion")
-            ao.inside, ao.samples = inside, 16
-            ao.inputs["Distance"].default_value = far
-            if i:
-                less = n.new("ShaderNodeMath")
-                less.operation = "SUBTRACT"
-                less.inputs[0].default_value = 1
-                links.new(ao.outputs["AO"], less.inputs[1])
-                if soft:
-                    if inside:
-                        ao.only_local = True        # what lies on a cloth or goes through it is not its other side
-                        links.new(told("near"), ao.inputs["Distance"])
-                    much = n.new("ShaderNodeMath")
-                    much.operation = "MULTIPLY"
-                    links.new(less.outputs[0], much.inputs[0])
-                    links.new(told("sure"), much.inputs[1])
-                    less = much
-                links.new(less.outputs[0], join.inputs[i])
-            else:
+        def open_sky(m, n, links, colour):
+            join = n.new("ShaderNodeCombineColor")
+            told = {}
+            for name, socket in (("up", "Vector"), ("near", "Fac")):
+                x = n.new("ShaderNodeAttribute")
+                x.attribute_name = name
+                told[name] = x.outputs[socket]
+            for i, far in enumerate((told["near"],) if m.name.startswith("near") else (self.size * SHADE, told["near"])):
+                ao = n.new("ShaderNodeAmbientOcclusion")
+                ao.samples = 16
+                links.new(told["up"], ao.inputs["Normal"])
+                if i or m.name.startswith("near"):
+                    links.new(far, ao.inputs["Distance"])
+                else:
+                    ao.inputs["Distance"].default_value = far
                 links.new(ao.outputs["AO"], join.inputs[i])
-        links.new(join.outputs[0], colour)
+            links.new(join.outputs[0], colour)
+            n.active = n.new("ShaderNodeTexImage")
+            n.active.image = im
+        me.materials.append(paint("far and near", open_sky))
+        me.materials.append(paint("near", open_sky))
+        me.polygons.foreach_set("material_index", only.astype(np.int32))
+        o, s = stand(me), bpy.context.scene
+        o.hide_render, o.visible_shadow = False, False
+        bpy.ops.object.select_all(action="DESELECT")
+        o.select_set(True)
+        bpy.context.view_layer.objects.active = o
+        s.cycles.samples = 8
+        bake = lambda: bpy.ops.object.bake(type="EMIT", margin=0, use_clear=False, target="IMAGE_TEXTURES", use_selected_to_active=False)
+        many_rays(True)
+        try:
+            bake()
+        except RuntimeError:
+            many_rays(False)                # a card that is full or too old
+            bake()
+        got = np.empty(wide * wide * 4, np.float32)
+        im.pixels.foreach_get(got)
+        bpy.data.images.remove(im)
+        drop(o)
+        return got.reshape(-1, 4)[:many]
 
     # ---- where a ray met nothing ----
     def lost_share(self):
@@ -305,6 +330,22 @@ class Baker:
                 p = x.v[x.t[i]]
                 return g, uv, p[0] * q[i] + p[1] * r[i] + p[2] * (1 - q[i] - r[i])
         return None
+
+
+def laid(at, a, side):
+    """Values of points onto their places on the map."""
+    out = np.zeros((side * side, *a.shape[1:]), a.dtype)
+    out[at] = a
+    return out.reshape(side, side, *a.shape[1:])
+
+
+def bent(g, tri, mix, place, face, n, who):
+    """The direction of the surface as the map has it, in the frame of MikkTSpace: nothing in it is made one long on the way."""
+    a, z = mix(g.n), mix(g.tangent)
+    b = np.cross(a, z) * g.hand[tri, None]
+    x = np.cross(b, a)
+    v = np.stack([(n * x).sum(1), (n * np.cross(a, z)).sum(1), (n * np.cross(z, b)).sum(1)], 1) * np.sign((z * x).sum(1))[:, None]
+    return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9)
 
 
 def draw(a, p, q, wide):

@@ -81,15 +81,6 @@ class Low:
         cut = (np.abs(uv[i] - uv[i1]).max(1) > 1e-5) | (np.abs(uv[after[i]] - uv[i2]).max(1) > 1e-5)
         return a[i], b[i], np.stack([i, after[i], i1, i2], 1), broken, cut
 
-    def shell(self, far):
-        """The same faces, each corner pushed out along its own direction: over a hard edge the shell stands open, so the rays of a flat face run straight."""
-        me = bpy.data.meshes.new("shell")
-        me.from_pydata((self.v[self.t] + self.n * far).reshape(-1, 3).tolist(), [], np.arange(len(self.t) * 3).reshape(-1, 3).tolist())
-        o = bpy.data.objects.new("shell", me)
-        bpy.context.scene.collection.objects.link(o)
-        o.hide_render = True
-        return o
-
     def mesh(self, slots):
         """In Blender, with one material for each picture that is painted."""
         me = bpy.data.meshes.new(self.name)
@@ -113,29 +104,6 @@ class High:
 
     def points(self):
         return read(self.o.data.vertices, "co", 3)
-
-    def thin(self, cell):
-        """Its surface with the points of each small cell brought together in their middle: enough to throw a shade on a neighbour, at a tenth of the faces."""
-        me, p = self.o.data, self.points()
-        me.calc_loop_triangles()
-        at = np.floor((p - p.min(0)) / cell).astype(np.int64)
-        wide = at.max(0) + 1
-        _, same, n = np.unique((at[:, 0] * wide[1] + at[:, 1]) * wide[2] + at[:, 2], return_inverse=True, return_counts=True)
-        v = np.stack([np.bincount(same, p[:, i]) / n for i in range(3)], 1).astype(np.float32)
-        t = same[read(me.loop_triangles, "vertices", 3, np.int32)]
-        t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])].astype(np.int32)
-        less = bpy.data.meshes.new(self.name + " thin")
-        less.vertices.add(len(v))
-        less.vertices.foreach_set("co", v.ravel())
-        less.loops.add(len(t) * 3)
-        less.loops.foreach_set("vertex_index", t.ravel())
-        less.polygons.add(len(t))
-        less.polygons.foreach_set("loop_start", np.arange(len(t), dtype=np.int32) * 3)
-        less.update(calc_edges=True)
-        o = bpy.data.objects.new(less.name, less)
-        bpy.context.scene.collection.objects.link(o)
-        o.hide_render = True
-        return o
 
     def some(self, n):
         p = self.points()
