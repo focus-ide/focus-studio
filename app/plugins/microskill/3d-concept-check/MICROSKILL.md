@@ -3,7 +3,7 @@ You did not draw them. Say first what is wrong, then what is good; "all are weak
 Each idea by itself, in this order; at the first level that fails say what to change there and go on to the next idea:
 1. Is it the thing that was asked for, with all that was asked and nothing else?
 2. Outline. Filled black, is it known at once? What makes it more than a stretched box?
-3. Build. Of every large part: what is it for, what holds it, how is the thing put on, held, opened? Does it fit the lore of the thing: could it come to be like this in its world? Name what floats, what has grown together, what leads nowhere.
+3. Build. Of every large part: what is it for, what holds it, how is the thing put on, held, opened? Does it fit the lore of the thing: could it come to be like this in its world? Name what is straighter, more even or cleaner than it could be there. Name what floats, what has grown together, what leads nowhere.
 4. Large, middle and small shapes. Where is the eye drawn first, and is that the right place? Where does it rest?
 5. Materials: how many do you tell apart without being told?
 6. Would it stand in one row with the things of the same project that you were shown?
