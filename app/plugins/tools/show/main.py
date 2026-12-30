@@ -72,7 +72,7 @@ class Shooter:
             s.cycles.samples, s.cycles.use_denoising, s.cycles.use_adaptive_sampling = 160, True, True
             s.cycles.device = "CPU"
             prefs = bpy.context.preferences.addons["cycles"].preferences
-            for kind in ("OPTIX", "CUDA", "HIP", "METAL", "ONEAPI"):
+            for kind in () if os.environ.get("FOCUS_CALM") else ("OPTIX", "CUDA", "HIP", "METAL", "ONEAPI"):
                 try:
                     prefs.compute_device_type = kind
                     prefs.get_devices()

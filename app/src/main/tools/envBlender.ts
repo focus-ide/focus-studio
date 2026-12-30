@@ -11,6 +11,7 @@ import { commonBinDirs, findExecutable, home, killAll } from "../core/processes"
 import { Line } from "./line";
 import type { Clock, Order } from "./toolHost";
 
+const ENDED = "Blender ended by itself";
 const MOST = 2, IDLE_MS = 3 * 60_000, UP_MS = 90_000;
 /** After so many jobs a fresh one: what the scripts left in its memory goes. */
 const JOBS = 60;
@@ -57,7 +58,7 @@ class Blender {
     p.stdout!.on("data", hear);
     p.stderr!.on("data", (d: Buffer) => { this.said = (this.said + d.toString("utf8")).slice(-200_000); });
     p.on("error", (e) => this.gone?.(e));
-    p.on("exit", (code) => { this.p = undefined; this.left(this); this.gone?.(new Error(`Blender ended by itself (${code}).\n${this.tail()}`)); });
+    p.on("exit", (code) => { this.p = undefined; this.left(this); this.gone?.(new Error(`${ENDED} (${code}).\n${this.tail()}`)); });
     p.stdin!.on("error", () => undefined); // (it is gone: exit tells)
     await new Promise<void>((ok, no) => {
       const late = setTimeout(() => no(new Error(`Blender did not come up in ${UP_MS / 1000} seconds.\n${this.tail()}`)), UP_MS);
@@ -114,6 +115,11 @@ export async function inBlender(m: Order, stop: AbortSignal, begun: Clock): Prom
     await waiting.wait(stop);
   }
   begun();
-  try { return await b.run(m, stop); } finally { waiting.next(); }
+  try { return await b.run(m, stop); } catch (e) {
+    // the driver of a graphics card that several programs work on takes Blender down with it: the same once more, without the card
+    if (m.calm || stop.aborted || !(e instanceof Error && e.message.startsWith(ENDED))) throw e;
+    log(`tools: ${ENDED} in the middle of its work, it is done again without the graphics card. ${e.message.slice(-600)}`);
+  } finally { waiting.next(); }
+  return inBlender({ ...m, calm: true }, stop, begun);
 }
 export function endBlenders() { for (const b of all) b.end(); }

@@ -13,7 +13,8 @@ import { type Raw, report, type Report } from "./toolReport";
 import { readTool, type Settings, settle, sorted, type Tool, toolsIn, word } from "./toolSpec";
 
 /** What the code of a tool is handed (plugins/tools/_lib). op "samples", "make": its samples are told, one of them is made (cli.ts). */
-export interface Order { id: number; op: "run" | "samples" | "make"; dir: string; code: string; lib: string; views: string; out: string; lang: string; files: Record<string, string[]>; settings: Settings; name?: string }
+/** calm: without the graphics card. */
+export interface Order { calm?: boolean; id: number; op: "run" | "samples" | "make"; dir: string; code: string; lib: string; views: string; out: string; lang: string; files: Record<string, string[]>; settings: Settings; name?: string }
 /** files: full paths, "role=path" for one whose role its end does not tell. sheets: files with the settings of the project, by the tools' names; the later one is stronger; set: what the caller says, the
  *  strongest of all. out: a folder for the answer; report: another one for report.json. */
 export interface Wanted { tool: string; files: string[]; set?: Record<string, unknown>; sheets?: string[]; out: string; report?: string; lang: string; stop?: AbortSignal; waits?: (why?: { free?: number }) => void }

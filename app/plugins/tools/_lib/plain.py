@@ -41,7 +41,7 @@ def many_rays(yes):
     """Much light goes to the graphics card, if there is one: ten times as fast. Not by OptiX: that one is built anew for minutes at its first use on a computer. Single rays are the processor's: there the way to the card costs more."""
     s = bpy.context.scene
     s.cycles.device = "CPU"
-    if not yes:
+    if not yes or os.environ.get("FOCUS_CALM"):
         return
     prefs = bpy.context.preferences.addons["cycles"].preferences
     for kind in ("CUDA", "HIP", "METAL", "ONEAPI"):

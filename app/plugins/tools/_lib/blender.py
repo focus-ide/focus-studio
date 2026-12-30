@@ -36,6 +36,7 @@ def answer(m):
     # what an earlier order left behind: its modules and its place; a tool that is being written is read anew each time
     for name in [n for n, x in sys.modules.items() if (getattr(x, "__file__", None) or "").replace("\\", "/").startswith(m["dir"].replace("\\", "/") + "/")]:
         del sys.modules[name]
+    os.environ["FOCUS_CALM"] = "1" if m.get("calm") else ""  # the graphics card took Blender down before: without it
     os.chdir(m["out"])
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sys.path.insert(0, m["dir"])
