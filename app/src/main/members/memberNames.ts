@@ -3,10 +3,10 @@ import type { AiPick, MemberInfo } from "../../tabTypes";
 import { tabStates } from "../chat/chatState";
 import { loadSettings, saveSettings } from "../core/settings";
 import { tabs } from "../tabs/tabs";
-import { nameParts, NAMES, pickName } from "./names";
+import { byRussian, nameParts, NAMES, pickName } from "./names";
 
 /** How many of the names given last are not given again: the tabs closed lately keep theirs to themselves. */
-const NAMES_KEPT = 100;
+const NAMES_KEPT = 80;
 /** The names kept for the AIs that alarms are to add. */
 const keptNames = () => [...tabStates.values()].flatMap((st) => (st.alarms ?? []).flatMap((a) => a.name ?? []));
 /** A name nobody in the tab has or had, nor anyone in the other tabs; never one that an alarm keeps. */
@@ -25,7 +25,7 @@ export function firstMembers(ais: AiPick[]): MemberInfo[] {
 }
 export function nameMembers(list: MemberInfo[]) {
   for (const m of list) {
-    const [base, num] = nameParts(m.name ?? ""), en = base && Object.keys(NAMES).find((k) => NAMES[k].split("|")[0] === base);
+    const [base, num] = nameParts(m.name ?? ""), en = base && byRussian(base);
     if (en) m.name = en + num; // a tab of an earlier version: its names were in Russian
     if (!m.name) m.name = freeName(list.map((x) => x.name));
   }

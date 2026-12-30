@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { addTab, main } = require("./setup");
-const { NAMES, nameParts, pickName } = main("members/names");
+const { NAMES, nameParts, pickName, spellings } = main("members/names");
 const { freeName, nameMembers } = main("members/memberNames");
 const { addressed } = main("chat/chatAddressing");
 const { tabs } = main("tabs/tabs");
@@ -38,6 +38,13 @@ test("no name reads as another one, in English or in Russian with its endings", 
       for (const form of forms) assert.deepEqual(addressed("all", "user", `… ${form} …`), [name], `"${form}" is ${name}`);
     }
   }
+  tabs.clear();
+});
+
+test("a name given no more is still heard in the tab that has it", () => {
+  assert.ok(!all.includes("Malcolm"));
+  addTab("old", [["m1", "claude", "Malcolm"], ["m2", "codex", "John"]]);
+  for (const word of ["Malcolm", ...spellings("Malcolm")]) assert.deepEqual(addressed("old", "user", `${word}, …`), ["m1"]);
   tabs.clear();
 });
 

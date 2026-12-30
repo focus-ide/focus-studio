@@ -4,7 +4,7 @@ import * as path from "path";
 import type { MemberKind } from "../../tabTypes";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
-import { nameParts, NAMES } from "../members/names";
+import { nameParts, spellings } from "../members/names";
 import { relToTab } from "../tabs/tabFolders";
 import { othersOf } from "../tabs/tabs";
 import { chatImageDir, lockFile } from "./chatImages";
@@ -33,7 +33,7 @@ const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** An AI's name in a text: as it is or in its Russian spelling, any case, with a short Russian ending or as @name. */
 function nameRe(name: string): RegExp {
   const [base, num] = nameParts(name);
-  const forms = [base, ...(NAMES[base]?.split("|") ?? [])]
+  const forms = [base, ...spellings(base)]
     .map((n) => (/[ая]$/i.test(n) ? `${escRe(n.slice(0, -1))}(?:а|я|ы|и|е|у|ю|ой|ей)` : `${escRe(n)}(?:а|у|ом|ем|е)?`)); // i18n-ignore: endings
   return new RegExp(`(?<![\\p{L}\\p{N}])@?(?:${forms.join("|")})${num}(?![\\p{L}\\p{N}])`, "giu");
 }
@@ -41,7 +41,7 @@ function nameRe(name: string): RegExp {
 export const mentions = (text: string, name: string) => nameRe(name).test(text);
 /** The text with another name in place of this one, in the alphabet each place has. */
 export function renamed(text: string, was: string, name: string): string {
-  const [base, num] = nameParts(name), ru = NAMES[base]?.split("|")[0];
+  const [base, num] = nameParts(name), ru = spellings(base)[0];
   return text.replace(nameRe(was), (x) => (x.startsWith("@") ? "@" : "") + (ru && /\p{Script=Cyrillic}/u.test(x) ? ru + num : name));
 }
 const FAMILY: Record<MemberKind, string> = { claude: "claude|клод(?:а|у|ы)?", codex: "chatgpt|gpt|codex|чатгпт|жпт|кодекс", // i18n-ignore: how they are called
