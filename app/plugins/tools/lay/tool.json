@@ -1,0 +1,30 @@
+{
+  "id": "lay", "v": 1, "env": "blender", "makes": true, "code": "main.py", "timeout": 1200,
+  "takes": [
+    { "role": "model", "ext": [".glb", ".gltf", ".fbx", ".blend"], "count": [1, 1] },
+    { "role": "plan", "ext": [".json"], "count": [1, 1] },
+    { "role": "baked", "ext": [".png", ".json"], "count": [2, 40] },
+    { "role": "picture", "ext": [".png", ".jpg", ".jpeg"], "count": [0, 40] },
+    { "role": "list", "ext": [".json"], "count": [0, 3] },
+    { "role": "along", "ext": [".json"], "count": [0, 1] }
+  ],
+  "checks": {
+    "bare": { "as": "fault" },
+    "names": { "as": "fault" },
+    "mixed": { "as": "fault" },
+    "rims": { "as": "look" },
+    "fine": { "as": "fault", "set": { "least": { "value": 4, "unit": "px", "min": 1, "max": 50 } } },
+    "soft": { "as": "look", "set": { "most": { "value": 1.5, "min": 1, "max": 20 } } },
+    "across": { "as": "look", "set": {
+      "angle": { "value": 30, "unit": "°", "min": 1, "max": 90 },
+      "least": { "value": 15, "unit": "%", "min": 0, "max": 100 }
+    } },
+    "repeat": { "as": "look", "set": { "most": { "value": 6, "min": 1, "max": 10000 } } }
+  },
+  "set": {
+    "name": { "value": "" },
+    "shade": { "value": "map", "of": ["map", "colour"] },
+    "green": { "value": "up", "of": ["up", "down"] },
+    "padding": { "value": 16, "unit": "px", "min": 0, "max": 128 }
+  }
+}
