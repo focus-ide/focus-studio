@@ -146,19 +146,36 @@ const svg = (name: IconName) => RASTER[name] ? `<img class="ic-img" src="${RASTE
   `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
 
 // One floating tooltip for all icon buttons (fixed position: never clipped by the panel parts).
-let tipEl: HTMLElement | undefined;
+let tipEl: HTMLElement | undefined, refused = 0;
 function tooltip(btn: HTMLElement, text: string) {
   btn.setAttribute("aria-label", text);
-  btn.addEventListener("mouseenter", () => {
-    tipEl ??= document.body.appendChild(h("div", "ic-tip"));
-    tipEl.textContent = text;
-    const r = btn.getBoundingClientRect();
-    tipEl.style.left = Math.round(r.left + r.width / 2) + "px";
-    tipEl.style.top = Math.round(r.bottom + 6) + "px";
-    tipEl.classList.add("on");
-  });
-  btn.addEventListener("mouseleave", () => tipEl?.classList.remove("on"));
-  btn.addEventListener("mousedown", () => tipEl?.classList.remove("on"));
+  btn.addEventListener("mouseenter", () => tipUnder(btn, text));
+  btn.addEventListener("mouseleave", () => { if (!refused) tipOff(); });
+  btn.addEventListener("mousedown", tipOff);
+}
+
+function tipUnder(btn: HTMLElement, text: string, err = false) {
+  tipOff();
+  tipEl ??= document.body.appendChild(h("div", "ic-tip"));
+  tipEl.classList.toggle("err", err);
+  tipEl.textContent = text;
+  const r = btn.getBoundingClientRect(), half = tipEl.offsetWidth / 2 + 6;
+  tipEl.style.left = Math.round(Math.max(half, Math.min(innerWidth - half, r.left + r.width / 2))) + "px";
+  tipEl.style.top = Math.round(r.bottom + 6) + "px";
+  tipEl.classList.add("on");
+}
+function tipOff() {
+  window.clearTimeout(refused);
+  refused = 0;
+  tipEl?.classList.remove("on");
+}
+
+/** Why a button did nothing, under the button itself: the line at the foot of the panel is a screen's height away from it.
+ *  It stays long enough to be read, wherever the mouse goes meanwhile. */
+function tellAt(btn: HTMLElement, why: string) {
+  if (!btn.getClientRects().length) return;
+  tipUnder(btn, why, true);
+  refused = window.setTimeout(tipOff, 7000);
 }
 
 /** Small icon button; "all" variant draws the icon doubled so it differs from per-file buttons. */
@@ -302,8 +319,8 @@ export class FilesPanel {
     this.picked = new Part<RangeFile>("picked", t("git.allChanges"), (f) => this.fileRow(f, "picked", "branch"));
     this.picked.head.after(this.pickedSub);
     const P = this.files;
-    this.prBtn = this.tree.button("pr", t("git.pr"), () => void this.pr(), "accent pr");
-    this.pushBtn = this.tree.button("push", t("git.push"), () => void this.run(() => this.api.push(this.tabId)), "accent push");
+    this.prBtn = this.tree.button("pr", t("git.pr"), () => void this.pr(undefined, undefined, this.prBtn), "accent pr");
+    this.pushBtn = this.tree.button("push", t("git.push"), () => void this.run(() => this.api.push(this.tabId), undefined, this.pushBtn), "accent push");
     P.staged.button("unstage", t("git.unstageAll"), () => void this.act("unstage", "staged", P.staged.files), "all");
     P.staged.button("revert", t("git.revertAllStaged"), () => void this.revert("staged", P.staged.files), "all danger");
     P.unstaged.button("stage", t("git.stageAll"), () => void this.act("stage", "unstaged", P.unstaged.files), "all");
@@ -666,10 +683,10 @@ export class FilesPanel {
   }
 
   /** The hosting's page for a new pull request of this branch, prefilled, in the browser: the user creates it there.
-   *  Also when an AI asks (create_pr). Returns what happened, for that AI. */
-  async pr(title?: string, description?: string): Promise<string> {
+   *  Also when an AI asks (create_pr). Returns what happened, for that AI. at: the button the user pressed. */
+  async pr(title?: string, description?: string, at?: HTMLElement): Promise<string> {
     const r = await this.api.prPage(this.tabId, title, description);
-    if (r.error) { this.say(r.error, true); return `Error: ${r.error}`; }
+    if (r.error) { this.say(r.error, true, at); return `Error: ${r.error}`; }
     this.note.replaceChildren();
     const a = h("a", "pr-link", r.link) as HTMLAnchorElement;
     a.href = "#";
@@ -680,16 +697,17 @@ export class FilesPanel {
     return `The page for a new pull request is open in the user's browser (${r.link}); the user creates it there.`;
   }
 
-  private say(text: string, err = false) {
+  private say(text: string, err = false, at?: HTMLElement) {
     this.note.textContent = text;
     this.note.classList.toggle("err", err);
     this.note.classList.toggle("show", !!text);
+    if (at && err && text) tellAt(at, text);
   }
 
-  private async run(fn: () => Promise<string | undefined>, ok?: () => void) {
+  private async run(fn: () => Promise<string | undefined>, ok?: () => void, at?: HTMLElement) {
     this.say("…");
     const err = await fn();
-    this.say(err ?? "", !!err);
+    this.say(err ?? "", !!err, at);
     if (!err) ok?.();
     this.sig = "";
     await this.refresh();
