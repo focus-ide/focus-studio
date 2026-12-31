@@ -29,10 +29,10 @@ import { panByHand } from "../pan.js";
 import { PersonSquare } from "./flowPerson.js";
 import { ResultBox } from "./flowResult.js";
 import { mainAt } from "./flowOutcome.js";
-import { type Head, type Line, roadsOf, type Scene, sceneOf } from "./flowScene.js";
+import { bundles, type Head, type Line, type Name, roadsOf, type Scene, sceneOf } from "./flowScene.js";
 import { Places, waitsFor } from "./flowSlots.js";
 import { reasonOf } from "./flowRemarks.js";
-import { cameOut, type Level, openCalls, STAGE, type Stage, stagesOf, type StageState, stateOf } from "./flowStages.js";
+import { cameOut, lately, type Level, openCalls, overtaken, STAGE, type Stage, stagesOf, type StageState, stateOf } from "./flowStages.js";
 import { TalkBox } from "./flowTalk.js";
 import { hearLine, shutIn, TellStrip } from "./flowTell.js";
 
@@ -223,10 +223,12 @@ export class FlowFrame {
     this.scroll.append(this.ground);
     this.strip = new TellStrip(id, page, api, this.drafts, () => this.showCase(this.kase.root.hidden));
     this.kase = new CaseBox(id, page, api, { let: this.letBe, drafts: this.drafts, begun: this.timeStands, who: (names, square) => this.named(names, square), goTo: (square) => this.goTo(square), close: () => this.showCase(false) });
-    this.root.append(this.head, this.copies.root, this.strip.root, this.faults, this.scroll, this.code.root, this.strip.card, this.kase.root, this.aside);
+    this.root.append(this.head, this.copies.root, this.strip.root, this.faults, this.scroll, this.code.root, this.strip.card, this.kase.root, this.aside, this.toNow);
     panByHand(this.scroll);
     for (const e of ["wheel", "pointerdown", "keydown"]) this.scroll.addEventListener(e, () => { this.sought = undefined; }, { passive: true, capture: true });
-    this.scroll.addEventListener("scroll", () => { this.last = this.eye; }, { passive: true });
+    this.scroll.addEventListener("scroll", () => { this.last = this.eye; this.tellNow(); }, { passive: true });
+    this.toNow.innerHTML = `${sign("up")}<span></span>`;
+    this.toNow.hidden = true;
     new ResizeObserver(() => { this.root.style.setProperty("--under", `${this.strip.root.offsetTop + this.strip.root.offsetHeight}px`); }).observe(this.strip.root);
     // a name that was lit when all was drawn anew may lie elsewhere now
     this.scroll.addEventListener("pointerover", (e) => { if (this.lit && !this.lit.el.contains(e.target as Node)) { this.lit.off(); this.lit = undefined; } });
@@ -508,6 +510,7 @@ export class FlowFrame {
       this.other = [];
       this.discs = [];
       this.slots = [];
+      this.heres = [];
       place = this.lay(this.canvas, s, f!.run);
       const { w, own = w } = this.abreast.found ? { w: 0 } : place(this.wide);
       if (this.abreast.found || this.abreast.are <= 2 || own <= this.wide + 1) break;
@@ -534,6 +537,7 @@ export class FlowFrame {
       this.high = gh;
       this.look(eye);
       this.last = this.eye;
+      this.tellNow();
     };
     this.place();
     for (const x of this.talks.values()) x.keepEnd();
@@ -620,7 +624,7 @@ export class FlowFrame {
   /** Puts a scheme and its run into an element. Answers with what places its parts in a frame of this width, by the heights they have at that moment, and
    *  tells how much the whole takes. sub: the one of a thing of a "for each", drawn inside of its step. */
   private lay(canvas: HTMLElement, s: FlowScheme, r: FlowRun | undefined, { sub, thing }: { sub?: FlowSub | null; thing?: Inside } = {}): (view: number, all?: boolean) => Size & { own?: number } {
-    const inner = sub !== undefined, went = this.travelled(s, r), over = (ids: string[]) => ids.some((id) => went.has(id));
+    const inner = sub !== undefined, went = this.travelled(s, r), now_ = lately(s, r, went), over = (ids: string[]) => ids.some((id) => now_.has(id));
     const states = inner ? new Map<string, never>() : this.turnStages(s, r);
     // so many side by side as the frame holds
     const sc = sceneOf(s, (stage) => !!this.folds.get(stage)?.open, (ids) => {
@@ -644,9 +648,9 @@ export class FlowFrame {
     const used = (a: FlowScheme["arrows"][number]) => (r?.state === "running" ? r.counts[a.id] ?? 0 : r?.calls.reduce((n, c) => n + c.came.filter((y) => y.arrow === a.id).length, 0) ?? 0);
     for (const g of sc.tags) for (const n of g.names) {
       const line = sc.lines.find((l) => l.key === g.lines[0])!, a = n.a, back = line.go === "back";
-      const el = parcelChip(s.parcels.find((p) => p.name === n.parcel)!, (at) => this.openParcel(s, r, n.parcel, at), back && a.rounds && !n.past ? { gone: Math.min(used(a), a.rounds), of: a.rounds } : undefined);
+      const el = n.all ? this.oneOf(s, r, n.all, over) : parcelChip(s.parcels.find((p) => p.name === n.parcel)!, (at) => this.openParcel(s, r, n.parcel, at), back && a.rounds && !n.past ? { gone: Math.min(used(a), a.rounds), of: a.rounds } : undefined);
       el.style.setProperty("--c", back ? tint(line) : hues.get(line.from)![0]);
-      if (a.rounds) el.title = n.past ? t("flow.after", { no: a.rounds }) : t("flow.valve", { n: Math.min(used(a), a.rounds), no: a.rounds, to: this.valveTo(s, a.id) });
+      if (a.rounds && !n.all) el.title = n.past ? t("flow.after", { no: a.rounds }) : t("flow.valve", { n: Math.min(used(a), a.rounds), no: a.rounds, to: this.valveTo(s, a.id) });
       el.classList.toggle("dim", !!r && !over(n.ids));
       el.dataset.name = n.key;
       names.set(n.key, el);
@@ -848,7 +852,7 @@ export class FlowFrame {
     // what has not been gone lies under the others
     const all = [...sc.lines].sort((a, b) => Number(lit(a)) - Number(lit(b))), first = all.find(lit), pale = new Map<Line, SVGElement>();
     // of a run those that nothing went along are pale together: one pale line over the other would be a bright one
-    if (went) for (const t of sc.trunks) { const own = t.lines.filter((l) => !lit(l)); if (own.length > 1) { const g = svg("g", { class: `flow-pale ${own[0].go}` }); for (const l of own) pale.set(l, g); box.append(g); } }
+    if (went) for (const x of bundles(sc)) { const own = x.filter((l) => !lit(l)); if (own.length > 1) { const g = svg("g", { class: `flow-pale ${own[0].go}` }); for (const l of own) pale.set(l, g); box.append(g); } }
     for (const l of all) {
       if (l === first) for (const x of shared) { const g = svg("g", { class: "flow-line on", stroke: x.hue, "data-line": `glow ${[...x.keys].join(" ")}` }); g.append(...x.ways); box.append(g); }
       const on = lit(l), back = l.go === "back", g = svg("g", { class: `flow-line ${l.go}${on ? " on" : went ? " off" : ""}${l.over ? " over" : ""}${l.faint ? " faint" : ""}` });
@@ -1007,6 +1011,7 @@ export class FlowFrame {
     if (on.length) {
       const q = x.squares.find((y) => y.id === on[0].square)!, who = this.castAt(q, on[0]), [a, b] = state === "you" || (!who.length && !q.code && !q.expert) ? YOU : q.expert ? GOLD : who.length ? hueOf(this.who(who[0]).info) : CODE, line = h("div", "flow-does");
       el.classList.add("now", ...(state === "work" ? ["busy"] : state === "you" ? ["asks"] : []));
+      if (on.some((c) => c.state === "open")) el.append(this.hereNow(on.find((c) => c.state === "open")!, state === "you"));
       el.style.setProperty("--a", a);
       el.style.setProperty("--b", b);
       if (state === "work") {
@@ -1195,7 +1200,10 @@ export class FlowFrame {
     el.style.setProperty("--a", hue[0]);
     el.style.setProperty("--b", hue[1]);
     discs.append(...(q.each ? [signDisc("each", STAGE_HUE)] : q.code ? [signDisc(q.code.join ? "join" : "program", CODE, "Focus")] : expert ? (lacks || !expert.seats.length ? [signDisc("expert", hue)] : this.experts.discs(expert, on?.state === "waiting" ? undefined : asked)) : cast.length ? cast.map((n, i) => aiDisc(looks[i].info, looks[i].name, (at) => this.openAi(n, at))) : [youDisc()]));
-    if (c?.state === "done" && !on) discs.append(tick());
+    const old = !!c && !!r && overtaken(s, r).has(q.id);
+    el.classList.toggle("old", old);
+    if (c?.state === "done" && !on && !old) discs.append(tick());
+    if (on && on.state === "open") el.append(this.hereNow(on, waits));
     body.append(h("div", "flow-t", q.what));
     el.classList.toggle("dim", !!r && !c);
     if (q.code?.argv) el.title = this.command(q.code.argv.join(" "));
@@ -1226,7 +1234,7 @@ export class FlowFrame {
     // who, which round it is, how much was said
     if (cast.length) meta.append(h("span", "flow-names", looks.map((x) => x.name).join(", ")));
     if (q.sees) { const lock = named(h("i", "flow-lock"), t("flow.seesOnly")); lock.innerHTML = sign("lock"); meta.append(lock); }
-    if (c && c.n > 1) meta.append(h("span", "", t("flow.round", { no: c.n })));
+    if (old) meta.append(h("span", "", t("flow.oldRound"))); else if (c && c.n > 1) meta.append(h("span", "", t("flow.round", { no: c.n })));
     if (waits) meta.append(h("span", "flow-now", t("flow.waitsYou")));
     const line = h("div", "flow-doing"), shows: HTMLElement[] = [];
     if (on && !waits && (!q.each || on.trouble || on.place)) {
@@ -1278,6 +1286,35 @@ export class FlowFrame {
     this.tellDoings();
     this.tellAsked();
     return { el, hue, kind };
+  }
+  /** The sign on a step where the run stands now: no other step has one. With the time since it was asked. */
+  private hereNow(c: FlowCall, yours: boolean): HTMLElement {
+    const el = h("div", `flow-here${yours ? " yours" : ""}`), text = h("span", "");
+    el.append(h("i", ""), text);
+    this.heres.push({ text, from: c.askedAt ?? c.at, yours });
+    this.tellHeres();
+    return el;
+  }
+  private heres: { text: HTMLElement; from: number; yours: boolean }[] = [];
+  private readonly hereClock = window.setInterval(() => this.tellHeres(), 20_000);
+  private tellHeres() {
+    for (const x of this.heres) { const text = `${t(x.yours ? "flow.waitsYou" : "flow.hereNow")} · ${took(Date.now() - x.from)}`; if (x.text.textContent !== text) x.text.textContent = text; }
+  }
+  /** Where the run stands when that is out of sight: a press goes there. It stands at the edge it lies behind. */
+  private readonly toNow = h("button", "flow-tonow");
+  private tellNow() {
+    const all = this.coded ? [] : Array.from(this.canvas.querySelectorAll<HTMLElement>(":scope > .flow-sq:has(> .flow-here)")), view = this.scroll.getBoundingClientRect(), b = this.toNow;
+    const at = all.map((el) => ({ el, box: el.getBoundingClientRect() })), low = view.bottom - this.covered - 40, seen = at.some(({ box }) => box.bottom > view.top + 40 && box.top < low), to = (at.find(({ el }) => el.classList.contains("wait")) ?? at[0]);
+    b.hidden = seen || !to || !view.height;
+    if (b.hidden) return;
+    const what = to.el.querySelector(".flow-t")?.textContent ?? "", up = to.box.bottom <= view.top + 40, yours = to.el.classList.contains("wait") || to.el.classList.contains("asks"), text = `${t(yours ? "flow.waitsYou" : "flow.hereNow")}: ${what[0]?.toUpperCase() ?? ""}${what.slice(1)}`;
+    b.classList.toggle("up", up);
+    b.classList.toggle("yours", yours);
+    b.style.setProperty("--a", to.el.style.getPropertyValue("--a"));
+    b.style.top = up ? `${this.scroll.offsetTop + 12}px` : "";
+    b.style.bottom = up ? "" : `${this.covered + 16}px`;
+    if (b.lastElementChild!.textContent !== text) b.lastElementChild!.textContent = text;
+    b.onclick = () => this.bring(to.el, to.el.getBoundingClientRect().height > this.scroll.clientHeight - this.covered ? "start" : "center");
   }
   /** The microskills an AI's square is handed, under the names of its AIs: a click opens the text of one. Without any: an empty place. */
   private micros(q: FlowSquare): HTMLElement {
@@ -1455,6 +1492,19 @@ export class FlowFrame {
     el.style.top = `${Math.max(least, Math.min(most, under <= most ? under : a.top - place.top - b.height - 8))}px`;
   }
 
+  /** Several names of one line, of which one goes at a time: the one that went last with how many others there are, or only how many. A click shows them all, and of each what is in it. */
+  private oneOf(s: FlowScheme, r: FlowRun | undefined, all: Name[], over: (ids: string[]) => boolean): HTMLButtonElement {
+    const gone = r && all.filter((n) => over(n.ids)).map((n) => ({ n, no: r.givens.filter((g) => g.parcel === n.parcel && n.a.from === g.from).at(-1)?.no ?? 0 })).sort((a, b) => b.no - a.no)[0]?.n, b = h("button", "flow-par many") as HTMLButtonElement;
+    b.append(h("i", ""), h("span", "", gone ? gone.parcel : t("flow.oneOf", { n: all.length })), h("small", "", gone ? `+${all.length - 1}` : ""));
+    b.title = all.map((n) => n.parcel).join("\n");
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const list = h("div", "flow-names-all");
+      list.append(...all.map((n) => { const x = parcelChip(s.parcels.find((p) => p.name === n.parcel)!, () => this.openParcel(s, r, n.parcel, b)); x.style.setProperty("--c", b.style.getPropertyValue("--c")); x.classList.toggle("dim", !!r && n !== gone); return x; }));
+      this.openCard(b, h("b", "", t("flow.oneOf", { n: all.length })), [list], "names");
+    });
+    return b;
+  }
   private openParcel(s: FlowScheme, r: FlowRun | undefined, name: string, at: HTMLElement) {
     const p = s.parcels.find((x) => x.name === name)!;
     this.openCard(at, h("b", "", name), [givensView(this.id, this.page, this.api, s, p, r?.givens ?? [], r?.calls, this.over)], parcelColors(s).get(name));
@@ -1470,5 +1520,5 @@ export class FlowFrame {
     this.openCard(at, title, [h("div", "flow-by", [familyName(ai.kind), model || t("flow.ownModel"), effort].filter(Boolean).join(" · ")), ...(x.home ? [h("div", "flow-by", t("flow.livesIn", { block: x.home }))] : []), h("div", "flow-text prompt", ai.prompt), con], cls);
   }
 
-  dispose() { clearInterval(this.clock); this.code.dispose(); this.experts.dispose(); for (const x of [...this.you.values(), ...this.talks.values()]) x.dispose(); this.closeCard(); this.places.close(); this.strip.dispose(); cancelAnimationFrame(this.frame); document.removeEventListener("pointerdown", this.outside, true); }
+  dispose() { clearInterval(this.clock); clearInterval(this.hereClock); this.code.dispose(); this.experts.dispose(); for (const x of [...this.you.values(), ...this.talks.values()]) x.dispose(); this.closeCard(); this.places.close(); this.strip.dispose(); cancelAnimationFrame(this.frame); document.removeEventListener("pointerdown", this.outside, true); }
 }

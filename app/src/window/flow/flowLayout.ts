@@ -122,7 +122,7 @@ export class Plans {
   }
 }
 /** more: what is added to the way above a row; tight: the rows where a name found no place. brief: when names on the way down find none, it ends there: all of it moves then. */
-function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, more: Map<number, number>, brief = false): { plan?: FlowPlan; tight: Set<number> } {
+function once({ rows, items, heads, lines, tags, trunks, forks }: Scene, m: Manner, more: Map<number, number>, brief = false): { plan?: FlowPlan; tight: Set<number> } {
   const boxes = new Map<string, Box>(), tight = new Set<number>(), box = (id: string) => boxes.get(id)!, item = (id: string) => items.get(id)!, disc = (id: string) => m.disc(id);
   const of = new Map<number, typeof heads>();
   for (const x of heads) of.set(x.row, [...(of.get(x.row) ?? []), x]);
@@ -134,8 +134,11 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
   /** An arc leaves a card at its side; one that stands behind others in its row is left under the row, and met over it. */
   const outer = (id: string, side: -1 | 1) => { const x = item(id); return x.of === 1 || x.col === (side < 0 ? 0 : x.of - 1); };
   const under = new Map<number, number>(), over = new Map<number, number>(), add = (to: Map<number, number>, row: number) => { const n = to.get(row) ?? 0; to.set(row, n + 1); return n; };
+  /** Of lines that leave as one the one that stands for them there. */
+  const first = (l: Line) => forks.find((all) => all.includes(l))?.[0] ?? l, gone = new Map<Line, number>();
   const round_ = lines.filter((l) => l.go !== "down").map((l) => {
-    const side = sideOf(items, l), from = outer(l.from, side) ? undefined : add(under, item(l.from).row), to = outer(l.to, side) ? undefined : add(over, item(l.to).row);
+    const side = sideOf(items, l), from = outer(l.from, side) ? undefined : gone.get(first(l)) ?? add(under, item(l.from).row), to = outer(l.to, side) ? undefined : add(over, item(l.to).row);
+    if (from !== undefined) gone.set(first(l), from);
     return { l, side, from, to };
   });
   /** So far those lie apart that go under a row or over it: with their names on them, where many share a way. */
@@ -221,13 +224,14 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
   const rank = ({ l, end }: Port, id: string) => { const there = item(end ? l.from : l.to).row - item(id).row; return there < 0 || (there === 0 && !end) ? -1000 + Math.abs(there) : 1000 - there; };
   for (const { l, side, from, to } of round_) for (const end of [false, true]) {
     if ((end ? to : from) !== undefined) continue;
+    if (!end && first(l) !== l) continue;
     const t = trunkOf(l), hub = t?.end === end, key = `${end ? l.to : l.from} ${side}`;
     if (!hub || farthest(t!) === l) ports.set(key, [...(ports.get(key) ?? []), { l, end, ...(hub ? { t } : {}) }]);
   }
   for (const [key, list] of ports) { const id = key.slice(0, key.lastIndexOf(" ")); list.sort((a, b) => rank(a, id) - rank(b, id)); }
   /** Where a line meets the side of a card: at the disc, or at the edge above and below it. */
   const port = (l: Line, id: string, side: -1 | 1, end: boolean): Spot => {
-    const t = trunkOf(l), list = ports.get(`${id} ${side}`)!, k = list.findIndex((x) => x.end === end && (x.l === l || (!!t && x.t === t))), b = box(id), d = side < 0 ? disc(id) : undefined, mid = d?.y ?? Math.min(b.h / 2, 60), high = Math.min(b.h, mid * 2);
+    const t = trunkOf(l), list = ports.get(`${id} ${side}`)!, k = list.findIndex((x) => x.end === end && (x.l === (end ? l : first(l)) || (!!t && x.t === t))), b = box(id), d = side < 0 ? disc(id) : undefined, mid = d?.y ?? Math.min(b.h / 2, 60), high = Math.min(b.h, mid * 2);
     const step = list.filter((x) => !x.end).length > 1 ? Math.min(38, (high - 16) / (list.length - 1)) : Math.min(30, (high - 20) / list.length), dy = (k - (list.length - 1) / 2) * step, space = end ? 7 : 1;
     const out = d && Math.abs(dy) < d.r ? Math.max(0, Math.sqrt(d.r ** 2 - dy ** 2) - d.r + d.out) : 0;
     return { x: side < 0 ? b.x - out - space : b.x + b.w + space, y: b.y + mid + dy };

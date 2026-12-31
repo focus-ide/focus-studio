@@ -86,6 +86,29 @@ function above(s: FlowScheme, square: string): Set<string> {
   return seen;
 }
 
+const aboves = new WeakMap<FlowScheme, Map<string, Set<string>>>();
+/** The steps of a run that goes on which are of an earlier round: done, but the work above them has begun anew since. */
+export function overtaken(s: FlowScheme, r: FlowRun | undefined): Set<string> {
+  if (r?.state !== "running") return new Set();
+  const last = new Map(r.calls.map((c) => [c.square, c])), known = aboves.get(s) ?? new Map<string, Set<string>>();
+  aboves.set(s, known);
+  // (calls have their numbers in their order)
+  return new Set([...last].filter(([id, c]) => {
+    if (c.state !== "done") return false;
+    const up = known.get(id) ?? above(s, id);
+    known.set(id, up);
+    return [...up].some((u) => u !== id && (last.get(u)?.id ?? 0) > c.id);
+  }).map(([id]) => id));
+}
+/** Of the arrows something went by those that belong to the present round of a run that goes on: what brought a step where it stands now, and what was given since. */
+export function lately(s: FlowScheme, r: FlowRun | undefined, went: Set<string>): Set<string> {
+  if (r?.state !== "running") return went;
+  const last = new Map(r.calls.map((c) => [c.square, c])), old = overtaken(s, r), out = new Set<string>();
+  for (const [id, c] of last) if (!old.has(id)) for (const x of c.came) out.add(`${x.arrow}${x.over ? "!" : ""}`);
+  for (const a of s.arrows) if (!a.back && !old.has(a.from) && (a.from === "start" || last.get(a.from)?.state === "done") && went.has(a.id)) out.add(a.id);
+  return new Set([...out].filter((id) => went.has(id)));
+}
+
 /** The calls of a run that are not done, those inside of a "for each" too. */
 export const openCalls = (r: FlowRun): FlowCall[] => r.calls.filter((c) => c.state !== "done").flatMap((c) => [c, ...(c.subs ?? []).flatMap((x) => (x.run ? openCalls(x.run) : []))]);
 

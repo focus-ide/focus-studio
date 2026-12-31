@@ -10,8 +10,8 @@ import { type Drawn, type Level, type Stage, stagesOf } from "./flowStages.js";
 export interface Item { id: string; row: number; col: number; of: number; q?: FlowSquare; stage?: Stage }
 /** The name of an open stage: at the first of its steps. deep: so many stages lie around it; steps: the parts that lie in it. */
 export interface Head { stage: Stage; row: number; deep: number; steps: string[] }
-/** A parcel's name on a line, with the arrows it stands for ("<id>!": past a full valve). a: the first of them. */
-export interface Name { key: string; parcel: string; ids: string[]; a: FlowArrow; past?: true }
+/** A parcel's name on a line, with the arrows it stands for ("<id>!": past a full valve). a: the first of them; all: it stands for these, of which one goes at a time. */
+export interface Name { key: string; parcel: string; ids: string[]; a: FlowArrow; past?: true; all?: Name[] }
 /** down: to the next row; past: to a farther one; back: up again, or to its own beginning. */
 export interface Line { key: string; from: string; to: string; go: "down" | "past" | "back"; ids: string[]; parcel: string; over?: true; faint?: true }
 /** Lines that share one way, with a branch for each to its own step: at the side of a part (hub) where more of them meet than can be told apart. end: they all
@@ -19,9 +19,10 @@ export interface Line { key: string; from: string; to: string; go: "down" | "pas
 export interface Trunk { hub: string; end: boolean; side: -1 | 1; lines: Line[] }
 /** Names that stand together beside one of these lines. */
 export interface Tag { key: string; names: Name[]; lines: string[] }
-export interface Scene { rows: string[][]; items: Map<string, Item>; heads: Head[]; lines: Line[]; tags: Tag[]; trunks: Trunk[] }
-/** So many lines at one side of a part are still told apart. */
-const CROWD = 3;
+/** forks: lines with the same on them from one part to several: they leave it as one, with one name, and part where the first of them turns off. */
+export interface Scene { rows: string[][]; items: Map<string, Item>; heads: Head[]; lines: Line[]; tags: Tag[]; trunks: Trunk[]; forks: Line[][] }
+/** So many lines at one side of a part are still told apart; so many names on one line stand there each by itself. */
+const CROWD = 3, NAMES = 2;
 /** At which side a line goes that does not go down: a step of a pair is met from outside, what comes back goes at the left, what passes others at the right. */
 export function sideOf(items: Map<string, Item>, l: Line): -1 | 1 {
   const pick = [items.get(l.from)!, items.get(l.to)!].find((x) => x.of > 1);
@@ -113,12 +114,24 @@ export function sceneOf(s: FlowScheme, open: (stage: string) => boolean, room: (
     const own = t.lines.filter((l) => !trunks.some((x) => x.lines.includes(l)));
     if (own.length > 1) trunks.push({ ...t, lines: own });
   }
+  const forks = [...meet.values()].flat().filter((t) => !t.end).map((t) => t.lines.filter((l) => !trunks.some((x) => !x.end && x.lines.includes(l)) && names.get(l.key)!.every((n) => !n.a.rounds))).filter((all) => all.length > 1);
   for (const l of lines) {
     if (done.has(l)) continue;
     const down = l.go === "down" ? lines.filter((x) => !done.has(x) && x.go === "down" && items.get(x.from)!.row === items.get(l.from)!.row && what(x) === what(l)) : [];
-    const group = [down.filter((x) => x.from === l.from), down.filter((x) => x.to === l.to), trunks.find((t) => !t.end && t.lines.includes(l))?.lines ?? []].sort((a, b) => b.length - a.length)[0], all = group.length > 1 ? group : [l];
+    const group = [down.filter((x) => x.from === l.from), down.filter((x) => x.to === l.to), trunks.find((t) => !t.end && t.lines.includes(l))?.lines ?? [], forks.find((x) => x.includes(l)) ?? []].sort((a, b) => b.length - a.length)[0], all = group.length > 1 ? group : [l];
     for (const x of all) done.add(x);
-    tags.push({ key: l.key, lines: all.map((x) => x.key), names: names.get(l.key)!.map((n) => ({ ...n, ids: all.flatMap((x) => names.get(x.key)!.find((y) => y.parcel === n.parcel)?.ids ?? []) })) });
+    const each = names.get(l.key)!.map((n): Name => ({ ...n, ids: all.flatMap((x) => names.get(x.key)!.find((y) => y.parcel === n.parcel)?.ids ?? []) }));
+    tags.push({ key: l.key, lines: all.map((x) => x.key), names: l.go !== "back" && each.length > NAMES ? [{ ...each[0], ids: each.flatMap((n) => n.ids), all: each }] : each });
   }
-  return { rows, items, heads, lines, tags, trunks };
+  return { rows, items, heads, lines, tags, trunks, forks };
+}
+/** Lines that lie on one another somewhere, by one of them: those of one trunk or fork, and those these meet in another. */
+export function bundles({ lines, trunks, forks }: Scene): Line[][] {
+  const out: Set<Line>[] = [];
+  for (const all of [...trunks.map((t) => t.lines), ...forks]) {
+    const met = out.filter((x) => all.some((l) => x.has(l)));
+    for (const x of met) out.splice(out.indexOf(x), 1);
+    out.push(new Set([...met.flatMap((x) => [...x]), ...all]));
+  }
+  return out.map((x) => lines.filter((l) => x.has(l)));
 }
