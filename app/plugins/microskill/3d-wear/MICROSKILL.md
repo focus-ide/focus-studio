@@ -2,18 +2,19 @@
 The user has accepted the clean materials. Now the thing gets a past. Wear is **added over** them: every thread, fibre and grain that was there is still there beside a mark, and under a thin one. A mark without a cause is noise; an even rim along every edge is the signature of a program. Maps: colour with smoothness **S** (1 − roughness) in the alpha, metal, relief.
 
 ## 1. The sketch, then the story
-**What the chosen sketch shows comes first:** where, how large, how strong. The list of materials names these marks under `later`; all of them are to appear. A mark of age on the sketch that is not in the list: make it if no picture is needed, and say so. The story explains the marks and fills in the sides nobody drew.
+**The chosen sketch tells which marks, how many, how strong; use tells where.** The user accepted on it how old and how dirty the thing is. Its places were drawn for the eye: mud and rubbing may lie there where nothing could bring them. The list of materials names these marks under `later`; all of them are to appear, each where its cause puts it. A mark the sketch has in the wrong place moves to the right one, and you say so in the text. A place the user named in words stays. A mark of age on the sketch that is not in the list: make it if no picture is needed, and say so. The story explains the marks and fills in the sides nobody drew.
 
 **Is it wear at all?** If the thing is poorer than the sketch because cloth has no threads, wood shines like lacquer or a fold is missing, that is the material or the shape. Send it back there with the place and the reason; dirt painted over it does not help. Two remarks that exclude each other: do not guess, give [Dispute].
 
-Write the story before any mask, in seven lines:
+Write the story before any mask, in eight lines:
 1. How old, how used: daily tool, parade piece, forgotten in a shed?
 2. **Held** where, by which hand, how often? Bare hand or glove?
 3. **Rubs** against what: strap, holster, sleeve, head, table, its own lid? How does it open, slide, turn, and what touches on the way (`loose` in the plan)?
 4. **Stands or lies** on which points? Hangs from what?
 5. **Hit** by what, from which side, and which part comes first?
 6. **Weather:** rain, sun, dust, mud, sweat; which way was up?
-7. **Care:** cleaned, oiled, painted over, one part replaced?
+7. **Moves** which way, itself or a part of it, and what does it throw up on the go: water, mud, dust, chips? From which point does it fly, in which direction, what does it hit first, and what stays covered?
+8. **Care:** cleaned, oiled, painted over, one part replaced?
 
 Count touches, not years: a daily holster strips paint in weeks, a century in a cupboard leaves some scratches.
 
@@ -24,6 +25,8 @@ Then a table of places: *place – cause – what it does to colour, S, metal, r
 |---|---|---|
 | **Handled** | grips, latches, edges of lids, wheel rims, the way a hand takes to reach the switch; **under** a rim where fingers curl round, a dark greasy band | behind a guard, deeper than a fingertip gets in |
 | **Rubbed by a neighbour** | under and beside straps, round hinges, along slides and the path of a latch; a patch or lines in the shape and direction of the movement | a finger's width away from it |
+| **Leaned on, sat on** | where the weight presses (shiny, darker, flattened), and the edges a body slides over getting in and out (rubbed through) | corners and sides it does not reach |
+| **Thrown up** (mud, water, chips) | on what lies in the way of the flight: thickest near the source, thinning into single splashes drawn out along the way they flew; built up in corners that catch it, layer over layer | behind a guard or a neighbour, on faces turned away, on the side it flies away from |
 | **Set down, dragged** | feet, lowest corners, rims it lies on; long scratches one way | the roof, the inside of a rim |
 | **Knocked** | outer corners, lowest and foremost parts, protruding bolts | flat middle, anything lying behind a taller neighbour |
 | **Dust** | faces looking up, ledges, behind raised rims | faces looking down, whatever is handled daily |
@@ -46,6 +49,7 @@ Work on the dense highpoly of the **whole assembled** thing, with one float attr
 - **Closed places.** Short-range occlusion, 5–20 mm, for grime. Long-range occlusion only darkens the thing.
 - **Zones of the story.** For hands, straps, neighbours: distance to a point, line or part that you place by hand with its radius. No program knows this part, and it makes the marks believable.
 - **Moving parts.** Turn or slide the part through its whole way in 20–40 steps; where it comes nearer than 0.3 mm, mark the neighbour and store the direction of travel.
+- **Thrown up.** Give each source its direction and speed (a turning part throws along its rim, the way the rim moves where it leaves the ground; a striking one away from the blow) and let some thousands of drops fly, spread and falling, against the whole assembled thing. Where they first hit, sum them up: that is the mask, and the direction of the hit is the direction of the splash. If the thing itself goes on, take its own movement off.
 - **Runs.** From each source step down along the surface: direction = gravity minus its part along the normal; 1–3 mm wide, 20–100 mm long, each its own length; stop at an edge that drips.
 
 Put together: **mark = reach × zone × (base + edge) − noise**, then a threshold. The zone decides where, the edge how much, noise and the picture of the material only how the border runs. An edge term alone, with no zone, is allowed for one thing: rare knocks, on a tenth of the edges at most.
@@ -129,7 +133,7 @@ As much as on the sketch. Where it is silent:
 
 ## 8. Look at your work
 The tool `layers`, given the clean version as `before`, takes the maps apart and says how much was rubbed in hollows, on edges, on calm places; given the last version as `was`, it names what became poorer. `sheet` puts the thing beside the sketch. The picture of masks you make yourself.
-**First the whole beside the sketch,** same side, same size, then as the user sees it: is every mark of the sketch there, as strong, at its place? Is any part poorer than on the sketch or than the clean one? Then:
+**First the whole beside the sketch,** same side, same size, then as the user sees it: is every mark of the sketch there, as strong, and does it lie where its cause puts it? Is any part poorer than on the sketch or than the clean one? Then:
 1. The picture of masks: each cause in its own colour on grey. Can you name the cause of each patch without the table?
 2. S alone: handled places, dust and prints must be seen here.
 3. Metal alone: small islands, hard borders, none in hollows.

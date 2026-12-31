@@ -1,8 +1,8 @@
 # Judging wear and dirt
-Do not count scratches. Ask of each mark: who did that? The measure is the chosen sketch; the clean materials under the wear are accepted and stay as rich as they were.
+Do not count scratches. Ask of each mark: who did that? The measure for which marks and how strong is the chosen sketch, the measure for where they lie is the use of the thing; the clean materials under the wear are accepted and stay as rich as they were.
 
 ## 1. The whole first
-Beside the sketch, same side, same size, then as the user will see it. Is every mark of the sketch there, at its place, as strong? Go through `later` in the list of materials. Then beside the clean version, close: **are threads, fibres, grain still there, under the dirt too?** A material that became poorer goes back.
+Beside the sketch, same side, same size, then as the user will see it. Is every mark of the sketch there, as strong? A mark that lies elsewhere than on the sketch because its cause puts it there is right; one that repeats an impossible place of the sketch is a fault. A place the user named in words stays. Go through `later` in the list of materials. Then beside the clean version, close: **are threads, fibres, grain still there, under the dirt too?** A material that became poorer goes back.
 
 **Whose fault is it?** Cloth without threads, wood like lacquer, a smooth shape without creases: the material or the shape was wrong before. Say that it goes back there; do not ask for more dirt over it. A coat that has no picture (rust, soot, bloom), or a mark of the sketch the list forgot: [List to blame], with the coat, the parts and the place.
 
@@ -19,7 +19,8 @@ Most faults are here, in this order.
 5. **Even sprinkling.** Scratches of one length, one distance, all directions. Marks should come in groups.
 6. **Dust** on faces looking down or on a much-used grip. **Runs** that go sideways or begin at nothing.
 7. **Rust** on brass, aluminium or plastic; rust that shines like metal.
-8. **Borders.** A straight or airbrushed border of soot, stain, char or peeling: it should be torn by the stuff it lies on.
+8. **Thrown dirt.** Follow it back: what threw it, which way did that move, could it get there? Mud against the movement, behind a guard, or as an even belt round the lower edge: false.
+9. **Borders.** A straight or airbrushed border of soot, stain, char or peeling: it should be torn by the stuff it lies on.
 
 ## 4. Does each material age in its own way?
 Leatherette goes shiny, then flakes down to woven cloth; leather darkens, creases and scuffs. Paint chips with a sharp border; blackening thins softly. Cloth fades and frays, it has no bright metal-like edges. Plastic has the same colour below. If strap, plate and grip carry one and the same mark, one recipe was used for all: fault.
