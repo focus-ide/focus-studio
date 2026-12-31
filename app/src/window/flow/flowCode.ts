@@ -144,13 +144,16 @@ function stepsOf(g: Graph): Step[] {
   }
   return steps;
 }
-/** What a step gives: the parcel that goes on from it and holds something. */
+/** What a step gives: the parcel that goes on from it and holds something, of several the one that goes to the most (a word to the user beside it goes to nobody else). */
 function productOf(g: Graph, { head }: Step): string | undefined {
   if (head.each) return head.each.all;
   if (!head.who) return head.main ?? head.shows[0];
   const on = g.on(head.id).map((a) => a.parcel);
-  return on.find((name) => Object.keys(g.s.parcels.find((p) => p.name === name)?.content ?? {}).length) ?? on[0];
+  const holds = on.filter((name) => Object.keys(g.s.parcels.find((p) => p.name === name)?.content ?? {}).length), times = (name: string) => holds.filter((x) => x === name).length + g.s.squares.filter((q) => shownTo(q).includes(name)).length;
+  return holds.reduce<string | undefined>((a, b) => (a !== undefined && times(a) >= times(b) ? a : b), undefined) ?? on[0];
 }
+/** The parcels a square is shown: named to it, or given to its program. */
+const shownTo = (q: FlowSquare): string[] => (!q.who ? [q.main ?? q.shows[0]] : [...q.shows, ...[...(q.code?.tool?.files ?? []), ...(q.code?.argv ?? [])].flatMap((f) => [...f.matchAll(/\{files?:([^:}]+)/g)].map((m) => m[1]))]);
 /** What the maker of a step works from: the steps the work comes from, the input at the beginning. */
 const sourcesOf = (g: Graph, order: Step[], s: Step): (Step | "start")[] =>
   uniq(g.into(s.head.id).filter((a) => !a.back).map((a) => (a.from === "start" ? "start" as const : order.find((x) => squaresOf(x).some((q) => q.id === a.from))))).filter((x): x is Step | "start" => !!x && x !== s && (x === "start" || (!x.side && !!x.head.who)));
@@ -190,8 +193,8 @@ export function flowCode(scheme: FlowScheme): CodeText {
   /** So many returns go without saying, for it stands with the method; where the round is not repeated it is said in its place. */
   const silent = rounds.length > 1 ? usual : -1;
 
-  /** Steps one after another, from this column on. order: all of the scheme, so that "next" is known over the border of a stage; whole: they are all that the method does. */
-  const tell = (g: Graph, order: Step[], mine: Step[], tab: number, whole: boolean) => {
+  /** Steps one after another, from this column on. order: all of the scheme, so that "next" is known over the border of a stage; whole: they are all that the method does; gives: whose result it returns, the last one's if not said. */
+  const tell = (g: Graph, order: Step[], mine: Step[], tab: number, whole: boolean, gives?: Step) => {
     const place = (square: string): CodePiece[] => {
       const q = g.at(square), to = anchor(square), s = order.find((x) => x.head.id === square);
       if (!q) return [ty("End")];
@@ -206,7 +209,7 @@ export function flowCode(scheme: FlowScheme): CodeText {
       };
       const ways = (q: FlowSquare) => g.out(q.id).filter((a) => !told.has(a.id)), beside = (q: FlowSquare) => g.s.arrows.filter((a) => a.context && a.to === q.id && !told.has(a.id)), begins = (q: FlowSquare) => g.s.arrows.filter((a) => a.from === "start" && a.to === q.id && !a.context);
       const sees = (q: FlowSquare): Note[] => { const l = uniq(beside(q).map((a) => a.parcel)); return [...(l.length ? [[com("sees "), ...all(l, " and "), com(" too")]] : []), ...(q.sees ? [[com("sees only what it is handed")]] : [])]; };
-      const last = s === mine.at(-1), made = productOf(g, s), type = ty(typeName(made ?? head.what), made ? { parcel: made } : {});
+      const last = s === mine.at(-1) && (!gives?.head.who || s === gives), made = productOf(g, s), type = ty(typeName(made ?? head.what), made ? { parcel: made } : {});
       let col = tab;
       if (s.side) {
         line([pad(tab), kw("if"), pu(" ("), you(), pu("."), of("fn")("Pressed"), pu("("), ...joined(uniq(g.into(head.id).map((a) => a.button ?? a.parcel)).map((b) => [str(b)])), pu("))")]);
@@ -311,10 +314,10 @@ export function flowCode(scheme: FlowScheme): CodeText {
       into.at(-1)!.p.push(pu(";"));
       const noted = rows.filter((x) => x.notes.length), at = Math.min(NOTES, Math.max(0, ...noted.map((x) => wide(x.l.p))) + 3);
       for (const { l, notes } of noted) { l.note = [com("// "), ...notes.flatMap((x, n) => (n ? [com("; "), ...x] : x))]; l.gap = Math.max(2, at - wide(l.p)); }
-      if (!last && (rows.length > 1 || (after && !after.side && squaresOf(after).length > 1))) line();
+      if (s !== mine.at(-1) && (rows.length > 1 || (after && !after.side && squaresOf(after).length > 1))) line();
     }
     const end = mine.at(-1);
-    if (end?.side) { line(); line([pad(tab), kw("return"), sp(" "), id([...mine].reverse().find((x) => !x.side)?.name ?? end.name), pu(";")]); }
+    if (end?.side || (gives?.head.who && gives !== end)) { line(); line([pad(tab), kw("return"), sp(" "), id((gives?.head.who ? gives : [...mine].reverse().find((x) => !x.side))?.name ?? end!.name), pu(";")]); }
   };
 
   // ---- the class
@@ -338,14 +341,16 @@ export function flowCode(scheme: FlowScheme): CodeText {
   line([pad(4), kw("public"), sp(" "), kw("override"), sp(" "), kw("async"), sp(" "), ty("Flow"), pu("<"), ty(goal), pu("> "), of("fn")("Run"), pu("("), ...input, pu(")")], { run: true });
   line([pad(4), pu("{")]);
   const stages = [...grouped(steps, (s) => s.head.stage)].map(([name, its]) => {
-    const gives = [...its].reverse().find((s) => !s.side) ?? its[0], parcel = productOf(g, gives);
-    return { stage: name ?? "", its, var: gives.head.who ? gives.name : varName(parcel ?? gives.head.what), type: typeName(parcel ?? gives.head.what), parcel };
+    // of what is made there, what the stages after it work with the most, else the last
+    const after = steps.filter((s) => !its.includes(s) && steps.indexOf(s) > steps.indexOf(its[0])).flatMap(squaresOf), used = (s: Step) => { const what = productOf(g, s); return what ? after.filter((q) => shownTo(q).includes(what)).length : 0; };
+    const gives = its.filter((s) => !s.side).reduceRight<Step | undefined>((a, b) => (a && used(a) >= used(b) ? a : b), undefined) ?? its[0], parcel = productOf(g, gives);
+    return { stage: name ?? "", its, gives, var: gives.head.who ? gives.name : varName(parcel ?? gives.head.what), type: typeName(parcel ?? gives.head.what), parcel };
   });
   if (stages.length < 2 || !stages.every((x) => x.stage)) tell(g, steps, steps, 8, false);
   else {
     // what each stage works from: the results of those above that its makers are shown, or that come to them
     const needs = stages.map((x, i) => {
-      const shown = new Set(x.its.flatMap(({ head: q }) => (!q.who ? [q.main ?? q.shows[0]] : [...q.shows, ...[...(q.code?.tool?.files ?? []), ...(q.code?.argv ?? [])].flatMap((f) => [...f.matchAll(/\{files?:([^:}]+)/g)].map((m) => m[1]))])));
+      const shown = new Set(x.its.flatMap(({ head }) => shownTo(head)));
       const from = new Set(x.its.filter((s) => s.head.who).flatMap((s) => sourcesOf(g, steps, s))), l = stages.slice(0, i).filter((y) => (y.parcel && shown.has(y.parcel)) || y.its.some((s) => from.has(s) && s.name === y.var));
       return l.filter((y, n) => l.findIndex((z) => z.var === y.var) === n);
     });
@@ -362,7 +367,7 @@ export function flowCode(scheme: FlowScheme): CodeText {
       heading([...up, x.stage].join(": "));
       line([kw("async"), sp(" "), ty("Flow"), pu("<"), ty(x.type), pu("> "), of("fn")(typeName(x.stage)), pu("("), ...joined(params), pu(one ? ") =>" : ")")], { anchor: `st:${x.stage}` });
       if (!one) line([pu("{")]);
-      tell(g, steps, x.its, 4, one);
+      tell(g, steps, x.its, 4, one, x.gives);
       if (!one) line([pu("}")]);
     });
     into = main;
