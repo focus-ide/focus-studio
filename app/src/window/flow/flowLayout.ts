@@ -30,8 +30,8 @@ const GROUND = { left: 512, right: 500 };
 const ARC = { least: 46, most: 230, tall: 460, bends: [110, 80, 54], apart: 30 };
 /** The bend of a branch that leaves a shared way; so far a line goes straight on beside its name before it turns, in a wide frame. */
 const BRANCH = 34, CLEAR = 64;
-/** So many ways out are tried for an arc, one a little farther than the other. */
-const TRIES = 60;
+/** So many ways out are tried for an arc, one a little farther than the other; past the near ones only where it would lie on a card or on a whole name. */
+const TRIES = 60, NEAR_TRIES = 20;
 /** A name keeps so far from the edge of a ground: it stands on it or outside, never across. */
 const EDGE = 7;
 
@@ -291,7 +291,8 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
       for (const at of clearOf(Math.min(o.ends[0].p.y, o.ends[1].p.y), Math.max(o.ends[0].p.y, o.ends[1].p.y))) { const to = at - side * Math.abs(e.p.y - q.p.y); if ((to - x) * side > 0 && (to - x) * side < 90) x = to; }
     // (outside of the shorter ones it passes: they do not cross then)
     for (const w of ways) if (w.side === side && Math.min(span[1], w.low) - Math.max(span[0], w.high) > 8) x = outward(x, w.x + side * apart(w));
-    // the nearest way that touches nothing; where there is none (it leaves its card between two names), the nearest of those that touch least
+    // the nearest way that touches nothing; where there is none (it leaves its card between two names), the nearest that does not touch much more than others:
+    // it goes farther only for a much cleaner one, for all that lie around it have to go out with it
     let made: Piece[][] = [], best: { hits: number; x: number; bend: number } | undefined;
     const go = (x: number, bend: number) => { turn(x, bend); made = all.map(({ ends: [a, b] }) => arc(a.p, b.p, x, a.bend, b.bend)); };
     // (only what lies where any of the tries can come: from the cards out to the last of them, no farther up or down than its ends and a branch's bend)
@@ -300,9 +301,9 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
       const own = names_.find((n) => n.t.lines.includes(l.key))?.t.names.map((n) => names.get(n.key)!) ?? [];
       return { cards: cards_.filter((c) => c.id !== l.from && c.id !== l.to), said: taken_.filter((b) => !own.some((n) => inside(n, b, 0))) };
     });
-    find: for (let k = 0, to = x; k < TRIES; k++, to += side * 8) for (const bend of ARC.bends) {
+    find: for (let k = 0, to = x; k < TRIES && (k < NEAR_TRIES || best!.hits >= 10); k++, to += side * 8) for (const bend of ARC.bends) {
       go(to, bend);
-      const most: number = best?.hits ?? Infinity;
+      const most: number = !best ? Infinity : k && best.x !== to ? best.hits * 0.6 : best.hits;
       let hits = 0;
       for (let i = 0; i < others.length && hits < most; i++) {
         hits += hitsOf(made[i], others[i].cards, 12, (most - hits) / 10) * 10;
