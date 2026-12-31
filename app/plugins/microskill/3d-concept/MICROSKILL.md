@@ -21,6 +21,12 @@ What everybody expects is no fault when it is done excellently. "Expensive" and 
 5. A map or a scheme in the task (where dirt, grip, a sign should be) tells the **place**, not the drawing: do not trace its borders, let the thing itself give the shape of the mark.
 6. Age, wear and dirt tell here how old and how used the thing is: which marks there are and how strong. Let them lie where use would bring them, but do not redraw a good picture for the place of a stain: when the model is there, a step of its own lays them by their causes.
 
+**Then step back.** Make the picture as small as a stamp and look at it as a stranger would, for two seconds: is this beautiful, or is it funny? A thing can meet every condition and be laughed at, and then it is worth nothing. It is nearly always the proportions:
+- a tall narrow part on a low wide one, a top that runs together to a point, thin sticks beside heavy masses, everything of one thickness;
+- a part that stands on the thing instead of growing out of it. What is added takes up lines that are there and carries them on, and the thing around it gives way a little: one long movement from end to end, not a second thing on top of the first;
+- the look of the first clumsy years of its kind. Know how the best of today look, and why.
+Numbers in the task (room for a head, a height not to be passed) are borders, not a form: whoever draws straight along them gets a box. Find a beautiful form inside them.
+
 **Drawing one again.** Begin from the cleanest accepted picture, not from your last correction: copied from round to round, lines go wavy, edges round off, and the surfaces die: grain and wear turn into one net of fine cracks or worms over leather, paint, metal and rubber alike, or into smooth plastic. One correction can be enough for that. So before you give a redrawn picture, lay it beside the clean one and enlarge the same three places of different stuff. Is each still itself, as rich as before? If not, this picture is spoilt and no correction will heal it: draw the whole anew, by the clean one for the surfaces, and by words for what has changed. If the clean one is far away by now, do the same. Change what was asked and look whether everything else is still there: edges, marks, proportions.
 
 One file for each idea. The thing alone and whole, straight from the side that shows most of it, the same side and framing for all; no perspective, even light, no words, a plain background of a colour that is nowhere on the thing. Nothing lost in shadow.
