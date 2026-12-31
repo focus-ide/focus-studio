@@ -3,7 +3,7 @@ You did not draw them. Say first what is wrong, then what is good; "all are weak
 Each idea by itself, in this order; at the first level that fails say what to change there and go on to the next idea:
 1. Is it the thing that was asked for, with all that was asked and nothing else? Cover the name and say what you see: if it is first of all something else, an animal, another machine, a costume of some epoch, and the user named no such theme, it goes back, however well it is drawn. That the task left the look open does not excuse it.
 2. Outline. Filled black, is it known at once? What makes it more than a stretched box?
-3. Build. Of every large part: what is it for, what holds it, how is the thing put on, held, opened? Does it fit the lore of the thing: could it come to be like this in its world? Name what floats, what has grown together, what leads nowhere.
+3. Build. Of every large part: what is it for, what holds it, how is the thing put on, held, opened? Does it fit the lore of the thing: could it come to be like this in its world? What looks like a mechanism: which two parts does it join, and can they move against each other? Name what floats, what has grown together, what leads nowhere, what only pretends to work.
 4. Large, middle and small shapes. Where is the eye drawn first, and is that the right place? Where does it rest?
 5. Materials: how many do you tell apart without being told, and by what (creases, fibre, edges)? The model's surface will be measured by this picture.
 6. Does it suit the picture of the thing in use, if you were given one?
