@@ -534,7 +534,7 @@ export class TabPage {
     this.map.setShown(sees("map"));
     this.result.setShown(sees("result"));
     this.flow.setShown(sees("workflow"));
-    if (sees("board")) this.board.wake();
+    this.board.setShown(sees("board"));
   }
 
   /** fade: the page comes in over the previous one (tabs of different skins); leaving: stays under it meanwhile. */

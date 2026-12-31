@@ -15,7 +15,7 @@ import { Readable, Transform } from "stream";
 import { pipeline } from "stream/promises";
 import { pathToFileURL } from "url";
 import * as yauzl from "yauzl";
-import { boardUsed, BOARD_DIR, BOARD_OLD, BOARD_SCENE } from "../board/boardStore";
+import { boardUses, BOARD_DIR, BOARD_OLD, BOARD_SCENE } from "../board/boardStore";
 import { manyNamed } from "../core/folders";
 import { newest } from "../core/safeFile";
 import { RUNS, runsOf, settleRuns, unfinishedRuns } from "../flow/runsAlong";
@@ -243,10 +243,10 @@ const isRuns = (rel: string) => rel === RUNS || rel.startsWith(`${RUNS}/`);
 async function tabTree(dir: string, choice: PartChoice[] = [], runs: RunsChoice = "all", o: WalkOptions = {}) {
   const part = goesAlong(choice), goes = (rel: string) => (isRuns(rel) ? runs === "all" : part(rel));
   const t = await walkTree(dir, leftOut, o), pics = `.duo/${BOARD_DIR}/`;
-  let used = new Set<string>();
-  try { used = boardUsed(fs.readFileSync(path.join(dir, ".duo", BOARD_SCENE), "utf8")); } catch { /* no board */ }
+  let used = (_file: string) => false;
+  try { used = boardUses(fs.readFileSync(path.join(dir, ".duo", BOARD_SCENE), "utf8")); } catch { /* no board */ }
   const files = t.files.filter((f) => goes(f.rel) && f.rel !== `.duo/${BOARD_OLD}` && f.rel !== `.duo/${SCRATCH_SEEN}` && !/^\.duo\/state\.json\../.test(f.rel) && // (its spare copies)
-     (!f.rel.startsWith(pics) || used.has(f.rel.slice(pics.length))));
+     (!f.rel.startsWith(pics) || used(f.rel.slice(pics.length))));
   return { files, dirs: t.dirs.filter((d) => goes(d.rel)), bytes: sizeOf(files) };
 }
 const sizeOf = (list: { size: number; id?: string }[]) => eachOnce(list).reduce((s, f) => s + f.size, 0);

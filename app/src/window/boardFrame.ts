@@ -15,6 +15,9 @@
 // References: the board's right-click menu starts with "Reference in message" (the board asks Excalidraw for it): the
 // items clicked come here (onRef) and the chat puts a reference to them into its input; a reference clicked in the chat
 // comes back (show) and brings them into view. The board tells which items it has (has()), for references to removed ones.
+//
+// A board takes a lot of memory (each picture seen is kept painted), so its page is there only while it is of use: from the
+// first look or call (wake) until boardRest.ts lets it go (rest). The next look or call loads it again, at the same place.
 import { explain, page } from "./explain/picture.js";
 import { HELP } from "./explain/help.js";
 import { t, lang } from "./i18n.js";
@@ -43,6 +46,8 @@ export interface BoardApi {
 export interface BoardRef { id: string; kind: string; text: string; frame: string }
 /** done: the change was made (false: the answer says why not); width: what an explanation was drawn at. */
 interface Reply { text?: string; png?: Uint8Array; done?: boolean; width?: number }
+/** What a board let go takes along to its next loading (board.js, rest). */
+interface Kept { view: { x: number; y: number; z: number }; lastEdit: Record<string, unknown> }
 /** The board for its PDF: an SVG and, by the pictures' ids, the texts Focus drew them from. */
 interface BoardPaper { svg: string; width: number; height: number; pages: Record<string, { text: string; page: boolean; width: number }> }
 export interface BoardFile { id: string; mimeType: string; bytes: Uint8Array }
@@ -69,6 +74,12 @@ export class BoardFrame {
   private seq = 0;
   private ready = false;
   private waiters: (() => void)[] = [];
+  /** Since when neither the person has the board before them nor an AI calls it; 0: it is before them now. */
+  private left = Date.now();
+  private kept?: Kept;
+  private rested?: (kept: Kept) => void;
+  /** How much its pictures cover, in board pixels: what it takes in memory goes by that. */
+  weight = 0;
   private win: MessageEventSource | null = null; // the frame's window, still known after the frame is gone
   private chain: Promise<void> = Promise.resolve();
   private waiting = 0;
@@ -86,12 +97,12 @@ export class BoardFrame {
     if (!e.source || (e.source !== this.frame.contentWindow && e.source !== this.win) || !e.data || typeof e.data !== "object") return;
     this.win = e.source;
     const m = e.data as { type?: string; id?: number; json?: string; text?: string; png?: Uint8Array; done?: boolean; width?: number; changes?: unknown[];
-      items?: BoardRef[]; ids?: string[]; paper?: BoardPaper; fileId?: string; mimeType?: string; bytes?: Uint8Array };
+      items?: BoardRef[]; ids?: string[]; pictures?: number; kept?: Kept; paper?: BoardPaper; fileId?: string; mimeType?: string; bytes?: Uint8Array };
     if (m.type === "ready") {
       void this.api.boardLoad(this.id).catch(() => ({ scene: "", files: [] as BoardFile[] })).then(({ scene, files }) => {
         // the pictures' bytes move into the frame (not copied): it keeps them as blobs, not as base64 text
         const bufs = files.map((f) => f.bytes.buffer).filter((b, i, a) => b instanceof ArrayBuffer && a.indexOf(b) === i) as ArrayBuffer[];
-        this.frame.contentWindow?.postMessage({ type: "init", scene, files, lang: lang(), labels: { ref: t("board.ref"), copy: t("board.copyWords"), pdf: t("board.pdf") } }, "*", bufs);
+        this.frame.contentWindow?.postMessage({ type: "init", scene, files, kept: this.kept, lang: lang(), labels: { ref: t("board.ref"), copy: t("board.copyWords"), pdf: t("board.pdf") } }, "*", bufs);
         this.tellMembers();
         this.setTheme();
         // an oval clicked before the board was up
@@ -107,7 +118,8 @@ export class BoardFrame {
     else if (m.type === "unfollow") this.follow(null, false); // the user moved the view by hand
     else if (m.type === "ref" && Array.isArray(m.items) && m.items.length) this.onRef?.(m.items);
     else if (m.type === "pdf" && m.paper) void this.pdf(m.paper);
-    else if (m.type === "ids" && Array.isArray(m.ids)) this.ids = new Set(m.ids);
+    else if (m.type === "ids" && Array.isArray(m.ids)) { this.ids = new Set(m.ids); this.weight = Number(m.pictures) || 0; }
+    else if (m.type === "rested" && m.kept) this.rested?.(m.kept);
     else if (m.type === "reply" && typeof m.id === "number") {
       const done = this.calls.get(m.id);
       this.calls.delete(m.id);
@@ -128,8 +140,35 @@ export class BoardFrame {
     window.addEventListener("message", this.onMessage);
   }
 
-  /** The board itself loads when it is first needed: the person sees its frame, or an AI calls for it. */
-  wake() { if (!this.frame.hasAttribute("src")) this.frame.src = new URL("board/board.html", location.href).href; }
+  /** The person sees the board now, or no longer. */
+  setShown(on: boolean) {
+    if (on) { this.left = 0; this.wake(); } else this.left ||= Date.now();
+  }
+
+  /** For how long the loaded board has been of no use, ms; 0: it is in use or not loaded. */
+  idle() { return this.ready && this.left && !this.waiting ? Date.now() - this.left : 0; }
+
+  /** The board's page goes from memory. The changes are saved first; a look or a call meanwhile keeps the page. */
+  async rest() {
+    const left = this.left;
+    const kept = await new Promise<Kept | undefined>((res) => {
+      this.rested = res;
+      this.frame.contentWindow?.postMessage({ type: "rest" }, "*");
+      setTimeout(() => res(undefined), 10000);
+    });
+    this.rested = undefined;
+    if (this.left !== left || this.waiting) return;
+    if (!kept) { this.left = Date.now(); return; } // it did not answer: later, others first
+    this.kept = kept;
+    this.ready = false;
+    this.win = null;
+    this.frame.remove(); // out of the page an iframe drops what it had loaded
+    this.frame.removeAttribute("src");
+    this.body.append(this.frame);
+  }
+
+  /** The board itself loads when it is needed: the person sees its frame, or an AI calls for it. */
+  private wake() { if (!this.frame.hasAttribute("src")) this.frame.src = new URL("board/board.html", location.href).href; }
 
   /** The skin's word on the board: how dense its background is (1 where there is no picture behind the frames), dark or light. */
   setTheme() {
@@ -187,6 +226,7 @@ export class BoardFrame {
     const key = typeof k === "string" && k ? k : `w${++this.seq}`;
     const seen = this.byKey.get(key);
     if (seen) return seen;
+    this.left &&= Date.now();
     this.wake();
     const deadline = Number(d) > 0 ? Number(d) : Date.now() + 40000;
     const read = READS.has(op), label = `board_${op} (op ${key})`, ahead = this.waiting;

@@ -1,7 +1,8 @@
-// The tabs' folders kept in order: old files in their .tmp go, and the AIs of a tab whose folder has grown are asked to
-// go through it.
+// The tabs' folders kept in order: old files in their .tmp and pictures no longer on their boards go, and the AIs of a tab
+// whose folder has grown are asked to go through it.
 import * as fs from "fs";
 import * as path from "path";
+import { boardTidy } from "../board/boardStore";
 import { postToChat } from "../chat/chatMessages";
 import { saveTabState, tabState, tabStateFile } from "../chat/chatState";
 import { log } from "../core/log";
@@ -10,7 +11,7 @@ import { dirBytes } from "./earlierTabs";
 import { RUNS } from "../flow/runsAlong";
 import { eachOnce } from "./sameFiles";
 import { isCopy, walkTree } from "./tabArchive";
-import { homeDirs } from "./tabFolders";
+import { homeDirs, tabDataDir } from "./tabFolders";
 import { SCRATCH, sweepScratch } from "./tabScratch";
 import { fullName, type Tab, tabs } from "./tabs";
 import { heavyParts } from "./tabWeight";
@@ -23,6 +24,14 @@ async function sweepAll() {
   for (const { dir } of homeDirs()) {
     const gone = await sweepScratch(dir);
     if (gone.files) log(`temporary files nobody touched for a week deleted: ${gone.files} (${(gone.bytes / GB).toFixed(2)} GB) in ${path.join(dir, SCRATCH)}`);
+  }
+}
+
+async function tidyBoards() {
+  for (const { dir } of homeDirs()) {
+    const gone = boardTidy(tabDataDir(dir));
+    if (gone.files) log(`pictures no longer on the board deleted: ${gone.files} (${(gone.bytes / 1024 ** 2).toFixed(1)} MB) in ${dir}`);
+    await new Promise((r) => setTimeout(r, 20)); // the window is not held up
   }
 }
 
@@ -63,6 +72,7 @@ function every(ms: number, first: number, run: () => Promise<void>) {
   setTimeout(go, first);
 }
 export function startUpkeep() {
+  setTimeout(() => void tidyBoards().catch((e) => log(`boards: ${e}`)), MINUTE);
   every(6 * 60 * MINUTE, 2 * MINUTE, sweepAll);
   every(60 * MINUTE, 5 * MINUTE, lookAll);
 }

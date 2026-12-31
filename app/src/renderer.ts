@@ -11,6 +11,7 @@ import { wireTabEvents } from "./window/tabEvents.js";
 import { openTab, pages, wireSkins, wireTabBar } from "./window/tabs.js";
 import { wireUpdateStrip } from "./window/updateStrip.js";
 import { restoreTabs, tabsAreBack, wireWindowState } from "./window/windowState.js";
+import { startBoardRest } from "./window/boardRest.js";
 
 wireTabBar();
 wireShortcuts();
@@ -33,6 +34,7 @@ document.addEventListener("drop", (e) => e.preventDefault());
 const start = await api.startup();
 if (start.state) await restoreTabs(start.state);
 tabsAreBack();
+startBoardRest();
 if (start.project && !pages.size) await openTab({ project: start.project });
 await showEmpty();
 api.mark("all tabs created");

@@ -867,6 +867,11 @@ on it as in Excalidraw; the AIs put plans, flows, block diagrams, stories, refer
   due while the user is drawing or typing waits.
 - It is saved a moment after each change (`.duo/board.excalidraw`, pictures as files in `.duo/board/`) and comes back with
   the tab.
+- **Memory**: a board loads when it is first looked at or an AI calls it. One that nobody has looked at or called for 30 minutes is
+  let go from memory: one board every 10 minutes, the one with the most pictures first. It comes back by itself, at the same
+  place; only Ctrl+Z starts anew. The board on the screen is never let go.
+- **Pictures taken off the board** keep their files while Ctrl+Z may bring them back; the files are deleted when the board loads
+  anew or a minute after Focus starts.
 
 ## Result
 
@@ -1243,7 +1248,7 @@ The chat, the board, the result:
   line per step. Like every agent change it does not move the user's view, except while the user follows that agent:
   then the view goes once to all the batch changed.
 - `board_remove(ids)` — removes items (a frame with what it holds, attached arrows with their items); Ctrl+Z on the
-  board brings them back.
+  board brings them back, as long as the board stays loaded (see "Board").
 - `board_explain(text?, id?, width?, frame?, x?, y?)` — a clear picture that explains something, made from a short text
   without coordinates: `steps` (what lies where after each step), `lanes` (who does what, who sends what to whom),
   `stairs` (thresholds), `compare` (before and after), `time` (how long each thing takes, what overlaps), `table`

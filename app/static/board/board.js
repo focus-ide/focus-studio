@@ -86,6 +86,7 @@ window.addEventListener("message", (e) => {
   else if (e.data.type === "show") void show(e.data.ids);
   else if (e.data.type === "toast") api?.setToast(e.data.text ? { message: String(e.data.text), closable: true, duration: 6000 } : null);
   else if (e.data.type === "flush") { userEdits(); save(); }
+  else if (e.data.type === "rest") void rest();
 });
 window.addEventListener("pagehide", () => { if (saveTimer) save(); }); // the panel closed before the save was due
 post({ type: "ready" });
@@ -122,6 +123,19 @@ function storeNew(files) {
   }
 }
 
+/** The panel wants to let this page go for a while (nobody looks at the board): all is handed over first, and what the file
+ *  does not keep - the view, the agents' last changes - goes along and comes back with "init". */
+async function rest() {
+  await loaded;
+  await queue;
+  if (!api) return;
+  userEdits();
+  save();
+  while (sending.size) await new Promise((r) => setTimeout(r, 50));
+  const { x, y, z } = viewNow();
+  post({ type: "rested", kept: { view: { x, y, z }, lastEdit } });
+}
+
 // ---------- the background ----------
 // In a skin with a picture behind the frames the board's background lets a little of it through ("glass", its opacity; the
 // panel tells it). Only on the screen: the scene is kept, and pictures of the board are made, with the plain colour.
@@ -147,7 +161,7 @@ function drawBg() {
 }
 
 let started = false, fixedOnLoad = false;
-function start({ scene, files: pics, lang, labels }) {
+function start({ scene, files: pics, lang, labels, kept }) {
   if (started) return;
   started = true;
   if (labels?.ref) refLabel = String(labels.ref);
@@ -179,10 +193,15 @@ function start({ scene, files: pics, lang, labels }) {
   appState.currentItemFontFamily ??= FONT;
   delete appState.collaborators;
   appState.viewBackgroundColor = glassBg(appState.viewBackgroundColor);
+  if (kept) {
+    Object.assign(lastEdit, kept.lastEdit);
+    viewSet = kept.view;
+    Object.assign(appState, { scrollX: viewSet.x, scrollY: viewSet.y, zoom: { value: viewSet.z } });
+  }
   const root = createRoot(document.getElementById("app"));
   draw = () => root.render(h(Excalidraw, {
     excalidrawAPI: (a) => { if (a && !api) { api = a; drawBg(); setTimeout(() => loadedOk(), 5000); } }, // the first change says it sooner
-    initialData: { elements, appState, files, scrollToContent: true },
+    initialData: { elements, appState, files, scrollToContent: !kept },
     theme: light ? "light" : "dark", // the skin's
     langCode: lang === "ru" ? "ru-RU" : "en",
     onChange: changed,
@@ -1312,7 +1331,10 @@ function refer(ids) {
 /** The panel's chat knows which items are on the board (a reference to removed ones says so). */
 function postIds() {
   idsTimer = 0;
-  if (api) post({ type: "ids", ids: live().filter((e) => !e.containerId).map((e) => e.id) });
+  if (!api) return;
+  const all = live();
+  post({ type: "ids", ids: all.filter((e) => !e.containerId).map((e) => e.id),
+    pictures: all.reduce((s, e) => s + (e.type === "image" ? e.width * e.height : 0), 0) }); // how much of the board they cover: what it takes in memory
 }
 
 /** A reference clicked in the chat: the user's own move - following ends, the view goes to those items (as board_view
