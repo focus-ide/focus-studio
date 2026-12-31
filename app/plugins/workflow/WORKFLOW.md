@@ -496,7 +496,7 @@ Twelve labels, eight languages, forty icons: made in one call, and only what is 
 ```ts
 const labels = block.parcel("Labels", { series: true, files: 12, kind: "image" });      // 01.png ... 12.png: a file is a thing, its name without the extension is its key
 const redo = block.parcel("Make again", { revise: labels, text: true });                // the user (or a critic, with pick) marks things and says what is wrong
-block.arrow(looks, draws, redo, { button: "Return the marked ones" });
+block.arrow(looks, draws, redo, { button: "Do again by my remarks" });
 ```
 
 - After a return the maker gives just the marked things under the same names; anything else is refused with the names that are asked for. The others stand, nobody makes or checks them again:
@@ -519,7 +519,7 @@ const chapters = block.each("Chapters", { of: plan, item: "Chapter", atOnce: 2 }
 const redo = block.parcel("Write again", { revise: chapters.all, text: true });
 block.arrow(plans, chapters, plan);
 block.arrow(chapters, reads, chapters.all);
-block.arrow(reads, chapters, redo, { button: "Return the marked ones" });
+block.arrow(reads, chapters, redo, { button: "Do again by my remarks" });
 ```
 
 - The things are the files of the parcel `of`; if it has none, the lines of its text, one thing in a line. Say so in the prompt of the one who makes the list: "one chapter in a line, nothing else".
