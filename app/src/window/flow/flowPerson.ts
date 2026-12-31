@@ -160,7 +160,7 @@ export class PersonSquare {
     head.append(h("div", "flow-by", [g.parcel, ...(g.round > 1 ? [t("flow.round", { no: g.round })] : []), ...(this.call.old?.includes(g.no) ? [t("flow.earlier")] : [])].join(" · ")), ...(see ? [see] : []));
     const cells = most ? this.picksOf(g, most, pack, true) : g.files.map((f, i) => {
       const cell = h("div", "flow-pick"), now = g.fresh?.includes(i + 1);
-      cell.append(fileTile(id, page, api, f, pack, true), h("i", now ? "new" : "", bare(f.name)));
+      cell.append(fileTile(id, page, api, f, pack, true), h("i", "", bare(f.name)), ...(now && g.round > 1 ? [h("small", "", t("flow.redrawn"))] : []));
       return cell;
     });
     for (const [i, f] of g.files.entries()) {
@@ -340,7 +340,7 @@ export class PersonSquare {
       mark.addEventListener("click", () => toggle(i + 1));
       // over a picture its number, or its name in a series; a tile with a name of its own says only that it is new
       const pic = f.kind === "image" || f.kind === "video", now = fresh?.includes(i + 1), over = pic ? (series ? f.name.replace(/\.[^.]*$/, "") : String(i + 1)) : now ? t("flow.new") : series ? "" : String(i + 1);
-      cell.append(fileTile(this.id, this.page, this.api, f, all, whole), ...(over ? [h("i", `${now ? "new" : ""}${pic ? "" : " edge"}`.trim(), over)] : []), mark);
+      cell.append(fileTile(this.id, this.page, this.api, f, all, whole), ...(over ? [h("i", `${now && !whole ? "new" : ""}${pic ? "" : " edge"}`.trim(), over)] : []), ...(whole && now && round > 1 ? [h("small", "", t("flow.redrawn"))] : []), mark);
       return cell;
     });
     const draw = () => cells.forEach((c, i) => { const on = picked.has(i + 1); c.classList.toggle("on", on); c.querySelector(".flow-mark")!.setAttribute("aria-pressed", String(on)); });

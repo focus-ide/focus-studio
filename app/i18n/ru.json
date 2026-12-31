@@ -1345,6 +1345,7 @@
   "flow.byRoundsTip": "Сравнить с прошлыми кругами в рамке «Результат»",
   "flow.see": "{file}: открыть",
   "flow.textAll": "Ко всем сразу. Текст уйдёт с любой кнопкой.",
+  "flow.redrawn": "перерисован",
   "flow.noteOn": "Замечание к {name}",
   "flow.wordsOn": "{parcel}: пояснения",
   "flow.choose": "Выбрать №{no}",

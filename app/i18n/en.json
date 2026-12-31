@@ -1345,6 +1345,7 @@
   "flow.byRoundsTip": "Compare with the earlier rounds in the Result frame",
   "flow.see": "{file}: open",
   "flow.textAll": "On all of them. The text goes with any button.",
+  "flow.redrawn": "redrawn",
   "flow.noteOn": "Remark on {name}",
   "flow.wordsOn": "{parcel}: what was said of them",
   "flow.choose": "Choose no. {no}",

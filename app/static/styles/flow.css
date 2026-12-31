@@ -497,6 +497,7 @@ button.flow-disc { cursor: pointer; } button.flow-disc:hover { background: linea
 .flow-wall .flow-file.pic { height: auto; aspect-ratio: var(--shape); border-radius: 14px; }
 .flow-wall .flow-pick { border-radius: 14px; }
 .flow-wall .flow-pick > i { left: 9px; top: 9px; min-width: 28px; height: 28px; padding: 0 9px; border-radius: 14px; font-size: 14.5px; }
+.flow-wall .flow-pick > small { position: absolute; left: 9px; bottom: 9px; padding: 2px 9px; border-radius: 10px; background: rgba(10, 16, 30, .72); color: #fff; font-size: 12px; pointer-events: none; }
 .flow-wall .flow-mark { right: 9px; top: 9px; width: 34px; height: 34px; } .flow-wall .flow-mark svg { width: 20px; height: 20px; }
 .flow-cell .flow-in { flex-direction: row; align-items: flex-end; border-radius: 13px; }
 .flow-cell .flow-in .chat-input { flex: 1; min-width: 0; min-height: 38px; padding-right: 4px; }
