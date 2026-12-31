@@ -488,6 +488,24 @@ button.flow-disc { cursor: pointer; } button.flow-disc:hover { background: linea
 .flow-you .flow-in { border-color: rgba(255, 255, 255, .14); border-radius: 18px; background: rgba(8, 13, 22, .5); overflow: hidden; }
 .flow-you .flow-give { min-height: 46px; border-radius: 23px; font-size: 16px; box-shadow: 0 10px 24px rgba(0, 0, 0, .3), inset 0 1.5px 0 rgba(255, 255, 255, .35); background: linear-gradient(145deg, #5cf0a8, #1f9a63); }
 .flow-you .flow-give.back { border: 0; background: linear-gradient(140deg, rgba(255, 181, 110, .26), rgba(229, 154, 69, .12)); color: #ffc995; box-shadow: inset 0 0 0 1.5px rgba(255, 181, 110, .55); }
+/* pictures before the user: large, a line for a remark under each, the answer in the room the last row leaves */
+.flow-walls { display: flex; flex-direction: column; gap: 9px; }
+.flow-wallhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px; }
+.flow-wallhead .flow-see { margin: 0; }
+.flow-wall { --cols: 1; --shape: 1.6; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 16px 14px; align-items: start; }
+.flow-cell { min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+.flow-wall .flow-file.pic { height: auto; aspect-ratio: var(--shape); border-radius: 14px; }
+.flow-wall .flow-pick { border-radius: 14px; }
+.flow-wall .flow-pick > i { left: 9px; top: 9px; min-width: 28px; height: 28px; padding: 0 9px; border-radius: 14px; font-size: 14.5px; }
+.flow-wall .flow-mark { right: 9px; top: 9px; width: 34px; height: 34px; } .flow-wall .flow-mark svg { width: 20px; height: 20px; }
+.flow-cell .flow-in { flex-direction: row; align-items: flex-end; border-radius: 13px; }
+.flow-cell .flow-in .chat-input { flex: 1; min-width: 0; min-height: 38px; padding-right: 4px; }
+.flow-cell .flow-in .chat-compose-bar { flex: none; padding: 4px; } .flow-cell .flow-in .chat-clip { display: none; }
+.flow-cell .flow-in .chat-mic { background: none; }
+.flow-cell.noted .flow-in { border-color: color-mix(in srgb, #e59a45 75%, transparent); }
+.flow-ask { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.flow-ask.beside .flow-give { flex: 1 1 100%; }
+.flow-give[hidden] { display: none; }
 .flow-you .flow-fold { border-color: rgba(255, 255, 255, .1); }
 .flow-you .flow-foldline { color: #9fb0c2; }
 .flow-result { padding: 17px 26px; border: 0; border-radius: 27px; background: linear-gradient(140deg, rgba(255, 255, 255, .12), rgba(255, 255, 255, .045) 62%), rgba(20, 28, 40, .6); color: #a9b8c8; font-size: 14px; box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .18), inset 0 0 0 1px rgba(255, 255, 255, .06); }

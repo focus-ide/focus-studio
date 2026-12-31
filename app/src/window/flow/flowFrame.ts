@@ -53,7 +53,7 @@ const WAYS: { from: number; big: [number, number, number]; mid: [number, number,
 ];
 const WAY_INSIDE: (typeof WAYS)[number] = { from: 0, big: [430, 430, 0], mid: [360, 360, 0], wide: false, far: 0.12, row: 0 };
 /** The same in points. */
-interface How { big: number; mid: number; row: number; wide: boolean; far: number }
+interface How { view: number; big: number; mid: number; row: number; wide: boolean; far: number }
 /** The glow of a ribbon: how broad its strokes are, how strong each is. */
 const GLOW = [[40, 0.016], [34, 0.02], [28, 0.026], [22.5, 0.035], [17.5, 0.05], [13, 0.075], [9.5, 0.12]], GLOW_BACK = [[13, 0.04], [9, 0.07], [6, 0.12]];
 /** Side by side: so many at most, how wide each is at least, what lies between them; in a scheme inside of a step. */
@@ -662,7 +662,7 @@ export class FlowFrame {
 
     // the small schemes inside first: their steps are as large as they need
     const least = new Map<string, number>(), inside = s.squares.flatMap((q) => (q.each && parts.has(q.id) ? [{ id: q.id, place: this.layInside(parts.get(q.id)!, q, r) }] : []));
-    const waits = new Set(this.yours().filter((x) => x.r === r).map((x) => x.q.id)), grown = (id: string) => this.talks.get(parts.get(id)?.dataset.talk ?? "")?.share ?? 0;
+    const waits = new Map(this.yours().filter((x) => x.r === r).map((x) => [x.q.id, `${x.r.no}.${x.c.id}`])), grown = (id: string) => this.talks.get(parts.get(id)?.dataset.talk ?? "")?.share ?? 0;
     /** How wide the cards with nothing to show are now. Alike are those of one block, one under another, and those side by side: as wide as the longest
      *  words among them need. (Where one of a row has more to show, the row is as wide as the frame allows.) */
     const calm = new Map<string, number>();
@@ -684,7 +684,7 @@ export class FlowFrame {
     let now: { how: How; view: number; card: Map<string, Size>; names: Map<string, Size>; heads: Map<string, Size>; discs: Map<string, Disc | undefined>; rises: Map<string, number>; more: Map<number, number>; top?: Size } | undefined;
     const widthOf = (id: string, how: How, share: number) => {
       const { kind, of } = sizes.get(id)!, row = Math.min(how.mid, Math.max(SIDE_LEAST, (how.row - (of - 1) * SIDE_APART) / of)), own = of > 1 ? Math.min(calm.get(id) ?? row, row) : kind === "end" ? (parts.get(id)!.classList.contains("done") ? how.big * 1.16 : how.mid) : kind === "big" ? how.big : quiet.has(id) ? Math.min(calm.get(id)!, how.mid) : how.mid;
-      return Math.max(waits.has(id) ? how.big : 0, least.get(id) ?? 0, own + Math.max(0, how.big - own) * share);
+      return Math.max(waits.has(id) ? this.you.get(waits.get(id)!)?.room(how.view, how.big) ?? how.big : 0, least.get(id) ?? 0, own + Math.max(0, how.big - own) * share);
     };
     /** Every part as large as it is to be, measured. */
     const size = (how: How, view: number) => {
@@ -751,7 +751,7 @@ export class FlowFrame {
         for (const x of ways) {
           if (!inner && x !== ways.at(-1) && this.misfit(x)) continue;
           const of = ([lo, hi, share]: readonly [number, number, number]) => Math.min(hi, Math.max(lo, view * share));
-          size({ big: of(x.big), mid: of(x.mid), row: Math.min(1120, Math.max(560, view * x.row)), wide: x.wide, far: x.far }, view);
+          size({ view, big: of(x.big), mid: of(x.mid), row: Math.min(1120, Math.max(560, view * x.row)), wide: x.wide, far: x.far }, view);
           p = plan(x === ways.at(-1) ? undefined : view);
           if (p.w <= view + 1) break;
           if (!inner) this.misfit(x, true);

@@ -1,6 +1,6 @@
-// The user's square of a scheme while it waits for them: first and large what they decide upon (flowOutcome.ts, mainAt), a model turned right here, under
-// it the words of the one who made it and of those who checked it, the rest folded; or the files to choose from. Then a field for words, files to add, one
-// button per parcel it gives. It is put together from the parcels alone, no scheme draws it.
+// The user's square of a scheme while it waits for them: first and large what they decide upon (flowOutcome.ts, mainAt), a model turned right here, or
+// pictures, to choose from or not, with a line for a remark under each. Right after it what they answer with: a field for words, files to add, one button
+// per parcel it gives. All that was said and given besides stands below, folded. It is put together from the parcels alone, no scheme draws it.
 import type { FlowCall, FlowCasePoint, FlowFile, FlowGiven, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes.js";
 import { cacheGet, cachePut } from "../cache.js";
 import { h, named, words } from "../helpers.js";
@@ -26,6 +26,8 @@ const ROWS = "flow.rows", MOST_ROWS = 200;
 const CALM_MS = 700;
 /** Small pictures in a folded row; the letters of a checker's word that are seen. */
 const MINI = 4, WORD = 56;
+/** Pictures side by side, by the width they have together: from so many points on so many. More open remarks than these are folded. */
+const COLS = [[840, 3], [520, 2], [0, 1]], REMARKS = 3;
 
 export class PersonSquare {
   readonly root = h("div", "flow-you");
@@ -46,6 +48,12 @@ export class PersonSquare {
   private readonly openAt = h("div", "flow-openat");
   /** The model that is turned here. */
   private box?: ModelBox;
+  /** The pictures before the user, and what they answer with, in the room the last row of them leaves. */
+  private sheet?: { el: HTMLElement; n: number };
+  private readonly ask = h("div", "flow-ask");
+  private readonly seenWide = new ResizeObserver(() => { if (this.lie(this.sheet!.el.clientWidth)) this.onSize?.(); });
+  /** What is written under a picture: its number, how it is called in what is sent, the line. */
+  private readonly notes = new Map<string, { no: number; name: string; field: FlowField }>();
   /** Its height changed: the scheme is laid out anew. */
   onSize?: () => void;
 
@@ -71,9 +79,19 @@ export class PersonSquare {
       if (from) froms.set(from, Math.max(pick![1], froms.get(from) ?? 0));
     }
     for (const [of, l] of Object.entries(was.picked ?? {})) this.picks.set(of, new Set(l));
+    const outText = outs.some((o) => o.content.text), below: HTMLElement[] = [];
     const main = picks.length ? undefined : mainAt(s, r, q, call), last = main ? this.lastWords(main, seen) : undefined;
-    if (main) this.root.append(...this.first(main), ...(last ? [last.el] : []), this.openAt, ...this.rows(newest.filter((g) => g !== main && !last?.said.includes(g)), main));
-    else for (const g of [...[...froms.keys()].filter((x) => !newest.includes(x)), ...newest]) {
+    const from = [...froms.keys()].find((g) => pictures(g)) ?? (main && pictures(main) ? main : undefined);
+    if (from) {
+      this.root.append(...(from === main ? this.stale(main) : []), this.pictures(from, froms.get(from), outText ? was.notes ?? {} : undefined), ...(last ? [last.el] : []));
+      const others = [...froms.keys()].filter((g) => g !== from);
+      for (const g of others) this.root.append(this.choice(g, froms.get(g)!, packOf(s, g, r.givens)));
+      if (from.text || from.along?.length) below.push(this.row(`${from.parcel} text`, t("flow.wordsOn", { parcel: from.parcel }), firstLine(from.text), [], () => [...(from.text ? [h("div", "flow-text", from.text)] : []), ...(from.along?.length ? [fileTiles(id, page, api, from.along)] : [])]));
+      below.push(...this.rows(newest.filter((g) => g !== from && !others.includes(g) && !last?.said.includes(g)), from), this.openAt);
+    } else if (main) {
+      this.root.append(...this.first(main), ...(last ? [last.el] : []), this.openAt);
+      below.push(...this.rows(newest.filter((g) => g !== main && !last?.said.includes(g)), main));
+    } else for (const g of [...[...froms.keys()].filter((x) => !newest.includes(x)), ...newest]) {
       const box = h("div", "flow-came");
       if (seen.length > 1 || froms.size > 1 || g.text) box.append(h("div", "flow-by", [g.parcel, ...(g.round > 1 ? [t("flow.round", { no: g.round })] : []), ...(call.old?.includes(g.no) ? [t("flow.earlier")] : [])].join(" · ")));
       if (g.text) box.append(h("div", "flow-text", g.text));
@@ -82,7 +100,9 @@ export class PersonSquare {
       this.root.append(box);
     }
 
-    if (!main) this.root.append(this.openAt);
+    if (!main && !from) this.root.append(this.openAt);
+    const ask = this.ask;
+    if (!from) this.root.append(ask);
     const text = outs.filter((o) => o.content.text), files = outs.filter((o) => o.content.files);
     if (text.length) {
       const one = text[0], f = this.field = new FlowField(api, page, 2, 220, (x) => this.say(x));
@@ -91,24 +111,84 @@ export class PersonSquare {
       this.remarks.push(...was.remarks ?? []);
       f.onSize = () => this.onSize?.();
       f.onChange = () => this.store();
-      f.input.placeholder = text.length === 1 && outs.length > 1 && one.button ? t("flow.textAny", { parcel: one.name }) : one.name;
-      this.root.append(...f.parts);
+      f.input.placeholder = this.notes.size > 1 ? t("flow.textAll") : text.length === 1 && outs.length > 1 && one.button ? t("flow.textAny", { parcel: one.name }) : one.name;
+      ask.append(...f.parts);
       // files dropped on the square go beside the words, unless one of its parcels holds files
       if (!files.length) {
         this.root.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); });
         this.root.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); void f.attached.add(Array.from(e.dataTransfer?.files ?? [])); });
       }
     }
-    if (files.length) this.root.append(this.attach(files[0].name, was.added));
+    if (files.length) ask.append(this.attach(files[0].name, was.added));
     const row = h("div", "flow-gives");
     for (const o of outs) {
       const b = h("button", `flow-give ${o.back ? "back" : ""}`.trim(), o.button ?? o.name) as HTMLButtonElement;
       b.addEventListener("click", () => void this.give(o.name, o.content));
+      // what takes files of the user's own comes once there are some; where nothing else can be given it stands there all the time
+      if (o.content.files?.[0] && !o.content.text && outs.some((x) => !x.content.files)) this.withFiles.push(b);
       row.append(b);
     }
+    this.adds();
     this.note.hidden = true;
-    if (q.wait) this.root.append(this.waits(q.wait, ways.get(q.wait.then)?.button ?? q.wait.then));
-    this.root.append(this.note, row);
+    if (q.wait) ask.append(this.waits(q.wait, ways.get(q.wait.then)?.button ?? q.wait.then));
+    ask.append(this.note, row);
+    this.root.append(...below);
+  }
+  private readonly withFiles: HTMLButtonElement[] = [];
+  private adds() { for (const b of this.withFiles) b.hidden = !this.added.length; }
+
+  /** So wide it is best, in a frame of this width where a card before the user is so wide otherwise. */
+  room(view: number, big: number): number {
+    if (!this.sheet || this.sheet.n < 2) return big;
+    const w = Math.max(big, Math.min(1240, Math.round(big * 1.76), view - 200));
+    this.lie(w - 60);
+    return w;
+  }
+  /** The pictures in as many columns as this width has room for: whether that is another way than before. */
+  private lie(width: number): boolean {
+    const { el, n } = this.sheet!;
+    if (!width) return false;
+    const cols = Math.min(n, COLS.find(([from]) => width >= from)![1]), left = n % cols, was = el.style.getPropertyValue("--cols");
+    el.style.setProperty("--cols", String(cols));
+    this.ask.style.gridColumn = `${left && n > cols ? left + 1 : 1} / -1`;
+    this.ask.classList.toggle("beside", !!left && n > cols);
+    return was !== String(cols);
+  }
+  /** Pictures large, each with a line for a remark; most: so many of them are chosen, undefined: none is. notes: what was written there; undefined: nothing can be said here. */
+  private pictures(g: FlowGiven, most: number | undefined, notes: Record<string, string> | undefined): HTMLElement {
+    const { id, page, api, s, r } = this, pack = packOf(s, g, r.givens), el = h("div", "flow-wall"), head = h("div", "flow-wallhead"), see = seeRow(id, page, api, g, r.givens);
+    head.append(h("div", "flow-by", [g.parcel, ...(g.round > 1 ? [t("flow.round", { no: g.round })] : []), ...(this.call.old?.includes(g.no) ? [t("flow.earlier")] : [])].join(" · ")), ...(see ? [see] : []));
+    const cells = most ? this.picksOf(g, most, pack, true) : g.files.map((f, i) => {
+      const cell = h("div", "flow-pick"), now = g.fresh?.includes(i + 1);
+      cell.append(fileTile(id, page, api, f, pack, true), h("i", now ? "new" : "", bare(f.name)));
+      return cell;
+    });
+    for (const [i, f] of g.files.entries()) {
+      const cell = h("div", "flow-cell"), name = most ? `№${i + 1}` : bare(f.name);
+      cell.append(cells[i]);
+      if (notes && g.files.length > 1) { // (of a single one the field below speaks)
+        const n = new FlowField(api, page, 1, 150, (x) => this.say(x));
+        n.input.placeholder = t("flow.noteOn", { name });
+        n.input.value = notes[f.name] ?? "";
+        if (n.input.value) requestAnimationFrame(() => n.fit());
+        n.onSize = () => this.onSize?.();
+        n.onChange = () => { cell.classList.toggle("noted", n.written); this.store(); };
+        cell.classList.toggle("noted", n.written);
+        this.notes.set(f.name, { no: i + 1, name, field: n });
+        cell.append(...n.parts);
+      }
+      el.append(cell);
+    }
+    // all are of the shape of the first one: it is known once that one is there
+    const one = el.querySelector("img");
+    one?.addEventListener("load", () => { const x = one.naturalWidth / Math.max(1, one.naturalHeight), shape = Math.min(2.4, Math.max(0.6, x)).toFixed(3); if (el.style.getPropertyValue("--shape") !== shape) { el.style.setProperty("--shape", shape); this.onSize?.(); } });
+    el.append(this.ask);
+    this.sheet = { el, n: g.files.length };
+    this.lie(1000);
+    this.seenWide.observe(el);
+    const all = h("div", "flow-walls");
+    all.append(head, el);
+    return all;
   }
 
   /** How long it still waits for the user, and what goes on by itself then. */
@@ -128,16 +208,19 @@ export class PersonSquare {
   private store() {
     if (this.gone) return;
     const has = new Set(this.field?.attached.files.map((x) => x.path));
-    this.keep({ ...this.field?.draft, remarks: this.remarks.filter((r) => has.has(r.path)), picked: Object.fromEntries([...this.picks].filter(([of, l]) => !(this.only.has(of) && l.size)).map(([of, l]) => [of, [...l]])), added: this.added });
+    const notes = Object.fromEntries([...this.notes].filter(([, n]) => n.field.input.value.trim()).map(([file, n]) => [file, n.field.input.value]));
+    this.keep({ ...this.field?.draft, ...(Object.keys(notes).length ? { notes } : {}), remarks: this.remarks.filter((r) => has.has(r.path)), picked: Object.fromEntries([...this.picks].filter(([of, l]) => !(this.only.has(of) && l.size)).map(([of, l]) => [of, [...l]])), added: this.added });
   }
 
   /** The remarks as they are now; run: the number of the whole run. */
   points(run: number, all: FlowCasePoint[], deeds: Omit<RemarkDeeds, "onSize">) {
-    if (!this.open) { if (!all.length) return; this.openAt.append((this.open = new RemarkList(run, { ...deeds, onSize: () => this.onSize?.() })).root); }
+    if (!this.open) { if (!all.length) return; this.openAt.append((this.open = new RemarkList(run, { ...deeds, onSize: () => this.onSize?.() }, !!this.sheet || all.filter((p) => p.state !== "allowed").length > REMARKS)).root); }
     this.open.set(all, false);
   }
   /** What is decided upon: a model with what belongs to it, pictures, any other files, or the words themselves. */
-  private first(g: FlowGiven): HTMLElement[] { return [...(this.call.stale?.includes(g.no) ? [h("div", "flow-over", t("flow.stale", { parcel: g.parcel }))] : sameAgain(this.r, g) ? [h("div", "flow-over", t(g.files.length > 1 ? "flow.sameFiles" : "flow.sameFile"))] : []), ...this.work(g)]; }
+  private first(g: FlowGiven): HTMLElement[] { return [...this.stale(g), ...this.work(g)]; }
+  /** It is of an earlier state of things, or the same files once more. */
+  private stale(g: FlowGiven): HTMLElement[] { return this.call.stale?.includes(g.no) ? [h("div", "flow-over", t("flow.stale", { parcel: g.parcel }))] : sameAgain(this.r, g) ? [h("div", "flow-over", t(g.files.length > 1 ? "flow.sameFiles" : "flow.sameFile"))] : []; }
   private work(g: FlowGiven): HTMLElement[] {
     const { id, page, api, s, r } = this, things = thingsIn(g.files), models = things.filter((x) => x.model), rest = things.filter((x) => !x.model), pack = packOf(s, g, r.givens);
     const by = [g.parcel, ...(g.round > 1 ? [t("flow.round", { no: g.round })] : []), ...(this.call.old?.includes(g.no) ? [t("flow.earlier")] : [])].join(" · "), see = seeRow(id, page, api, g, r.givens);
@@ -210,7 +293,7 @@ export class PersonSquare {
       return [box];
     })), ...all.map((g) => {
       const head = [g.parcel, ...(g.round > 1 ? [t("flow.round", { no: g.round })] : []), ...(this.call.old?.includes(g.no) ? [t("flow.earlier")] : [])].join(" · ");
-      return this.row(g.parcel, head, g.text.split("\n").find((x) => x.trim())?.trim() ?? "", thingsIn(g.files), () => [
+      return this.row(g.parcel, head, firstLine(g.text), thingsIn(g.files), () => [
         ...(g.text ? [h("div", "flow-text", g.text)] : []), ...(g.along?.length ? [fileTiles(id, page, api, g.along)] : []),
         ...(g.files.length ? [fileTiles(id, page, api, g.files, g.fresh, packOf(s, g, r.givens)), ...[seeRow(id, page, api, g, r.givens)].filter((x) => !!x)] : []),
       ]);
@@ -232,7 +315,13 @@ export class PersonSquare {
 
   /** The files one or several of which are chosen: a click on a picture's mark takes it (with one to choose, instead of the other), and so does the
    *  button beside it when it is looked at large. */
-  private choice({ parcel, files, fresh, round }: FlowGiven, most: number, pack: PicPack): HTMLElement {
+  private choice(g: FlowGiven, most: number, pack: PicPack): HTMLElement {
+    const box = filesBox(g.files, "choice");
+    box.append(...this.picksOf(g, most, pack));
+    return box;
+  }
+  /** A tile for each of them; whole: the pictures stand large. */
+  private picksOf({ parcel, files, fresh, round }: FlowGiven, most: number, pack: PicPack, whole = false): HTMLElement[] {
     const picked = new Set([...this.picks.get(parcel) ?? []].filter((n) => n <= files.length));
     this.picks.set(parcel, picked);
     const toggle = (no: number): string => {
@@ -245,20 +334,19 @@ export class PersonSquare {
       return "";
     };
     const all: PicPack = { ...pack, choose: { round, on: (n) => picked.has(n), toggle } }, series = !!pack.series;
-    const box = filesBox(files, "choice"), cells = files.map((f, i) => {
+    const cells = files.map((f, i) => {
       const cell = h("div", "flow-pick"), mark = named(h("button", "flow-mark"), t("flow.choose", { no: i + 1 }));
       mark.innerHTML = sign("pick");
       mark.addEventListener("click", () => toggle(i + 1));
       // over a picture its number, or its name in a series; a tile with a name of its own says only that it is new
       const pic = f.kind === "image" || f.kind === "video", now = fresh?.includes(i + 1), over = pic ? (series ? f.name.replace(/\.[^.]*$/, "") : String(i + 1)) : now ? t("flow.new") : series ? "" : String(i + 1);
-      cell.append(fileTile(this.id, this.page, this.api, f, all), ...(over ? [h("i", `${now ? "new" : ""}${pic ? "" : " edge"}`.trim(), over)] : []), mark);
+      cell.append(fileTile(this.id, this.page, this.api, f, all, whole), ...(over ? [h("i", `${now ? "new" : ""}${pic ? "" : " edge"}`.trim(), over)] : []), mark);
       return cell;
     });
     const draw = () => cells.forEach((c, i) => { const on = picked.has(i + 1); c.classList.toggle("on", on); c.querySelector(".flow-mark")!.setAttribute("aria-pressed", String(on)); });
     if (files.length === 1) { picked.add(1); this.only.add(parcel); }
     draw();
-    box.append(...cells);
-    return box;
+    return cells;
   }
 
   private attach(parcel: string, was: AddedFile[] = []): HTMLElement {
@@ -269,8 +357,9 @@ export class PersonSquare {
     const put = (f: AddedFile) => {
       if (this.added.some((x) => x.path === f.path)) return;
       this.added.push(f);
+      this.adds();
       const cell = h("div", "flow-pick"), x = named(h("button", "flow-x", "×"), t("flow.fileOff"));
-      x.addEventListener("click", () => { this.added.splice(this.added.indexOf(f), 1); cell.remove(); this.store(); this.onSize?.(); });
+      x.addEventListener("click", () => { this.added.splice(this.added.indexOf(f), 1); this.adds(); cell.remove(); this.store(); this.onSize?.(); });
       cell.append(fileTile(this.id, this.page, this.api, { name: f.name, path: f.path, kind: f.image ? "image" : "any" }), x);
       list.append(cell);
     };
@@ -324,10 +413,19 @@ export class PersonSquare {
   }
   /** "" when it was given, or when nothing came of what was just said; else why not. */
   private async tryGive(parcel: string, c: FlowScheme["parcels"][number]["content"]): Promise<string> {
-    const picked = [...this.picks.get(c.of ?? "") ?? []].sort((a, b) => a - b);
-    if (c.pick && picked.length < c.pick[0]) return `${this.picks.size > 1 ? `${c.of}: ` : ""}${t(c.pick[0] === 1 ? "flow.pickOne" : "flow.pickSome", { no: c.pick[0] })}`;
+    // what is to be made again: the marked ones, and those something is written under
+    const picked = [...new Set([...this.picks.get(c.of ?? "") ?? [], ...(c.revise ? [...this.notes.values()].filter((n) => n.field.written).map((n) => n.no) : [])])].sort((a, b) => a - b);
+    if (c.pick && (picked.length < c.pick[0] || (c.pick[1] === 1 && picked.length > 1))) return `${this.picks.size > 1 ? `${c.of}: ` : ""}${t(c.pick[0] === 1 ? "flow.pickOne" : "flow.pickSome", { no: c.pick[0] })}`;
     const has = await this.field?.take();
     if (this.field && !has) return this.note.textContent!; // the microphone's own word stays
+    const under: string[] = [];
+    for (const n of this.notes.values()) {
+      const x = await n.field.take();
+      if (!x) return this.note.textContent!;
+      if (x.text || x.files.length) under.push(`${n.name}: ${x.text || x.files.map((f) => f.path.split(/[\\/]/).at(-1)).join(", ")}`);
+      has!.files.push(...x.files);
+    }
+    if (has) has.text = [under.join("\n"), has.text].filter(Boolean).join("\n\n");
     // all that lies here goes, whatever the button: words and files stand beside a parcel that holds none; of a parcel that holds files these are among them
     const added = this.added.map((f) => f.path), beside = has?.files ?? [], along = c.files ? [] : [...beside, ...added.filter((x) => !beside.some((f) => f.path === x)).map((path) => ({ path }))], files = c.files ? [...new Set([...added, ...beside.map((f) => f.path)])] : [];
     if (c.text && !has!.text && !along.length) { this.field!.input.focus(); return t("flow.textFirst", { parcel }); }
@@ -336,5 +434,9 @@ export class PersonSquare {
     if (!why) { this.gone = true; this.keep(); }
     return why;
   }
-  dispose() { clearInterval(this.clock); this.field?.dispose(); this.box?.dispose(); }
+  dispose() { clearInterval(this.clock); this.field?.dispose(); for (const n of this.notes.values()) n.field.dispose(); this.seenWide.disconnect(); this.box?.dispose(); }
 }
+/** All of it are pictures. */
+const pictures = (g: FlowGiven) => g.files.length > 0 && g.files.every((f) => f.kind === "image");
+const bare = (name: string) => name.replace(/\.[^.]*$/, "");
+const firstLine = (text: string) => text.split("\n").find((x) => x.trim())?.trim() ?? "";

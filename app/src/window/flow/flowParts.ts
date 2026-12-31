@@ -139,7 +139,7 @@ function modelTile(id: string, page: HTMLElement, api: FlowPartsApi, x: Thing, p
   return el;
 }
 /** A file: a picture as itself (a click: large, with those of its pack at its sides), a video by its first frame, a model as it looks, anything else by its name. */
-export function fileTile(id: string, page: HTMLElement, api: FlowPartsApi, f: Pick<FlowFile, "name" | "path" | "kind">, pack: FlowPack = { rounds: [roundOf([f])] }): HTMLElement {
+export function fileTile(id: string, page: HTMLElement, api: FlowPartsApi, f: Pick<FlowFile, "name" | "path" | "kind">, pack: FlowPack = { rounds: [roundOf([f])] }, whole = false): HTMLElement {
   if (f.kind === "model") return modelTile(id, page, api, thingsIn([f])[0], pack);
   const look = () => openThing(id, page, api, thingsIn([f])[0], pack);
   const el = h("div", `flow-file ${f.kind === "image" ? "pic" : ""}`.trim());
@@ -149,7 +149,7 @@ export function fileTile(id: string, page: HTMLElement, api: FlowPartsApi, f: Pi
     img.alt = f.name;
     img.draggable = false;
     img.addEventListener("error", () => { if (!img.dataset.whole) { img.dataset.whole = "1"; img.src = fileUrl(f.path); } });
-    void api.chatThumb(f.path).catch(() => f.path).then((p) => { img.src = fileUrl(p); });
+    if (whole) img.src = fileUrl(f.path); else void api.chatThumb(f.path).catch(() => f.path).then((p) => { img.src = fileUrl(p); });
     img.addEventListener("click", (e) => { e.stopPropagation(); look(); });
     el.append(img);
   } else {

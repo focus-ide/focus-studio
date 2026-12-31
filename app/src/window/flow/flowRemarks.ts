@@ -156,10 +156,10 @@ class Row {
   }
 }
 
-/** Those of one run that are open; under them, folded, what the user let be. */
+/** Those of one run that are open; under them, folded, what the user let be. folds: only how many they are is seen until it is asked for. */
 export class RemarkList {
   readonly root = h("div", "flow-rems");
-  private readonly head = h("div", "flow-remhead");
+  private readonly head: HTMLElement;
   private readonly open = h("div", "flow-remrows");
   private readonly let_ = h("div", "flow-remrows");
   private readonly more = h("button", "flow-remmore");
@@ -167,8 +167,14 @@ export class RemarkList {
   private shown = false;
   private last: [FlowCasePoint[], boolean, string] = [[], false, ""];
 
-  constructor(private readonly run: number, private readonly deeds: RemarkDeeds) {
+  constructor(private readonly run: number, private readonly deeds: RemarkDeeds, private readonly folds = false) {
     this.root.hidden = true;
+    this.head = h(folds ? "button" : "div", `flow-remhead${folds ? " folds" : ""}`);
+    if (folds) {
+      this.root.classList.add("shut");
+      this.head.setAttribute("aria-expanded", "false");
+      this.head.addEventListener("click", () => { this.head.setAttribute("aria-expanded", String(!this.root.classList.toggle("shut"))); deeds.onSize(); });
+    }
     this.more.addEventListener("click", () => { this.shown = !this.shown; this.let_.hidden = !this.shown; this.more.setAttribute("aria-expanded", String(this.shown)); deeds.onSize(); });
     this.let_.hidden = true;
     this.root.append(this.head, this.open, this.more, this.let_);
