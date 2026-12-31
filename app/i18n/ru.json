@@ -1199,6 +1199,7 @@
   "flow.asksYou": "Ждёт вас {time}",
   "flow.showConsole": "Показать окно",
   "flow.hereNow": "Сейчас",
+  "flow.hereStage": "этап {stage}, шаг {step}",
   "flow.oldRound": "прошлый круг",
   "flow.oneOf": "Одно из {n}",
   "flow.waitsYou": "Ждёт вас",

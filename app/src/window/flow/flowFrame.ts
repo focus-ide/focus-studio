@@ -1011,7 +1011,11 @@ export class FlowFrame {
     if (on.length) {
       const q = x.squares.find((y) => y.id === on[0].square)!, who = this.castAt(q, on[0]), [a, b] = state === "you" || (!who.length && !q.code && !q.expert) ? YOU : q.expert ? GOLD : who.length ? hueOf(this.who(who[0]).info) : CODE, line = h("div", "flow-does");
       el.classList.add("now", ...(state === "work" ? ["busy"] : state === "you" ? ["asks"] : []));
-      if (on.some((c) => c.state === "open")) el.append(this.hereNow(on.find((c) => c.state === "open")!, state === "you"));
+      const open = on.find((c) => c.state === "open");
+      if (open) { // (the stage lasts since the work came into it this time, its step since it was asked)
+        const mine = (c: FlowCall) => x.squares.some((q) => q.id === c.square), out = r!.calls.filter((c) => !mine(c) && c.id < open.id).at(-1)?.id ?? 0, first = r!.calls.find((c) => mine(c) && c.id > out) ?? open;
+        el.append(this.hereNow(open, state === "you", first.askedAt ?? first.at));
+      }
       el.style.setProperty("--a", a);
       el.style.setProperty("--b", b);
       if (state === "work") {
@@ -1288,17 +1292,19 @@ export class FlowFrame {
     return { el, hue, kind };
   }
   /** The sign on a step where the run stands now: no other step has one. With the time since it was asked. */
-  private hereNow(c: FlowCall, yours: boolean): HTMLElement {
+  private hereNow(c: FlowCall, yours: boolean, stage?: number): HTMLElement {
     const el = h("div", `flow-here${yours ? " yours" : ""}`), text = h("span", "");
     el.append(h("i", ""), text);
-    this.heres.push({ text, from: c.askedAt ?? c.at, yours });
+    this.heres.push({ text, from: c.askedAt ?? c.at, yours, stage });
     this.tellHeres();
     return el;
   }
-  private heres: { text: HTMLElement; from: number; yours: boolean }[] = [];
+  private heres: { text: HTMLElement; from: number; yours: boolean; stage?: number }[] = [];
   private readonly hereClock = window.setInterval(() => this.tellHeres(), 20_000);
   private tellHeres() {
-    for (const x of this.heres) { const text = `${t(x.yours ? "flow.waitsYou" : "flow.hereNow")} · ${took(Date.now() - x.from)}`; if (x.text.textContent !== text) x.text.textContent = text; }
+    for (const x of this.heres) {
+      const step = took(Date.now() - x.from), stage = x.stage && !x.yours ? took(Date.now() - x.stage) : step, text = `${t(x.yours ? "flow.waitsYou" : "flow.hereNow")} · ${stage === step ? step : t("flow.hereStage", { stage, step })}`; if (x.text.textContent !== text) x.text.textContent = text;
+    }
   }
   /** Where the run stands when that is out of sight: a press goes there. It stands at the edge it lies behind. */
   private readonly toNow = h("button", "flow-tonow");

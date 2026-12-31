@@ -1199,6 +1199,7 @@
   "flow.asksYou": "Waits for you, {time}",
   "flow.showConsole": "Show its console",
   "flow.hereNow": "Now",
+  "flow.hereStage": "stage {stage}, step {step}",
   "flow.oldRound": "earlier round",
   "flow.oneOf": "One of {n}",
   "flow.waitsYou": "Waits for you",
