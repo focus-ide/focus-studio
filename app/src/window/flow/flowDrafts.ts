@@ -5,7 +5,7 @@ import { cacheGet, cachePut } from "../cache.js";
 import type { Remark } from "../remarks.js";
 
 /** picked: the numbers chosen, by the parcel they are chosen from; added: files for a parcel that holds files; notes: what is written under a picture, by its name. */
-export interface Draft { text?: string; notes?: Record<string, string>; files?: AttachedFile[]; remarks?: Remark[]; picked?: Record<string, number[]>; added?: AddedFile[] }
+export interface Draft { text?: string; notes?: Record<string, Pick<Draft, "text" | "files">>; files?: AttachedFile[]; remarks?: Remark[]; picked?: Record<string, number[]>; added?: AddedFile[] }
 export interface AddedFile { path: string; name: string; image?: boolean }
 /** Those of so many steps; the oldest goes first. */
 const MOST = 60;
@@ -21,7 +21,7 @@ export class Drafts {
   has(step: string): boolean { return this.all.has(step); }
   /** An empty one goes. */
   set(step: string, d: Draft = {}) {
-    const has = !!d.text?.trim() || Object.values(d.notes ?? {}).some((x) => x.trim()) || !!d.files?.length || !!d.added?.length || Object.values(d.picked ?? {}).some((l) => l.length);
+    const has = !!d.text?.trim() || Object.values(d.notes ?? {}).some((x) => !!x.text?.trim() || !!x.files?.length) || !!d.files?.length || !!d.added?.length || Object.values(d.picked ?? {}).some((l) => l.length);
     if (!has && !this.all.has(step)) return;
     this.all.delete(step);
     if (has) this.all.set(step, d);

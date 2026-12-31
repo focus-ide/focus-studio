@@ -504,6 +504,10 @@ button.flow-disc { cursor: pointer; } button.flow-disc:hover { background: linea
 .flow-cell .flow-in .chat-compose-bar { flex: none; padding: 4px; } .flow-cell .flow-in .chat-clip { display: none; }
 .flow-cell .flow-in .chat-mic { background: none; }
 .flow-cell.noted .flow-in { border-color: color-mix(in srgb, #e59a45 75%, transparent); }
+.flow-ones { display: flex; gap: 8px; }
+.flow-you .flow-ones .flow-give { flex: 1 1 0; min-height: 36px; padding: 4px 10px; border-radius: 18px; font-size: 14px; box-shadow: 0 4px 12px rgba(0, 0, 0, .25), inset 0 1px 0 rgba(255, 255, 255, .3); }
+.flow-you .flow-ones .flow-give.back { box-shadow: inset 0 0 0 1.5px rgba(255, 181, 110, .5); }
+.flow-goes { min-height: 18px; color: #9fb0c2; font-size: 12.5px; } .flow-goes.some { color: #ffc995; }
 .flow-ask { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .flow-ask.beside .flow-give { flex: 1 1 100%; }
 .flow-give[hidden] { display: none; }

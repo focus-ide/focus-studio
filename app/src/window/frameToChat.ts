@@ -218,7 +218,7 @@ export class FrameToChat {
     try {
       const path = await host.api.saveImage(await burn(this.full, crop, this.shownMarks(), frameScale(), this.no), "jpg");
       if (!desk) await host.api.chatPost(host.id, about.what ? remarkLine(about.what, nos, note.value) : note.value.trim() || t("mark.default"), undefined, [path]);
-      else if (!host.desks().find((d) => d.key === desk.key)?.put({ path, line: remarkLine(about.what, nos, note.value), marks: nos.length })) { // answered meanwhile: nothing is lost, the chat takes it
+      else if (!host.desks().find((d) => d.key === desk.key)?.put({ path, line: remarkLine(about.what, nos, note.value), marks: nos.length, of: about.paths })) { // answered meanwhile: nothing is lost, the chat takes it
         this.desk = undefined;
         this.places();
         this.hintEl.classList.add("bad");

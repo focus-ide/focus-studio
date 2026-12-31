@@ -3,7 +3,8 @@
 
 /** What a remark is about, in words, and the files that are seen there. */
 export interface About { what: string; paths: string[] }
-export interface Remark { path: string; line: string; marks: number }
+/** of: the files that are seen there. */
+export interface Remark { path: string; line: string; marks: number; of?: string[] }
 /** A square that waits for the user and takes words. name: as the user knows it, with the run's title when several are on view; paths: the files of the
  *  parcels it is about; next: the number of its next mark, they go on from picture to picture; count: so many remarks lie there; put: false - it does not wait any more. */
 export interface Desk { key: string; name: string; paths: ReadonlySet<string>; next: number; count: number; put(r: Remark): boolean }
