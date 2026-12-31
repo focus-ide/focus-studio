@@ -28,7 +28,7 @@ const open = (s: FlowScheme, r: FlowRun, thing?: string): { s: FlowScheme; c: Fl
 /** What waits for the user in a run; of a "for each" with the thing it is about, square: its step alone then. */
 export const waitsOf = (s: FlowScheme, r: FlowRun): FlowCopy["waits"] => (r.state !== "running" ? [] : open(s, r).flatMap(({ s: s_, c, thing }) => {
   const q = squareOf(s_, c.square);
-  return q && !q.who && c.state === "open" ? [{ call: c.id, what: thing ? `${thing}: ${q.what}` : q.what, ...(thing ? { square: q.what } : {}) }] : [];
+  return q && !q.who && c.state === "open" ? [{ call: c.id, what: thing ? `${thing}: ${q.what}` : q.what, since: c.askedAt ?? c.at, ...(thing ? { square: q.what } : {}) }] : [];
 }));
 /** All that is open in a run waits for the user: when it goes on, nobody is started and no limit is spent. (Not one with a time set for the answer: when that is over, others begin.) */
 export function onlyWaits(s: FlowScheme, r: FlowRun): boolean {
@@ -40,5 +40,5 @@ export function copyOf(s: FlowScheme, r: FlowRun, copy: number, title: string, w
   const on = r.calls.filter((c) => c.state !== "done"), waits = waitsOf(s, r), at = on.find((c) => c.state === "open") ?? on[0], q = at && squareOf(s, at.square);
   const made = r.givens.filter((g) => g.from !== "start" && g.files.some((f) => f.kind === "model" || f.kind === "image")), last = made.filter((g) => g.files.some((f) => f.kind === "model")).at(-1) ?? made.at(-1);
   const now = r.state === "running" ? open(s, r).filter(({ s: s_, c }) => !squareOf(s_, c.square)?.each) : [], place = now.every(({ c }) => c.state === "waiting") ? now.find(({ c }) => c.place)?.c.place!.kind : undefined;
-  return { no: r.no, copy, title, state: r.state, ...(last ? { made: last.files } : {}), doing: q?.stage ?? q?.what ?? "", waits, workers, ...(now.some(({ c }) => c.trouble) ? { stands: true as const } : {}), ...(place ? { place } : {}) };
+  return { no: r.no, copy, title, state: r.state, ...(r.time ? { time: r.time.all } : {}), ...(last ? { made: last.files } : {}), doing: q?.stage ?? q?.what ?? "", waits, workers, ...(now.some(({ c }) => c.trouble) ? { stands: true as const } : {}), ...(place ? { place } : {}) };
 }

@@ -7,7 +7,7 @@ import { modelShot, seenOf } from "../modelShots.js";
 import { fileUrl } from "../pictureView.js";
 import { thingsIn } from "../things.js";
 import { picture } from "./flowMade.js";
-import type { FlowPartsApi } from "./flowParts.js";
+import { type FlowPartsApi, took } from "./flowParts.js";
 import { waitsFor } from "./flowSlots.js";
 
 type Look = "wait" | "work" | "stuck" | "done" | "off" | "queued"; // (queued: all in it waits for a free AI)
@@ -17,7 +17,9 @@ const SIGNS: Record<Look, string> = {
   queued: pic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/>'), stuck: pic('<path d="M12 4v10M12 19.500v.1"/>'), off: pic('<path d="M8.500 5v14M15.500 5v14"/>'),
 };
 const SCHEME = pic('<circle cx="6" cy="5.500" r="2.500"/><circle cx="18" cy="12" r="2.500"/><circle cx="6" cy="18.500" r="2.500"/><path d="M8.500 5.500h3a4 4 0 0 1 4 4M8.500 18.500h3a4 4 0 0 0 4-4"/>');
-interface Tab { el: HTMLElement; name: HTMLElement; note: HTMLElement; sign: HTMLElement; pic: HTMLElement; made?: string; shut?: HTMLElement; look?: Look }
+interface Tab { el: HTMLElement; time: HTMLElement; name: HTMLElement; note: HTMLElement; sign: HTMLElement; pic: HTMLElement; made?: string; shut?: HTMLElement; look?: Look; since?: number }
+
+const waited = (since: number) => `${t("flow.copyWaits")} · ${took(Date.now() - since)}`;
 
 export class CopyTabs {
   readonly root = h("div", "flow-copies");
@@ -47,7 +49,9 @@ export class CopyTabs {
       before = x.el;
       const note = look === "wait" ? t("flow.copyWaits") : look === "queued" ? waitsFor(c.place!) : c.state === "cut" ? t(c.wakes ? "flow.copyWakes" : "flow.copyCut") : c.state === "stopped" ? t("flow.copyStopped") : look === "done" ? t("flow.copyDone") : look === "stuck" ? t("flow.copyStands") : c.doing;
       x.name.textContent = c.title;
-      x.note.textContent = note;
+      this.worked(c.no, c.time);
+      x.since = look === "wait" && c.waits.length ? Math.min(...c.waits.map((w) => w.since)) : undefined;
+      x.note.textContent = x.since ? waited(x.since) : note;
       if (over) delete x.note.dataset.long; else x.note.dataset.long = long;
       x.el.title = [c.title, ...(c.waits.length ? c.waits.map((w) => w.what) : c.doing && c.state === "running" ? [c.doing] : [])].join("\n");
       if (x.look !== look) { x.look = look; x.sign.className = `flow-csign ${look}`; x.sign.innerHTML = look === "wait" ? SIGNS.wait : ""; }
@@ -59,6 +63,15 @@ export class CopyTabs {
     }
     for (const [no, x] of this.tabs) { x.el.classList.toggle("on", no === at); x.el.setAttribute("aria-selected", String(no === at)); }
     if (this.at !== at) { this.at = at; this.tabs.get(at)?.el.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+  }
+  /** Told anew from time to time: how long a run has been waiting for the user. */
+  tell() { for (const x of this.tabs.values()) if (x.since && x.note.textContent !== waited(x.since)) x.note.textContent = waited(x.since); }
+  /** How long there was work in it, the user's time to answer aside. */
+  worked(no: number, ms: number | undefined) {
+    const x = this.tabs.get(no), text = ms ? took(ms) : "";
+    if (!x || x.time.textContent === text) return;
+    x.time.textContent = text;
+    x.time.title = text && t("flow.workedTip");
   }
   /** The picture of what it makes, the newest model or picture; none yet: how it stands. */
   private draw(x: Tab, c: FlowCopy, look: Look) {
@@ -85,10 +98,11 @@ export class CopyTabs {
   private tab(no: number): Tab {
     const has = this.tabs.get(no);
     if (has) return has;
-    const el = h("div", `flow-copy${no ? "" : " base"}`), name = h("b", ""), note = h("small", ""), sign = h("span", "flow-csign"), pic = h("span", "flow-cpic"), word = h("span", "flow-cword"), x: Tab = { el, name, note, sign, pic };
+    const el = h("div", `flow-copy${no ? "" : " base"}`), name = h("b", ""), note = h("small", ""), sign = h("span", "flow-csign"), pic = h("span", "flow-cpic"), word = h("span", "flow-cword"), top = h("span", "flow-ctop"), time = h("i", "flow-ctime"), x: Tab = { el, time, name, note, sign, pic };
     el.setAttribute("role", "tab");
     el.tabIndex = 0;
-    word.append(name, note);
+    top.append(name, time);
+    word.append(top, note);
     if (!no) pic.innerHTML = SCHEME;
     el.append(pic, word);
     if (no) {

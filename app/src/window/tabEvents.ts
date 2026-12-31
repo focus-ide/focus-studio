@@ -43,6 +43,7 @@ export function wireTabEvents() {
   api.onChatMsg((id, m) => pages.get(id)?.message(m));
   api.onGrabKey((held) => { holdMarks(held ? current?.root : undefined); });
   api.onFlow((id, shot, front) => pages.get(id)?.setFlow(shot, front));
+  api.onFlowTime((id, no, time) => pages.get(id)?.flow.worked(no, time));
   api.onResult((id, info) => pages.get(id)?.result.show(info));
   api.onResultReload((id, files) => pages.get(id)?.result.reload(false, files));
   // a click on a tab's notification; the person back at the window sees the tab that is in front

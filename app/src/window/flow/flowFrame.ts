@@ -1,7 +1,7 @@
 // The Workflow frame: the scheme that is open in the tab, drawn as its file builds it, and its run on the same drawing - who works,
 // what went where, how often the work came back, the user's square with its buttons. Main sends everything anew at each change; here
 // it is only drawn. A click on a parcel's name shows what is in it, one on an AI its prompt, model and console.
-import type { FlowAi, FlowCall, FlowCasePoint, FlowGiven, FlowLet, FlowRun, FlowScheme, FlowShot, FlowSquare, FlowSub } from "../../flowTypes.js";
+import type { FlowAi, FlowCall, FlowCasePoint, FlowGiven, FlowLet, FlowRun, FlowScheme, FlowShot, FlowSquare, FlowSub, FlowTime } from "../../flowTypes.js";
 import type { AiPick, MemberInfo, MemberState } from "../../tabTypes.js";
 import { confirmYesNo, showError } from "../confirmDialogs.js";
 import { cacheGet, cachePut } from "../cache.js";
@@ -340,6 +340,7 @@ export class FlowFrame {
   }
 
   set(shot: FlowShot | undefined) {
+    if (shot?.run?.time) this.times.set(shot.run.no, shot.run.time);
     const first = !this.shot, ended = this.running && shot?.run?.state === "done" && shot.run.no === this.shot?.run?.no;
     const from = this.at, other = shot?.name !== this.shot?.name, moved = !first && (other || (shot?.run?.no ?? 0) !== from);
     if (moved) { this.closeCard(); this.left.set(from, { eye: this.eye, grown: this.grown }); this.grown = undefined; }
@@ -964,7 +965,7 @@ export class FlowFrame {
   /** The name of an open stage, with its number, how it stands and who lives there; a click folds it. */
   private stageTitle({ stage: x, deep }: Head, s: FlowScheme, r: FlowRun | undefined, { state, tells, why, past }: StageLook): HTMLElement {
     const el = h("div", `flow-title ${state}${past ? " past" : ""}${deep ? " deep" : ""}`), text = h("div", "flow-tword"), crew = this.crew(s.ais.filter((a) => a.home === x.name).map(handOf));
-    text.append(h("b", "", x.name), ...(r ? [h("small", "", tells)] : []), ...(crew ? [crew] : []));
+    text.append(h("b", "", x.name), ...(r ? [this.ticks(h("small", ""), () => [tells, this.spentIn(r, x.name)].filter(Boolean).join(" · "))] : []), ...(crew ? [crew] : []));
     el.append(h("i", "flow-no", x.no), text);
     el.title = [tells, ...(why ? [why] : [])].join("\n");
     el.dataset.part = x.id;
@@ -1007,14 +1008,14 @@ export class FlowFrame {
     turn.setAttribute("aria-expanded", "false");
     // the one where something is going on is found at a glance: it is lit in the colour of who works there, and says what is being done
     const on = ["work", "you", "stuck"].includes(state) ? r!.calls.filter((c) => c.state !== "done" && x.squares.some((q) => q.id === c.square)) : [], what = [...new Set(on.map((c) => x.squares.find((q) => q.id === c.square)!.what))].join(", ");
-    body.append(title, h("div", "flow-q plain", why ? `${tells}. ${why}` : what ? `${tells}: ${what}` : tells));
+    const spent = on.length ? "" : this.spentIn(r, x.name);
+    body.append(title, h("div", "flow-q plain", why ? `${tells}. ${why}` : what ? `${tells}: ${what}` : [tells, spent].filter(Boolean).join(" · ")));
     if (on.length) {
       const q = x.squares.find((y) => y.id === on[0].square)!, who = this.castAt(q, on[0]), [a, b] = state === "you" || (!who.length && !q.code && !q.expert) ? YOU : q.expert ? GOLD : who.length ? hueOf(this.who(who[0]).info) : CODE, line = h("div", "flow-does");
       el.classList.add("now", ...(state === "work" ? ["busy"] : state === "you" ? ["asks"] : []));
       const open = on.find((c) => c.state === "open");
-      if (open) { // (the stage lasts since the work came into it this time, its step since it was asked)
-        const mine = (c: FlowCall) => x.squares.some((q) => q.id === c.square), out = r!.calls.filter((c) => !mine(c) && c.id < open.id).at(-1)?.id ?? 0, first = r!.calls.find((c) => mine(c) && c.id > out) ?? open;
-        el.append(this.hereNow(open, state === "you", first.askedAt ?? first.at));
+      if (open) {
+        el.append(this.hereNow(open, state === "you", x.name));
       }
       el.style.setProperty("--a", a);
       el.style.setProperty("--b", b);
@@ -1207,7 +1208,7 @@ export class FlowFrame {
     const old = !!c && !!r && overtaken(s, r).has(q.id);
     el.classList.toggle("old", old);
     if (c?.state === "done" && !on && !old) discs.append(tick());
-    if (on && on.state === "open") el.append(this.hereNow(on, waits));
+    if (on && on.state === "open") el.append(this.hereNow(on, waits, undefined, r));
     body.append(h("div", "flow-t", q.what));
     el.classList.toggle("dim", !!r && !c);
     if (q.code?.argv) el.title = this.command(q.code.argv.join(" "));
@@ -1239,6 +1240,11 @@ export class FlowFrame {
     if (cast.length) meta.append(h("span", "flow-names", looks.map((x) => x.name).join(", ")));
     if (q.sees) { const lock = named(h("i", "flow-lock"), t("flow.seesOnly")); lock.innerHTML = sign("lock"); meta.append(lock); }
     if (old) meta.append(h("span", "", t("flow.oldRound"))); else if (c && c.n > 1) meta.append(h("span", "", t("flow.round", { no: c.n })));
+    const spent = r && !on && this.timeOf(r)?.steps[q.id]; // (at work its sign tells it)
+    if (spent && spent >= 60_000) { const el_ = h("span", "flow-spent", took(spent)); el_.title = t("flow.workedTip"); meta.append(el_); }
+    // (how long they waited for the user stands at the user's step alone, it goes into no sum)
+    const waited = !q.who && !q.each && !waits ? calls.reduce((n, x) => n + Math.max(0, (x.doneAt ?? 0) - (x.askedAt ?? x.doneAt ?? 0)), 0) : 0;
+    if (waited >= 60_000) meta.append(h("span", "flow-spent", t("flow.waitedYou", { time: took(waited) })));
     if (waits) meta.append(h("span", "flow-now", t("flow.waitsYou")));
     const line = h("div", "flow-doing"), shows: HTMLElement[] = [];
     if (on && !waits && (!q.each || on.trouble || on.place)) {
@@ -1291,21 +1297,27 @@ export class FlowFrame {
     this.tellAsked();
     return { el, hue, kind };
   }
-  /** The sign on a step where the run stands now: no other step has one. With the time since it was asked. */
-  private hereNow(c: FlowCall, yours: boolean, stage?: number): HTMLElement {
-    const el = h("div", `flow-here${yours ? " yours" : ""}`), text = h("span", "");
-    el.append(h("i", ""), text);
-    this.heres.push({ text, from: c.askedAt ?? c.at, yours, stage });
-    this.tellHeres();
+  /** The sign on a step where the run stands now: no other step has one. It tells how long the user is waited for; else how long there was work, at this step or in this stage. */
+  private hereNow(c: FlowCall, yours: boolean, stage?: string, r = this.shot?.run): HTMLElement {
+    const el = h("div", `flow-here${yours ? " yours" : ""}`), since = c.askedAt ?? c.at;
+    el.append(h("i", ""), this.ticks(h("span", ""), () => {
+      if (yours) return `${t("flow.waitsYou")} · ${took(Date.now() - since)}`;
+      const x = r && this.timeOf(r), step = took(x?.go[c.square]?.[0] === c.id ? x.go[c.square][1] : 0), all = took((stage ? x?.stages[stage] : x?.steps[c.square]) ?? 0);
+      return !x ? t("flow.hereNow") : `${t("flow.hereNow")} · ${step === all || !stage && x.steps[c.square] === undefined ? all : t(stage ? "flow.hereStage" : "flow.hereStep", { stage: all, step, all })}`;
+    }));
     return el;
   }
-  private heres: { text: HTMLElement; from: number; yours: boolean; stage?: number }[] = [];
+  /** What tells a time that goes on: told anew from time to time, as long as it is seen. */
+  private heres: { el: HTMLElement; text: () => string }[] = [];
   private readonly hereClock = window.setInterval(() => this.tellHeres(), 20_000);
-  private tellHeres() {
-    for (const x of this.heres) {
-      const step = took(Date.now() - x.from), stage = x.stage && !x.yours ? took(Date.now() - x.stage) : step, text = `${t(x.yours ? "flow.waitsYou" : "flow.hereNow")} · ${stage === step ? step : t("flow.hereStage", { stage, step })}`; if (x.text.textContent !== text) x.text.textContent = text;
-    }
-  }
+  private ticks(el: HTMLElement, text: () => string): HTMLElement { this.heres.push({ el, text }); el.textContent = text(); return el; }
+  private tellHeres() { this.copies.tell(); for (const { el, text } of this.heres) { const now = text(); if (el.textContent !== now) el.textContent = now; } }
+  /** How long there was work in each run, by its number: main tells it anew every few seconds. */
+  private readonly times = new Map<number, FlowTime>();
+  worked(no: number, time: FlowTime) { this.times.set(no, time); this.copies.worked(no, time.all); if (no === this.at) this.tellHeres(); }
+  /** (what goes on inside of a "for each" is counted at its step) */
+  private timeOf(r: FlowRun): FlowTime | undefined { return r === this.shot?.run ? this.times.get(r.no) ?? r.time : undefined; }
+  private spentIn(r: FlowRun | undefined, stage: string): string { const ms = r && this.timeOf(r)?.stages[stage]; return ms ? took(ms) : ""; }
   /** Where the run stands when that is out of sight: a press goes there. It stands at the edge it lies behind. */
   private readonly toNow = h("button", "flow-tonow");
   private tellNow() {
@@ -1313,7 +1325,7 @@ export class FlowFrame {
     const at = all.map((el) => ({ el, box: el.getBoundingClientRect() })), low = view.bottom - this.covered - 40, seen = at.some(({ box }) => box.bottom > view.top + 40 && box.top < low), to = (at.find(({ el }) => el.classList.contains("wait")) ?? at[0]);
     b.hidden = seen || !to || !view.height;
     if (b.hidden) return;
-    const what = to.el.querySelector(".flow-t")?.textContent ?? "", up = to.box.bottom <= view.top + 40, yours = to.el.classList.contains("wait") || to.el.classList.contains("asks"), text = `${t(yours ? "flow.waitsYou" : "flow.hereNow")}: ${what[0]?.toUpperCase() ?? ""}${what.slice(1)}`;
+    const what = to.el.querySelector(".flow-t")?.lastChild?.textContent ?? "", up = to.box.bottom <= view.top + 40, yours = to.el.classList.contains("wait") || to.el.classList.contains("asks"), text = `${t(yours ? "flow.waitsYou" : "flow.hereNow")}: ${what[0]?.toUpperCase() ?? ""}${what.slice(1)}`;
     b.classList.toggle("up", up);
     b.classList.toggle("yours", yours);
     b.style.setProperty("--a", to.el.style.getPropertyValue("--a"));

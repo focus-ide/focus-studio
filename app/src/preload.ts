@@ -251,6 +251,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   flowExpertSwap: (id: string, expert: string, by?: string) => ipcRenderer.invoke("flow-expert-swap", id, expert, by),
   flowReveal: (id: string, file: string) => ipcRenderer.send("flow-reveal", id, file),
   onFlow: (cb: (id: string, shot: unknown, front: boolean) => void) => ipcRenderer.on("flow", (_e, id, shot, front) => cb(id, shot, front)),
+  onFlowTime: (cb: (id: string, no: number, time: unknown) => void) => ipcRenderer.on("flow-time", (_e, id, no, time) => cb(id, no, time)), // how long there was work in a run, while there is
   onResult: (cb: (id: string, info: unknown) => void) => ipcRenderer.on("result", (_e, id, i) => cb(id, i)),
   onResultReload: (cb: (id: string, files: string[]) => void) =>
     ipcRenderer.on("result-reload", (_e, id, files) => cb(id, Array.isArray(files) ? files.map(String) : [])),

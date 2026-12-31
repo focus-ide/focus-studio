@@ -3,7 +3,7 @@
 import type { ChildProcess } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
-import type { FlowAi, FlowAnswer, FlowCall, FlowChecked, FlowFile, FlowGiven, FlowLet, FlowLetAnswer, FlowPlaces, FlowPoint, FlowPut, FlowRemark, FlowRun, FlowSay, FlowScheme, FlowShot, FlowSlot, FlowSquare, FlowTold } from "../../flowTypes";
+import type { FlowAi, FlowAnswer, FlowCall, FlowChecked, FlowFile, FlowGiven, FlowLet, FlowLetAnswer, FlowPlaces, FlowPoint, FlowPut, FlowRemark, FlowRun, FlowSay, FlowScheme, FlowShot, FlowSlot, FlowSquare, FlowTime, FlowTold } from "../../flowTypes";
 import { postToChat } from "../chat/chatMessages";
 import { saveTabState, tabState } from "../chat/chatState";
 import { win } from "../core/appState";
@@ -24,6 +24,7 @@ import { findCodex } from "../members/codexProgram";
 import { findGemini } from "../members/geminiProgram";
 import { conversationAt, pickFor, startMember, stopMember } from "../members/memberLifecycle";
 import { asksPerson, helpersOf, isBusy } from "../members/memberState";
+import { after, reckoned, spend } from "./clock";
 import { codexHome } from "../members/subscriptions";
 import { askInFlow, dropFlowAsk, flowAsk, limitTill, releaseFlow } from "../experts/consults";
 import { onlyThoughts, readWay, thoughts } from "../experts/council";
@@ -98,6 +99,8 @@ export interface Live {
   /** The microskills its squares are handed, by their names: their texts out of that copy. */
   skills?: Record<string, string>;
   timer?: NodeJS.Timeout; soon?: NodeJS.Timeout;
+  /** Its working clock (clock.ts): when it was looked at last, told to the window, written down. */
+  clock?: { at: number; told: number; kept: number };
 }
 // a call belongs to the scheme itself or to one thing of a "for each"
 readWith(() => ({ thing: tr("flow.thingWords"), count: tr("flow.countWords"), much: tr("flow.muchWords") }));
@@ -139,6 +142,8 @@ interface Flow { name: string; file: string; draft: Scheme; good?: FlowScheme; l
 
 const flows = new Map<string, Flow>();
 const LOOK_MS = 2000;
+/** The working time is told to the window and written down so often while there is work. */
+const TELL_MS = 10_000, KEEP_MS = 60_000;
 /** Focus that ended without a word so soon after a run went on by itself: that run may be the reason, it waits for the user the next time. */
 const SURE_MS = 2 * 60_000;
 /** So long nothing moves: a call typed in whose turn never showed is looked at as ended, a program that does not come up as failed, a
@@ -273,6 +278,7 @@ function pastRunsOnView(t: Tab, name: string, scheme: Scheme): Live[] {
     const r = d.run as FlowRun, worked = wasAtWork(d);
     cut(r, r.endAt ?? savedAt(t, no)); // (none: Focus ended without a word)
     if (d.run.state === "queued") r.state = "cut"; // (of a Focus in which whole runs waited for one another)
+    r.time ??= timeOf(t, d);
     const sleeps = onlyWaits(d.scheme, r) || (!!t.restored && !d.woke && worked);
     if (t.restored && worked && d.woke) r.why = tr("flow.cutCrash");
     const l: Live = { tab: t, name, dir: path.join(runsDir(t), String(no)), scheme: { ...scheme, source: String(d.source), code: async () => ({}), end: () => undefined }, s: d.scheme, r, by: String(d.by ?? ""), ...idle(),
@@ -284,6 +290,16 @@ function pastRunsOnView(t: Tab, name: string, scheme: Scheme): Live[] {
     if (!d.copy) break;
   }
   return out.sort((a, b) => a.copy - b.copy);
+}
+/** The working time of a run from before it was counted, as its calls tell it, with that of the unfinished ones about the same it went on from. */
+function timeOf(t: Tab, d: any): FlowTime {
+  let was: FlowTime | undefined;
+  for (const no of runNumbers(t).filter((n) => n < d.run.no).slice(-40)) {
+    const x = keptRun(t, no);
+    if (x?.name !== d.name || !x.run || !x.title || x.title !== d.title) continue;
+    was = x.run.state === "done" ? undefined : x.run.time ?? after(was, reckoned(x.scheme, x.run));
+  }
+  return after(was, reckoned(d.scheme, d.run));
 }
 function savedAt(t: Tab, no: number): number { try { return fs.statSync(newest(path.join(runsDir(t), String(no), "run.json"))).mtimeMs; } catch { return Date.now(); } }
 /** The last run of a scheme that came to its end. */
@@ -556,6 +572,7 @@ async function start(t: Tab, name: string, by: string, input: { text: string; fi
     const title = titleOf(o.title ?? "", input.text, files.map((x) => x.name), no), past = f.lives.filter(ended).sort((a, b) => (a.r.endAt ?? 0) - (b.r.endAt ?? 0)), again = past.find((x) => x.title.toLowerCase() === title.toLowerCase() && (!title.endsWith("…") || x.r.givens[0]?.text.trim() === input.text.trim())); // (what was cut off may be another task)
     for (const x of again ? [again] : past.slice(0, Math.max(0, past.length + 1 - MOST_OVER))) takeOff(f, x);
     const live: Live = { tab: t, name, dir, scheme, s, r: { ...begin(s, no, { text: input.text.trim(), files: kept.files }), ...(most ? { most } : {}), ...(Object.keys(swaps).length ? { swaps } : {}) }, by, ...idle(), ...(folder ? { folder, skills } : {}), tidies: true, place, copy: again?.copy ?? freeNumber(f.lives.map((x) => x.copy)), title };
+    if (again?.r.time && again.r.state !== "done") live.r.time = { ...structuredClone(again.r.time), go: {} }; // (it goes on with the same work)
     const seen = looked(f);
     seal(kept.files, dir);
     f.lives = [...f.lives, l = live].sort((a, b) => a.copy - b.copy);
@@ -1435,10 +1452,27 @@ async function sayIn(l: Live, square: string, call: number | undefined, text: st
 }
 
 /** A look at the calls under way: limits, programs that stopped, turns that ended with nothing given. */
+/** The time since the last look is counted where somebody works: not where the user is waited for, at their own step or by an AI that asks them, nor what stands. */
+function spent(l: Live) {
+  const now = Date.now(), k = l.clock ??= { at: now, told: 0, kept: now }, on = new Map<string, number>();
+  if (!paused(l)) for (const p of partsOf(l.s, l.r)) for (const c of p.r.calls) {
+    const who = c.state === "open" && !c.trouble ? squareOf(p.s, c.square)!.who : "";
+    if (!who || who === EACH) continue;
+    const cast = castNow(l, c);
+    if (cast.some(asksPerson) && !cast.some((m) => isBusy(m) && !asksPerson(m))) continue;
+    on.set(p.call?.square ?? c.square, p.call?.id ?? c.id);
+  }
+  spend(l.s, l.r, on, k.at, now);
+  k.at = now;
+  if (!on.size) return;
+  if (now - k.told >= TELL_MS) { k.told = now; win?.webContents.send("flow-time", l.tab.id, l.r.no, l.r.time); }
+  if (now - k.kept >= KEEP_MS && !l.unsaved && !l.behind) { k.kept = now; save(l); }
+}
 function look(l: Live) {
   if ((l.unsaved || l.behind) && ["running", "done"].includes(l.r.state)) settled(l); // (the last parcel of a run may be what is not written yet)
   if (l.r.state !== "running") return;
   lookAtClock();
+  spent(l);
   if (!paused(l)) for (const id of [...l.unheard]) { const c = callIn(l.s, l.r, id); if (c?.trouble && c.trouble.k !== "limit" && c.state !== "done") tellStuck(l, c); else l.unheard.delete(id); }
   const place = dirsOf(l)[0] ?? "";
   for (const m of l.workers.values()) if (!m.pty || (free(m) && !inHands.get(l.tab.id)?.has(m.id))) resettle(l, m, place);

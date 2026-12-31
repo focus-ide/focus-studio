@@ -1,6 +1,6 @@
 // What the Workflow frame asks of Focus (types only).
 import type { ExpertInfo } from "../../expertTypes.js";
-import type { FlowAnswer, FlowCarried, FlowLet, FlowLetAnswer, FlowPut, FlowShot, FlowSlot, FlowTold } from "../../flowTypes.js";
+import type { FlowAnswer, FlowCarried, FlowLet, FlowLetAnswer, FlowPut, FlowShot, FlowSlot, FlowTime, FlowTold } from "../../flowTypes.js";
 import type { AttachApi } from "../attached.js";
 import type { VoiceApi } from "../voiceModels.js";
 import type { FlowPartsApi } from "./flowParts.js";
@@ -42,4 +42,6 @@ export interface FlowApi extends FlowPartsApi, AttachApi, VoiceApi {
   expertsGet(): Promise<ExpertInfo[]>;
   expertSwitch(id: string, on: boolean): Promise<void>;
   onFlow(cb: (id: string, shot: FlowShot | undefined, front: boolean) => void): void;
+  /** How long there was work in a run so far, every few seconds while there is. */
+  onFlowTime(cb: (id: string, no: number, time: FlowTime) => void): void;
 }

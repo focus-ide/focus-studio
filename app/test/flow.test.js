@@ -2317,3 +2317,16 @@ test("the user tells all of the runs beside each other from the window, and lets
   run.flowPast(t.id, true);
   assert.ok(run.flowShot(t.id).case.events.length);
 });
+
+test("the working clock: only where somebody works, a sleep is not counted, a run of before is reckoned from its calls, one that goes on with it goes on counting", () => {
+  const { spend, reckoned, after } = main("flow/clock"), b = scheme(`  const stage = block.stage("Making"), w = stage.ai("claude", { name: "Author", prompt: "w" }).does("writes"), c = stage.ai("codex", { name: "Critic", prompt: "c" }).does("checks"), u = block.person.does("Decide");
+  block.arrow(block.start, w, block.input("Task")); const d = block.parcel("Draft"); block.arrow(w, c, d); block.arrow(w, u, d); block.arrow(c, u, block.parcel("Fine")); block.arrow(u, block.end, block.parcel("Accepted"));`);
+  assert.deepEqual(errors(b), []);
+  const s = b.scheme, [w, c] = ["writes", "checks"].map((x) => s.squares.find((q) => q.what === x).id), u = s.squares.find((q) => q.what === "Decide").id, r = { no: 1, calls: [] };
+  spend(s, r, new Map([[w, 1]]), 0, 2000); spend(s, r, new Map([[w, 1], [c, 2]]), 2000, 4000); spend(s, r, new Map(), 4000, 9000); spend(s, r, new Map([[w, 3]]), 9000, 3_600_000);
+  assert.deepEqual(r.time, { all: 14_000, stages: { Making: 14_000 }, steps: { [w]: 14_000, [c]: 2000 }, go: { [w]: [3, 10_000], [c]: [2, 2000] } });
+  const old = { no: 1, state: "stopped", endAt: 90, calls: [{ id: 1, square: w, state: "done", askedAt: 0, doneAt: 10 }, { id: 2, square: c, state: "done", askedAt: 5, doneAt: 20 }, { id: 3, square: u, state: "done", askedAt: 20, doneAt: 80 }, { id: 4, square: w, state: "open", askedAt: 80 }] };
+  const x = reckoned(s, old);
+  assert.deepEqual([x.all, x.stages.Making, x.steps[w], x.steps[c], x.steps[u]], [30, 30, 20, 15, undefined]);
+  assert.deepEqual([after(x, x).all, after(x, x).steps[c], after(undefined, x)], [60, 30, x]);
+});
