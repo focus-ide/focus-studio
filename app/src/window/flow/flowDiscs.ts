@@ -26,7 +26,9 @@ export function aiDisc(info: Pick<MemberInfo, "kind" | "tint" | "sub">, name: st
   if (open) { el.setAttribute("aria-label", name); el.addEventListener("click", (e) => { e.stopPropagation(); open(el); }); }
   return el;
 }
-export const youDisc = (cls = "") => { const el = dressed(h("i", `flow-disc you ${cls}`.trim()), YOU, t("flow.you")); el.append(h("b", "", t("flow.you"))); return el; };
+/** The user: a little person, white and full as the marks of the AIs. */
+const PERSON = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7.300" r="4.500"/><path d="M3.500 20.300c0-4.500 3.600-7 8.500-7s8.500 2.500 8.500 7c0 .700-.500 1.200-1.200 1.200H4.700c-.700 0-1.200-.500-1.200-1.200z"/></svg>';
+export const youDisc = (cls = "") => { const el = dressed(h("i", `flow-disc you ${cls}`.trim()), YOU, t("flow.you")); el.innerHTML = PERSON; return el; };
 /** The small mark of an expert, where one AI has the mark of its family. */
 export const expertMark = () => { const el = h("i", "flow-xmark"); el.innerHTML = sign("expert"); return el; };
 /** A step without an AI, by a sign. */

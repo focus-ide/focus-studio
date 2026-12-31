@@ -67,11 +67,13 @@
 
 /* the ground is dark under every skin: on a light one what stands on it has the colours of a dark one */
 [data-light] :is(.flow-copies, .flow-strip-bar, .flow-scroll, .flow-cside, .flow-case, .flow-tellcard) { --text: #d5dde7; --text-strong: #f3f7fb; --text-dim: #9fb0c2; --text-mute: #8493a6; --card-bg: #151c27; --field-bg: #0d131c; --field-border: #34404f; --field-text: #e6ecf3; --placeholder: #7f8ea1; --btn-bg: #262f3c; --btn-hover: #313c4c; --btn-text: #d5dde7; --btn-border: #3a4656; --divider: #2c3644; --pop-bg: #18202c; --pop-border: #34404f; --hover: rgba(255, 255, 255, .09); --ok: #3fc98d; --warn: #f0c050; --cl-wait: #f2c14e; --accent: #6fa8ff; color: var(--text); color-scheme: dark; }
-[data-light] :is(.flow-copies, .flow-strip-bar) { background: #0d131c; }
-[data-light] .flow-scroll { background-color: #0d131c; }
+[data-light] :is(.flow-copies, .flow-strip-bar) { background: rgba(11, 16, 24, .36); }
+[data-light] .flow-scroll { background-color: rgba(11, 16, 24, .36); }
+/* (the skin's blurred picture under it in deep colours of its own, not in grey) */
+[data-light] .flow-pane::before { background: #7390ab; opacity: 1; mix-blend-mode: multiply; }
 [data-light] :is(.flow-scroll, .flow-cside, .flow-case, .flow-tellcard) .flow-one b { color: color-mix(in srgb, var(--m-line, #9fb0c2) 60%, #fff); }
-/* ---- the drawing: steps of glass on a dark ground with a little colour in it. Nothing is blurred behind them: gradients alone, the ground may move ---- */
-.flow-scroll { background: radial-gradient(62% 48% at 24% 22%, rgba(31, 92, 100, .42) 0, transparent 72%), radial-gradient(58% 54% at 88% 60%, rgba(84, 44, 98, .40) 0, transparent 72%), radial-gradient(72% 36% at 40% 106%, rgba(104, 60, 34, .36) 0, transparent 74%), rgba(11, 16, 24, .84); }
+/* ---- the drawing: steps of glass on a dark ground with a little colour in it, the skin's blurred picture seen through it. Nothing is blurred behind the steps: gradients alone, the ground may move ---- */
+.flow-scroll { background: radial-gradient(62% 48% at 24% 22%, rgba(31, 92, 100, .42) 0, transparent 72%), radial-gradient(58% 54% at 88% 60%, rgba(84, 44, 98, .40) 0, transparent 72%), radial-gradient(72% 36% at 40% 106%, rgba(104, 60, 34, .36) 0, transparent 74%), rgba(11, 16, 24, .5); }
 .flow-pane .flow-canvas > *, .flow-pane .flow-inside > * { position: absolute; box-sizing: border-box; }
 .flow-pane .flow-canvas > .flow-empty { position: static; }
 /* what has just gone from the drawing (flowSlide.ts) */
@@ -123,7 +125,7 @@ button.flow-disc { cursor: pointer; } button.flow-disc:hover { background: linea
 .flow-disc .aim .sub-ic { box-sizing: border-box; position: absolute; left: calc(var(--d) * .59); top: calc(var(--d) * .71); bottom: auto; width: calc(var(--d) * .35); height: calc(var(--d) * .35); padding: calc(var(--d) * .055); border-radius: 50%; background: #18222f; box-shadow: 0 0 0 1px rgba(255, 255, 255, .2), 0 2px 6px rgba(0, 0, 0, .45); filter: none; }
 .flow-disc.small .aim .sub-ic { left: calc(var(--d) * .52); top: calc(var(--d) * .55); width: calc(var(--d) * .56); height: calc(var(--d) * .56); padding: calc(var(--d) * .05); }
 .flow-disc svg { width: calc(var(--d) * .5); height: calc(var(--d) * .5); stroke-width: 2.1; }
-.flow-disc.you b { font: 700 calc(var(--d) * .25)/1 var(--font-ui); }
+.flow-disc.you svg { width: calc(var(--d) * .54); height: calc(var(--d) * .54); }
 .flow-discs { position: absolute; left: calc(var(--d) * -.42); top: 0; bottom: 0; display: flex; align-items: center; z-index: 2; }
 .flow-discs .flow-disc + .flow-disc { margin-left: calc(var(--d) * -.14); }
 .flow-tick { position: absolute; right: -3px; top: calc(50% - var(--d) * .52); width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: #35c99a; color: #fff; box-shadow: 0 0 0 3px #17212d; }
