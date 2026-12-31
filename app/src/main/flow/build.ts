@@ -589,7 +589,8 @@ function wrongCheck(s: FlowScheme, q: FlowSquare, near: FlowParcel[]): FlowFault
   if (wrong.length || q.gate) return wrong;
   const work = of(ways[0]), makes = (x: FlowSquare) => s.arrows.some((a) => a.from === x.id && a.parcel === work), reads = outs.filter((a) => !a.context).flatMap((a) => s.squares.find((x) => x.id === a.to) ?? []), ais = reads.filter((x) => x.who && x.who !== CODE), join = reads.find((x) => x.code?.join);
   if (join?.code!.join!.reject) return [say(`[${ways[0]}] is all it ever gives, whatever it found: as a vote at "Focus: ${join.what}" it says the same every time. Lead it to an AI that decides, or let a gate vote.`, true)];
-  if (ais.some((x) => !makes(x)) || join) return [];
+  // (also one it is only put before: a square of code may stand between and decide whether the judges are called at all)
+  if (ais.some((x) => !makes(x)) || join || s.squares.some((x) => x.who && x.who !== CODE && !makes(x) && x.shows.includes(ways[0]))) return [];
   return [say(ais.length ? `[${ways[0]}] goes straight to the one who makes [${work}], every time and whatever was found: nobody decides what of it is to be mended. Lead it to an AI that judges; what is broken beyond doubt a gate sends back.`
     : `nobody judges what it says. A program only tells what it found: lead [${ways[0]}] to an AI that looks at the work and decides what of it is to be mended.`, true)];
 }

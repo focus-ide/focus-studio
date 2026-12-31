@@ -2203,6 +2203,9 @@ test("the words of the case in a scheme: remarks on a work, a program that only 
   const alone = scheme(JUDGED(`\n  const again = block.code.reviews("measures again", { gives: measured, run: () => ({}) }), mends = block.ai("codex", { name: "Bob", prompt: "b" }).does("mends"), more = block.parcel("More", { text: true });
   block.arrow(turns, mends, more); block.arrow(mends, again, model); block.arrow(again, turns, measured);`)).faults;
   assert.match(alone.map((f) => (f.warn ? f.text : "")).join("\n"), /"Focus: measures again": nobody judges what it says/);
+  const asks = scheme(JUDGED(`\n  const again = block.code.reviews("measures again", { gives: measured, run: () => ({}) }), mends = block.ai("codex", { name: "Bob", prompt: "b" }).does("mends"), more = block.parcel("More", { text: true }), called = block.parcel("Called"), sees = block.ai("claude", { name: "Eve", prompt: "e" }).does("sees", { shows: [measured] }), who = block.code.does("who sees it", { run: () => ({ parcel: called }) });
+  block.arrow(turns, mends, more); block.arrow(mends, again, model); block.arrow(again, who, measured); block.arrow(who, sees, called); block.arrow(sees, turns, clean);`)).faults;
+  assert.doesNotMatch(asks.map((f) => f.text).join("\n"), /nobody judges what it says/);
   assert.equal(faults.length, 0);
 });
 
