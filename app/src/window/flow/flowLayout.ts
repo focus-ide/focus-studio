@@ -30,14 +30,38 @@ const GROUND = { left: 512, right: 500 };
 const ARC = { least: 46, most: 230, tall: 460, bends: [110, 80, 54], apart: 30 };
 /** The bend of a branch that leaves a shared way; so far a line goes straight on beside its name before it turns, in a wide frame. */
 const BRANCH = 34, CLEAR = 64;
+/** So many ways out are tried for an arc, one a little farther than the other. */
+const TRIES = 60;
 /** A name keeps so far from the edge of a ground: it stands on it or outside, never across. */
 const EDGE = 7;
 
 type Piece = [Spot, Spot, Spot, Spot];
 const at = ([a, b, c, d]: Piece, t: number): Spot => { const u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; return { x: a.x * k[0] + b.x * k[1] + c.x * k[2] + d.x * k[3], y: a.y * k[0] + b.y * k[1] + c.y * k[2] + d.y * k[3] }; };
 const STEPS = 14;
+const stepsOf = (p: Piece) => Math.max(3, Math.min(60, Math.ceil(Math.hypot(p[3].x - p[0].x, p[3].y - p[0].y) / STEPS)));
 /** Points along a way, close enough to tell what it touches. */
-const along = (way: Piece[]): Spot[] => way.flatMap((p) => { const n = Math.max(3, Math.min(60, Math.ceil(Math.hypot(p[3].x - p[0].x, p[3].y - p[0].y) / STEPS))); return Array.from({ length: n + 1 }, (_, i) => at(p, i / n)); });
+const along = (way: Piece[]): Spot[] => way.flatMap((p) => { const n = stepsOf(p); return Array.from({ length: n + 1 }, (_, i) => at(p, i / n)); });
+const touch = (a: Box, b: Box, by: number) => a.x - by < b.x + b.w && b.x < a.x + a.w + by && a.y - by < b.y + b.h && b.y < a.y + a.h + by;
+const inside = (p: Spot, b: Box, by: number) => p.x > b.x - by && p.x < b.x + b.w + by && p.y > b.y - by && p.y < b.y + b.h + by;
+/** The room these points take. */
+const reachOf = (points: Spot[]): Box => {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const { x, y } of points) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+};
+/** How many of the points along a way lie on these boxes; counted up to so many: more are no matter. (Asked thousands of times for one drawing: a piece is never
+ *  outside of its four points, so most boxes are passed over.) */
+function hitsOf(way: Piece[], boxes: Box[], by: number, most: number): number {
+  let hits = 0;
+  for (const p of way) {
+    const [a, b, c, d] = p, far = by + 1, x0 = Math.min(a.x, b.x, c.x, d.x) - far, x1 = Math.max(a.x, b.x, c.x, d.x) + far, y0 = Math.min(a.y, b.y, c.y, d.y) - far, y1 = Math.max(a.y, b.y, c.y, d.y) + far;
+    const close: Box[] = [];
+    for (const o of boxes) if (o.x < x1 && x0 < o.x + o.w && o.y < y1 && y0 < o.y + o.h) close.push(o);
+    if (!close.length) continue;
+    for (let i = 0, n = stepsOf(p); i <= n; i++) { const q = at(p, i / n); if (close.some((b) => inside(q, b, by)) && ++hits >= most) return hits; }
+  }
+  return hits;
+}
 const round = (n: number) => Math.round(n * 10) / 10;
 const draw = (way: Piece[], dx: number): string => way.map(([a, b, c, d], i) => `${i ? "" : `M${round(a.x + dx)},${round(a.y)}`}C${round(b.x + dx)},${round(b.y)} ${round(c.x + dx)},${round(c.y)} ${round(d.x + dx)},${round(d.y)}`).join("");
 const straight = (a: Spot, b: Spot): Piece => [a, { x: a.x + (b.x - a.x) / 3, y: a.y + (b.y - a.y) / 3 }, { x: a.x + ((b.x - a.x) * 2) / 3, y: a.y + ((b.y - a.y) * 2) / 3 }, b];
@@ -64,20 +88,41 @@ function arc(a: Spot, b: Spot, x: number, one: Bend, two: Bend): Piece[] {
   return [...first, ...(Math.abs(low.y - up.y) > 1 ? [straight(up, low)] : []), ...back(last)];
 }
 
-/** more: what was added to the ways between the rows for the names; given again while only heights change, it is not worked out anew. */
-export function lie(sc: Scene, m: Manner, more = new Map<number, number>()): FlowPlan {
+/** more: what was added to the ways between the rows for the names; given again while only heights change, it is not worked out anew. most: a drawing much wider
+ *  than that is of no use to who asks: no room is sought in it. */
+export function lie(sc: Scene, m: Manner, more = new Map<number, number>(), most = Infinity): FlowPlan {
   for (let k = 0; ; k++) {
-    const { plan, tight } = once(sc, m, more);
-    if (!tight.size) return plan;
+    const { plan, tight } = once(sc, m, more, k < 7 && (k > 0 || most === Infinity));
+    if (plan && (!tight.size || (!k && plan.w > most + 40))) return plan;
     if (k === 7) { // more room did not help there: it is taken back
       for (const row of tight) more.delete(row);
-      return once(sc, m, more).plan;
+      return once(sc, m, more).plan!;
     }
     for (const row of tight) more.set(row, (more.get(row) ?? 0) + 20);
   }
 }
-/** more: what is added to the way above a row; tight: the rows where a name found no place. */
-function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, more: Map<number, number>): { plan: FlowPlan; tight: Set<number> } {
+/** The drawings laid out last. The same parts of the same sizes are not worked out again: a run tells of itself all the time, and mostly nothing of that changes a size. */
+export class Plans {
+  private readonly kept = new Map<string, { plan: FlowPlan; more: Map<number, number> }>();
+  lie(sc: Scene, m: Manner, more: Map<number, number>, most = Infinity): FlowPlan {
+    const what = JSON.stringify([sc.rows, sc.heads.map((x) => [x.stage.name, x.row, x.deep, x.steps, m.head(x.stage.name)]), sc.lines.map((l) => [l.key, l.from, l.to, l.go]), sc.trunks.map((x) => [x.end, x.side, x.lines.map((l) => l.key)]),
+      sc.tags.map((x) => [x.lines, x.names.map((n) => [n.key, m.name(n.key)])]), [...sc.items].map(([id, x]) => [id, x.col, x.of, m.card(id), m.disc(id), m.rise(id)]), m.wide, m.far, m.view, m.top, [...more], most === Infinity ? 0 : most]);
+    const key = `${m.center} ${what}`, was = this.kept.get(key);
+    if (was) {
+      this.kept.delete(key);
+      this.kept.set(key, was);
+      for (const [row, n] of was.more) more.set(row, n);
+      const lines = new Map(sc.lines.map((l) => [l.key, l]));
+      return { ...was.plan, strokes: was.plan.strokes.map((x) => ({ ...x, line: lines.get(x.line.key)! })) };
+    }
+    const plan = lie(sc, m, more, most), it = { plan, more: new Map(more) };
+    for (const k of [key, `${plan.center} ${what}`]) this.kept.set(k, it); // (with its middle told to stay where it is, it comes out the same)
+    for (const k of this.kept.keys()) { if (this.kept.size <= 40) break; this.kept.delete(k); }
+    return plan;
+  }
+}
+/** more: what is added to the way above a row; tight: the rows where a name found no place. brief: when names on the way down find none, it ends there: all of it moves then. */
+function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, more: Map<number, number>, brief = false): { plan?: FlowPlan; tight: Set<number> } {
   const boxes = new Map<string, Box>(), tight = new Set<number>(), box = (id: string) => boxes.get(id)!, item = (id: string) => items.get(id)!, disc = (id: string) => m.disc(id);
   const of = new Map<number, typeof heads>();
   for (const x of heads) of.set(x.row, [...(of.get(x.row) ?? []), x]);
@@ -121,9 +166,7 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
     low.push(y);
   });
 
-  const cards = [...boxes].map(([id, b]) => ({ id, x: left(id), y: b.y - m.rise(id), w: right(id) - left(id), h: b.h + m.rise(id) })), taken: Box[] = [], ways: { l: Line; side: number; x: number; way: Piece[]; points: Spot[]; high: number; low: number; ends: End[] }[] = [];
-  const touch = (a: Box, b: Box, by: number) => a.x - by < b.x + b.w && b.x < a.x + a.w + by && a.y - by < b.y + b.h && b.y < a.y + a.h + by;
-  const inside = (p: Spot, b: Box, by: number) => p.x > b.x - by && p.x < b.x + b.w + by && p.y > b.y - by && p.y < b.y + b.h + by;
+  const cards = [...boxes].map(([id, b]) => ({ id, x: left(id), y: b.y - m.rise(id), w: right(id) - left(id), h: b.h + m.rise(id) })), taken: Box[] = [], ways: { l: Line; side: number; x: number; way: Piece[]; points: Spot[]; reach: Box; high: number; low: number; ends: End[] }[] = [];
   const middle = (x: number, y: number, s: Size): Box => ({ x: x - s.w / 2, y: y - s.h / 2, ...s });
   const names = new Map<string, Spot>();
   const settle = (t: Tag, b: Box) => { let top = b.y; for (const n of t.names) { const s = m.name(n.key); names.set(n.key, { x: b.x + b.w / 2, y: top + s.h / 2 }); taken.push({ x: b.x + (b.w - s.w) / 2, y: top, ...s }); top += s.h + PILE; } };
@@ -137,13 +180,15 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
     let way = [wire(from, to)];
     // beside a higher step it goes straight on till that one has ended too
     if (under.y > from.y + 1 && along(way).some((p) => cards.some((c) => c.id !== l.from && c.id !== l.to && inside(p, c, 10)))) way = [straight(from, under), wire(under, to)];
-    ways.push({ l, side: 0, x: 0, way, points: along(way), high: from.y, low: to.y, ends: [] });
+    const points = along(way);
+    ways.push({ l, side: 0, x: 0, way, points, reach: reachOf(points), high: from.y, low: to.y, ends: [] });
   }
   const wayOf = (key: string) => ways.find((w) => w.l.key === key)!;
   /** The upper and the lower edges of the grounds. */
   const edges = heads.map((x) => ({ x, up: headAt.get(x.stage.name)!.y - ZONE.over, down: low[lastRow(x)] + under_(x) }));
   const across = (b: Box) => edges.some(({ up, down }) => [up, down].some((y) => b.y - 4 < y && y < b.y + b.h + 4));
-  const free = (b: Box, own?: string[]) => !across(b) && !cards.some((c) => touch(b, c, 7)) && !taken.some((t) => touch(b, t, 5)) && !ways.some((w) => !own?.includes(w.l.key) && w.points.some((p) => inside(p, b, 5)));
+  const crossed = (b: Box, by: number, own?: string[]) => ways.some((w) => touch(w.reach, b, by) && !own?.includes(w.l.key) && w.points.some((p) => inside(p, b, by)));
+  const free = (b: Box, own?: string[]) => !across(b) && !cards.some((c) => touch(b, c, 7)) && !taken.some((t) => touch(b, t, 5)) && !crossed(b, 5, own);
   for (const t of tags) {
     const mine = t.lines.map(wayOf);
     if (mine.some((w) => !w)) continue;
@@ -164,6 +209,8 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
     if (!good) tight.add(item(mine[0].l.to).row);
     settle(t, good ?? spots.find((b) => !cards.some((c) => touch(b, c, 3))) ?? spots[0]);
   }
+
+  if (brief && tight.size) return { tight };
 
   // ---- aside: what comes back, and what goes past other rows ----
   const far = (l: Line) => Math.abs(item(l.from).row - item(l.to).row), trunkOf = (l: Line) => trunks.find((t) => t.lines.includes(l)), farthest = (t: Trunk) => t.lines.reduce((a, b) => (far(b) > far(a) ? b : a));
@@ -217,7 +264,8 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
     const { side } = all[0], every = all.flatMap((x) => x.ends.map((e) => e.p)), span = [Math.min(...every.map((p) => p.y)), Math.max(...every.map((p) => p.y))], tall = span[1] - span[0];
     const begin = side < 0 ? Math.min(...every.map((p) => p.x)) : Math.max(...every.map((p) => p.x)), outward = (a: number, b: number) => (side < 0 ? Math.min(a, b) : Math.max(a, b));
     /** A shorter one that meets the same card and turns the same way: this one goes close round it, about the very same middle, so the two stay side by side all along. */
-    const within = (e: End) => ways.filter((w) => w.side === side).flatMap((w) => w.ends.map((o) => ({ ...o, x: w.x }))).filter((o) => e.id && o.id === e.id && o.to === e.to && (o.p.y - e.p.y) * e.to > 0).sort((o, q) => (o.x - q.x) * side).at(-1);
+    const inner = new Map(all.flatMap((a) => a.ends).map((e) => [e, ways.filter((w) => e.id && w.side === side).flatMap((w) => w.ends.filter((o) => o.id === e.id && o.to === e.to && (o.p.y - e.p.y) * e.to > 0).map((o) => ({ ...o, x: w.x }))).sort((o, q) => (o.x - q.x) * side).at(-1)]));
+    const within = (e: End) => inner.get(e);
     const about = (e: End, x: number): Bend | undefined => { const o = within(e), wide = o ? Math.abs(x - o.x) : 0, high = o ? Math.abs(e.p.y - o.p.y) : 0; return o && wide < high + 14 ? { x: o.bend.x + wide, y: o.bend.y + high } : undefined; };
     const least = Math.min(...all.map((x) => Math.abs(x.ends[1].p.y - x.ends[0].p.y))), at = t?.end ? 1 : 0;
     const turn = (x: number, radius: number) => {
@@ -246,20 +294,27 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
     // the nearest way that touches nothing; where there is none (it leaves its card between two names), the nearest of those that touch least
     let made: Piece[][] = [], best: { hits: number; x: number; bend: number } | undefined;
     const go = (x: number, bend: number) => { turn(x, bend); made = all.map(({ ends: [a, b] }) => arc(a.p, b.p, x, a.bend, b.bend)); };
-    find: for (let k = 0, to = x; k < 60; k++, to += side * 8) for (const bend of ARC.bends) {
+    // (only what lies where any of the tries can come: from the cards out to the last of them, no farther up or down than its ends and a branch's bend)
+    const field = reachOf([...every, { x: x + side * TRIES * 8, y: every[0].y }]), cards_ = cards.filter((c) => touch(c, field, BRANCH + 13)), taken_ = taken.filter((b) => touch(b, field, BRANCH + 13));
+    const others = all.map(({ l }) => {
+      const own = names_.find((n) => n.t.lines.includes(l.key))?.t.names.map((n) => names.get(n.key)!) ?? [];
+      return { cards: cards_.filter((c) => c.id !== l.from && c.id !== l.to), said: taken_.filter((b) => !own.some((n) => inside(n, b, 0))) };
+    });
+    find: for (let k = 0, to = x; k < TRIES; k++, to += side * 8) for (const bend of ARC.bends) {
       go(to, bend);
-      const hits = all.reduce((sum, { l }, i) => {
-        const own = names_.find((n) => n.t.lines.includes(l.key))?.t.names.map((n) => names.get(n.key)!) ?? [], points = along(made[i]);
-        const cards_ = cards.filter((c) => c.id !== l.from && c.id !== l.to), said = taken.filter((b) => !own.some((n) => inside(n, b, 0)));
-        return sum + points.filter((p) => cards_.some((c) => inside(p, c, 12))).length * 10 + points.filter((p) => said.some((b) => inside(p, b, 6))).length;
-      }, 0);
-      if (!best || hits < best.hits) best = { hits, x: to, bend };
+      const most: number = best?.hits ?? Infinity;
+      let hits = 0;
+      for (let i = 0; i < others.length && hits < most; i++) {
+        hits += hitsOf(made[i], others[i].cards, 12, (most - hits) / 10) * 10;
+        if (hits < most) hits += hitsOf(made[i], others[i].said, 6, most - hits);
+      }
+      if (hits < most) best = { hits, x: to, bend };
       if (!hits) break find;
     }
     go((x = best!.x), best!.bend);
     for (const [i, { l, lead, tail, ends }] of all.entries()) {
       const way = [...lead, ...made[i], ...tail], points = along(way);
-      ways.push({ l, side, x, way, points, high: Math.min(ends[0].p.y, ends[1].p.y), low: Math.max(ends[0].p.y, ends[1].p.y), ends });
+      ways.push({ l, side, x, way, points, reach: reachOf(points), high: Math.min(ends[0].p.y, ends[1].p.y), low: Math.max(ends[0].p.y, ends[1].p.y), ends });
     }
   }
   for (const t of tags) {
@@ -291,7 +346,7 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
     const spot = headAt.get(x.stage.name)!, s = m.head(x.stage.name);
     // (what comes back from below may pass there)
     spot.x = from.get(x.stage.name)! + ZONE.left;
-    for (let k = 0; k < 40 && [...ways.flatMap((w) => w.points).filter((p) => inside(p, { ...spot, ...s }, 6)), ...taken.filter((b) => touch(b, { ...spot, ...s }, 4))].length; k++) spot.x += 12;
+    for (let k = 0; k < 40 && (crossed({ ...spot, ...s }, 6) || taken.some((b) => touch(b, { ...spot, ...s }, 4))); k++) spot.x += 12;
   }
 
   // ---- everything into its place ----

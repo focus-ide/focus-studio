@@ -20,7 +20,7 @@ import { EXPERT, FlowExperts, GOLD, RED } from "./flowExperts.js";
 import { allAis, type Hand, handAt, handOf, type Inside, stagesAround } from "./flowHomes.js";
 import { aiDisc, CODE, DONE, expertMark, type Hue, hueOf, signDisc, STAGE_HUE, YOU, youDisc } from "./flowDiscs.js";
 import { type Draft, Drafts } from "./flowDrafts.js";
-import { type Disc, type FlowPlan, lie, type Size, type Stroke } from "./flowLayout.js";
+import { type Disc, type FlowPlan, Plans, type Size, type Stroke } from "./flowLayout.js";
 import { lookAt, slide } from "./flowSlide.js";
 import { Made } from "./flowMade.js";
 import { Fold, MOVE_MS, type Moving, still } from "./flowMoves.js";
@@ -470,8 +470,8 @@ export class FlowFrame {
     this.drawCase();
   }
 
-  /** So many steps stand side by side at most, for a drawing of these parts in a frame of this width. */
-  private abreast = { of: "", most: ABREAST, found: false };
+  /** So many steps stand side by side at most, for a drawing of these parts in a frame of this width; are: so many do. */
+  private abreast = { of: "", most: ABREAST, are: 0, found: false };
   private draw() {
     const f = this.shot, s = f?.scheme, { coded } = this;
     this.looks.hidden = !s;
@@ -498,8 +498,9 @@ export class FlowFrame {
     }
     // fewer side by side where the lines around them would not fit into the frame any more; what was found holds while the drawing is of the same parts
     const of = `${this.at} ${this.wide} ${s.squares.length} ${s.arrows.length} ${[...this.folds].filter(([, x]) => x.open).map(([name]) => name).join("\n")}`;
-    if (this.abreast.of !== of) this.abreast = { of, most: ABREAST, found: false };
+    if (this.abreast.of !== of) this.abreast = { of, most: ABREAST, are: 0, found: false };
     let place: (view: number, all?: boolean) => Size & { own?: number };
+    while (this.abreast.most > 2 && this.misfit("all")) this.abreast.most--;
     for (;;) {
       this.doings.clear();
       this.experts.begin(!!f!.run);
@@ -509,8 +510,10 @@ export class FlowFrame {
       this.slots = [];
       place = this.lay(this.canvas, s, f!.run);
       const { w, own = w } = this.abreast.found ? { w: 0 } : place(this.wide);
-      if (this.abreast.found || this.abreast.most <= 2 || own <= this.wide + 1) break;
-      this.abreast.most--;
+      if (this.abreast.found || this.abreast.are <= 2 || own <= this.wide + 1) break;
+      this.misfit("all", true);
+      this.abreast.most = this.abreast.are - 1;
+      this.abreast.are = 0;
     }
     this.abreast.found = true;
     for (const { el, root } of this.slots) moveTo(el, root);
@@ -620,7 +623,11 @@ export class FlowFrame {
     const inner = sub !== undefined, went = this.travelled(s, r), over = (ids: string[]) => ids.some((id) => went.has(id));
     const states = inner ? new Map<string, never>() : this.turnStages(s, r);
     // so many side by side as the frame holds
-    const sc = sceneOf(s, (stage) => !!this.folds.get(stage)?.open, (ids) => ids.length <= this.abreast.most && ids.length * SIDE_LEAST + (ids.length - 1) * SIDE_APART <= (inner ? INNER_WIDE : Math.max(620, this.wide * 0.84)), went);
+    const sc = sceneOf(s, (stage) => !!this.folds.get(stage)?.open, (ids) => {
+      const room = ids.length <= this.abreast.most && ids.length * SIDE_LEAST + (ids.length - 1) * SIDE_APART <= (inner ? INNER_WIDE : Math.max(620, this.wide * 0.84));
+      if (room && !inner) this.abreast.are = Math.max(this.abreast.are, ids.length);
+      return room;
+    }, went);
     const parts = new Map<string, HTMLElement>(), names = new Map<string, HTMLElement>(), titles = new Map<string, HTMLElement>(), hues = new Map<string, Hue>(), sizes = new Map<string, Manners>();
     for (const x of sc.items.values()) {
       let el: HTMLElement, hue: Hue, kind: Kind = "mid";
@@ -720,9 +727,9 @@ export class FlowFrame {
       const discs = new Map([...parts].map(([id, el]): [string, Disc | undefined] => { const d = el.querySelector<HTMLElement>(":scope > .flow-top > .flow-discs"), one = d?.firstElementChild as HTMLElement | null; return [id, d && one ? { out: -d.offsetLeft, r: one.offsetWidth / 2, y: d.parentElement!.offsetTop + one.offsetTop + one.offsetHeight / 2 } : undefined]; }));
       now = { how, view, card: sized(parts), names: now?.names ?? sized(names), heads: sized(titles), discs, rises: new Map([...parts].map(([id, el]) => [id, this.mades.get(el)?.rise(el.querySelector<HTMLElement>(":scope > .flow-top")?.offsetHeight ?? 0) ?? 0])), more: new Map(), ...(top ? { top: measure(top) } : {}) };
     };
-    const plan = (): FlowPlan => {
+    const plan = (most?: number): FlowPlan => {
       const { how, view, card, names: labels, heads, discs, rises, more, top: whole } = now!;
-      return lie(sc, { card: (id) => card.get(id)!, name: (key) => labels.get(key)!, head: (stage) => heads.get(stage)!, disc: (id) => discs.get(id), rise: (id) => rises.get(id)!, view: inner ? 0 : view, wide: how.wide, far: how.far, ...(whole ? { top: whole } : {}), ...(!inner && this.middle?.of === `${this.at} ${view} ${how.wide} ${how.big}` ? { center: this.middle.x } : {}) }, more);
+      return this.plans.lie(sc, { card: (id) => card.get(id)!, name: (key) => labels.get(key)!, head: (stage) => heads.get(stage)!, disc: (id) => discs.get(id), rise: (id) => rises.get(id)!, view: inner ? 0 : view, wide: how.wide, far: how.far, ...(whole ? { top: whole } : {}), ...(inner ? {} : { center: this.middles.get(`${this.at} ${view} ${how.wide} ${how.big}`) }) }, more, most);
     };
     for (const el of parts.values()) this.grew.observe(el);
     this.other.push(() => !!now && [...parts].some(([id, el]) => { const was = now!.card.get(id)!; return el.offsetWidth > 0 && (Math.abs(el.offsetWidth - was.w) > 1 || Math.abs(el.offsetHeight - was.h) > 1); }));
@@ -740,11 +747,14 @@ export class FlowFrame {
       } else {
         for (const x of inside) least.set(x.id, x.place());
         // as large as the frame allows: where it is too narrow for that the steps are smaller, then the stages' names go above them
-        for (const x of inner ? [WAY_INSIDE] : WAYS.filter((w) => view >= w.from)) {
+        const ways = inner ? [WAY_INSIDE] : WAYS.filter((w) => view >= w.from);
+        for (const x of ways) {
+          if (!inner && x !== ways.at(-1) && this.misfit(x)) continue;
           const of = ([lo, hi, share]: readonly [number, number, number]) => Math.min(hi, Math.max(lo, view * share));
           size({ big: of(x.big), mid: of(x.mid), row: Math.min(1120, Math.max(560, view * x.row)), wide: x.wide, far: x.far }, view);
-          p = plan();
+          p = plan(x === ways.at(-1) ? undefined : view);
           if (p.w <= view + 1) break;
+          if (!inner) this.misfit(x, true);
         }
       }
       for (const [id, b] of p!.boxes) put(parts.get(id)!, b.x, b.y);
@@ -753,13 +763,23 @@ export class FlowFrame {
       for (const [stage, b] of p!.zones) { const { el, side } = zones.get(stage)!; put(el, b.x, b.y); put(side, b.x + b.w - 40, b.y); el.style.width = `${Math.round(b.w)}px`; el.style.height = side.style.height = `${Math.round(b.h)}px`; }
       if (top) put(top, p!.top.x, p!.top.y);
       draws(p!);
-      if (!inner) this.middle = { of: `${this.at} ${view} ${now!.how.wide} ${now!.how.big}`, x: p!.center };
+      if (!inner) this.middles.set(`${this.at} ${view} ${now!.how.wide} ${now!.how.big}`, p!.center);
       if (!sides) return { w: p!.w, h: p!.h };
       return { ...sides.place(p!, view, [...p!.names].map(([key, at]) => { const { w, h: high } = now!.names.get(key)!; return { x: at.x - w / 2, y: at.y - high / 2, w, h: high }; }), lines), own: p!.w };
     };
   }
-  /** Where the line down the middle stands, for a run in a frame of this width: it does not go aside when something grows. */
-  private middle?: { of: string; x: number };
+  private readonly plans = new Plans();
+  /** What was too wide for a frame of this width: laid out in which way ("all": in none), so many side by side, with which stages open. */
+  private readonly misfits: { of: string; way: (typeof WAYS)[number] | "all"; open: string[] }[] = [];
+  /** Whether it would be too wide in this way: it was so with less of it open. is: it has just been found so. */
+  private misfit(way: (typeof WAYS)[number] | "all", is = false): boolean {
+    const { squares, arrows } = this.shot!.scheme!, of = `${this.at} ${this.wide} ${squares.length} ${arrows.length} ${this.abreast.most}`, open = [...this.folds].filter(([, x]) => x.open).map(([name]) => name);
+    const known = this.misfits.some((x) => x.of === of && x.way === way && x.open.every((name) => open.includes(name)));
+    if (is && !known) { this.misfits.push({ of, way, open }); if (this.misfits.length > 60) this.misfits.shift(); }
+    return known;
+  }
+  /** Where the line down the middle stood last, for a run in a frame of this width, by how it was laid out: it does not go aside when something grows. */
+  private readonly middles = new Map<string, number>();
   /** The most room each step of a run took so far, by how wide the frame is. */
   private readonly rooms = new Map<string, Size>();
   /** What a card shows, by its width: what was made there, and as much of the words as has room - two lines of them, three where the user is waited for. from: where its words begin. */
@@ -929,7 +949,14 @@ export class FlowFrame {
     see(stagesOf(s));
     return out;
   }
-  private turnStage(name: string) { this.folds.get(name)?.turn(); this.fit(`${STAGE}/${name}`); }
+  /** deep: all the stages that lie in it are folded or opened with it. */
+  private turnStage(name: string, deep: boolean) {
+    const s = this.shot!.scheme!, fold = this.folds.get(name);
+    if (!fold) return;
+    fold.turn();
+    if (deep) for (const [x, f] of this.folds) if (x !== name && f.open !== fold.open && stagesAround(s, x).includes(name)) f.turn();
+    this.fit(`${STAGE}/${name}`);
+  }
   /** The name of an open stage, with its number, how it stands and who lives there; a click folds it. */
   private stageTitle({ stage: x, deep }: Head, s: FlowScheme, r: FlowRun | undefined, { state, tells, why, past }: StageLook): HTMLElement {
     const el = h("div", `flow-title ${state}${past ? " past" : ""}${deep ? " deep" : ""}`), text = h("div", "flow-tword"), crew = this.crew(s.ais.filter((a) => a.home === x.name).map(handOf));
@@ -937,7 +964,7 @@ export class FlowFrame {
     el.append(h("i", "flow-no", x.no), text);
     el.title = [tells, ...(why ? [why] : [])].join("\n");
     el.dataset.part = x.id;
-    el.addEventListener("click", (e) => { e.stopPropagation(); this.turnStage(x.name); });
+    el.addEventListener("click", (e) => { e.stopPropagation(); this.turnStage(x.name, e.altKey); });
     return el;
   }
   /** The ground an open stage stands on: a click on its upper edge folds it, or on the button at its right, which goes along with the view. The button lies over
@@ -948,7 +975,7 @@ export class FlowFrame {
     b.innerHTML = sign("fold");
     b.setAttribute("aria-expanded", "true");
     edge.title = b.title;
-    for (const y of [edge, b]) y.addEventListener("click", (e) => { e.stopPropagation(); this.turnStage(x.name); });
+    for (const y of [edge, b]) y.addEventListener("click", (e) => { e.stopPropagation(); this.turnStage(x.name, e.altKey); });
     for (const [e, on] of [["pointerenter", true], ["pointerleave", false]] as const) edge.addEventListener(e, () => b.classList.toggle("near", on));
     el.append(edge);
     side.append(b);
@@ -993,7 +1020,7 @@ export class FlowFrame {
     this.dress(el, discs, body, gave && shows(gave) ? gave : made.filter((g) => g.files.some((f) => f.kind === "model")).at(-1) ?? made.at(-1), s, r, FOLD_HIGH);
     el.append(turn);
     el.classList.toggle("dim", state === "later");
-    el.addEventListener("click", (e) => { e.stopPropagation(); this.turnStage(x.name); });
+    el.addEventListener("click", (e) => { e.stopPropagation(); this.turnStage(x.name, e.altKey); });
     return el;
   }
   /** Puts a card together: the discs over its left edge, the words, at the right what was made. */
