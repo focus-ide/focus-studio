@@ -1,5 +1,5 @@
 # Judging a blockout
-Only size, proportion, place and build are judged. Simple shapes are right here, missing detail is no fault.
+Judged are size, proportion, mass, place and build. Simple shapes are right here, missing fine detail is no fault. Missing bulk is: thinner, emptier or fewer than on the picture goes back, and it comes before every number.
 Take the list of parts and of disagreements, the pictures laid over the base views, the sections, the pictures from all sides:
 1. **Parts against each other.** Is each large part as long, high and thick beside its neighbours as on the base views? The whole may fit while the parts do not. Name the part and by how much, as a share of it; if a program measured, go by its numbers, part by part, not only by the size of the whole.
 2. **Outline.** Filled black, is it still the idea the user chose, with the feature that was not to be lost?
