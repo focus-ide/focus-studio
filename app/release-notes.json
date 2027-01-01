@@ -1,5 +1,31 @@
 [
   {
+    "version": "0.1.97",
+    "ru": [
+      "Workflow: схемы работы для ИИ.",
+      "Grok в команде.",
+      "Доработки интерфейса."
+    ],
+    "en": [
+      "Workflows for the AIs.",
+      "Grok on the team.",
+      "Interface improvements."
+    ]
+  },
+  {
+    "version": "0.1.96",
+    "ru": [
+      "Голосовой ввод.",
+      "Отложенные задания для ИИ.",
+      "Доработки интерфейса."
+    ],
+    "en": [
+      "Voice input.",
+      "Delayed tasks for the AIs.",
+      "Interface improvements."
+    ]
+  },
+  {
     "version": "0.1.94",
     "ru": [
       "Мультиподписки.",

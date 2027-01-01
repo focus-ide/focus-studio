@@ -2,11 +2,11 @@
 const assert = require("node:assert/strict");
 const { afterEach, beforeEach, mock, test } = require("node:test");
 const { addTab, main, started } = require("./setup");
-const { autoCheck, autoCheckAll } = main("members/autopause");
-const { takeLimits } = main("members/limits");
+const { autoCheck, autoCheckAll, pauseLines } = main("members/autopause");
+const { takeLimits, takeLineLimits } = main("members/limits");
 const { tabState, tabStates } = main("chat/chatState");
 const { pauseMember } = main("chat/chatReading");
-const { loadSettings, saveSettings } = main("core/settings");
+const { saveSettings } = main("core/settings");
 const { tabs } = main("tabs/tabs");
 
 const HOUR = 3600;
@@ -115,13 +115,85 @@ test("a pause of the person's own stays when the autopause is over", () => {
   assert.equal(state().paused.m1, true);
 });
 
-test("turned off in the settings: its pauses go", () => {
+test("the person resets a used up limit before its time: the smaller number is taken, the pause goes, Resume is forgotten", () => {
+  const until = now() + HOUR, line = (m, pct) => { mock.timers.tick(30_000); takeLineLimits(m, { pct, resets: until }, undefined); };
+  const ann = { ...john, id: "m3" }, pct = () => main("members/limits").limits.claude.five.pct;
+  line(ann, 70); line(john, 90);
+  assert.equal(state().paused.m1, true);
+  line(ann, 70); // an idle one says its old number again
+  assert.equal(pct(), 90);
+  line(john, 88); // out of order: not a reset
+  assert.equal(pct(), 90);
+  line(john, 2);
+  assert.equal(pct(), 2);
+  assert.equal(state().autoHold.m1, undefined);
+  assert.equal(state().paused.m1, undefined);
+  assert.match(state().autoBack.m1, /usage limits renewed/);
+  line(ann, 70);
+  assert.equal(pct(), 2);
+  line(john, 90);
+  pauseMember(tab.id, "m1", false); // the person's Resume
+  line(ann, 71); line(ann, 3); // another AI of the account hears of the next reset
+  assert.equal(pct(), 3);
+  line(john, 91);
+  assert.equal(state().paused.m1, true);
+});
+
+test("ChatGPT's record read from its start: numbers of before a reset do not come back", () => {
+  const until = now() + HOUR, at = Date.now(), say = (pct, ms) => takeLimits({ kind: "codex" }, { pct, resets: until }, undefined, at + ms, at + ms);
+  say(80, -5000); say(2, -3000);
+  for (const [pct, ms] of [[60, -9000], [80, -5000], [2, -3000]]) say(pct, ms);
+  assert.equal(main("members/limits").limits.codex.five.pct, 2);
+});
+
+/** The person sets the lines of the 5-hour limit; the test over, they are the usual ones again. */
+function withLine(line, fn) {
+  saveSettings({ pauses: { ...pauseLines(), five: line } });
+  try { autoCheckAll(undefined, true); fn(); } finally { saveSettings({ pauses: undefined, autoPause: undefined }); }
+}
+
+test("turned off in the settings: its pauses go, the other limit is still watched", () => {
   five(86, now() + HOUR);
-  saveSettings({ autoPause: false });
-  try {
-    assert.equal(loadSettings().autoPause, false);
-    autoCheckAll();
+  withLine({ on: false, at: [85, 95, 99] }, () => {
     assert.equal(state().paused.m1, undefined);
     assert.equal(state().autoHold.m1, undefined);
-  } finally { saveSettings({ autoPause: true }); }
+    takeLimits({ kind: "claude" }, undefined, { pct: 96, resets: now() + 5 * HOUR });
+    assert.equal(state().autoHold.m1.kind, "week");
+  });
+});
+
+test("turned off before each limit had a setting of its own: both are off", () => {
+  saveSettings({ autoPause: false });
+  try { assert.deepEqual([pauseLines().five.on, pauseLines().week.on], [false, false]); } finally { saveSettings({ autoPause: undefined }); }
+});
+
+test("the lines moved up: a pause under them goes, and comes again at the new one", () => {
+  const until = now() + HOUR;
+  five(86, until);
+  withLine({ on: true, at: [90, 95, 99] }, () => {
+    assert.equal(state().paused.m1, undefined);
+    five(89, until);
+    assert.equal(state().autoHold.m1, undefined);
+    five(90, until);
+    assert.equal(state().paused.m1, true);
+  });
+});
+
+test("the lines moved up after Resume: the window is watched again", () => {
+  const until = now() + HOUR;
+  five(86, until);
+  pauseMember(tab.id, "m1", false);
+  withLine({ on: true, at: [90, 95, 99] }, () => {
+    five(91, until);
+    assert.equal(state().paused.m1, true);
+  });
+});
+
+test("the lines go down to 20 %, not lower", () => {
+  withLine({ on: true, at: [20, 50, 99] }, () => assert.deepEqual(pauseLines().five.at, [20, 50, 99]));
+  withLine({ on: true, at: [19, 50, 99] }, () => assert.deepEqual(pauseLines().five.at, [85, 95, 99]));
+});
+
+test("lines out of order in the settings' file: the usual ones", () => {
+  withLine({ on: true, at: [97, 95, 99] }, () => assert.deepEqual(pauseLines().five.at, [85, 95, 99]));
 });

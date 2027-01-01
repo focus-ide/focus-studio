@@ -5,6 +5,8 @@ const path = require("node:path");
 const { beforeEach, test } = require("node:test");
 const { main, tmp } = require("./setup");
 const { trustForClaude, trustForCodex } = main("members/trust");
+const { saveSettings } = main("core/settings");
+const { homesRoot, tabTrusted } = main("tabs/tabFolders");
 
 const dir = path.join(tmp, "tab"), config = path.join(tmp, "config"), file = path.join(config, ".claude.json");
 fs.mkdirSync(dir);
@@ -59,3 +61,13 @@ test("a broken file or none is left alone", () => {
 });
 
 test("Codex gets it with its launch", () => assert.deepEqual(trustForCodex("/a b"), ["-c", 'projects={"/a b"={trust_level="trusted"}}']));
+
+test("the tabs' own folders are trusted unless that is turned off; one unpacked from an archive never is", () => {
+  const own = path.join(homesRoot(), "2026-01-01-1200"), unpacked = path.join(homesRoot(), "2026-01-01-1201");
+  fs.mkdirSync(own);
+  fs.mkdirSync(path.join(unpacked, ".duo"), { recursive: true });
+  fs.writeFileSync(path.join(unpacked, ".duo", "imported"), "");
+  assert.deepEqual([own, unpacked, dir].map(tabTrusted), [true, false, false]);
+  saveSettings({ trustTabs: false });
+  try { assert.equal(tabTrusted(own), false); } finally { saveSettings({ trustTabs: undefined }); }
+});

@@ -1,6 +1,7 @@
 // The AIs of a tab: joining and leaving, start and stop, switched off and on, a new conversation, a restart.
 import * as fs from "fs";
 import type { AiPick, MemberKind } from "../../tabTypes";
+import { alarmsWithout } from "../chat/alarms";
 import { screenAsks } from "../chat/chatDelivery";
 import { postToChat, markAllRead } from "../chat/chatMessages";
 import { saveTabState, tabState, saveMembers } from "../chat/chatState";
@@ -16,12 +17,14 @@ import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type
 import { autoCheck } from "./autopause";
 import { claudeSessionAt, resumable } from "./claudeSessions";
 import { geminiSessionAt } from "./geminiProgram";
+import { grokSessionAt } from "./grokProgram";
 import { freeName } from "./memberNames";
 import { asksPerson, helpersOf, isBusy, setMemberState, showMember, subagentsRun } from "./memberState";
 import { startClaude } from "./startClaude";
 import { startCodex } from "./startCodex";
 import { cannotStart } from "./startCommon";
 import { startGemini } from "./startGemini";
+import { startGrok } from "./startGrok";
 import { codexHome, lastPick, noteLast, subGone, subOf, subs } from "./subscriptions";
 
 /** Processes Focus stopped itself: their exit is not shown. */
@@ -33,7 +36,7 @@ export function stopMember(m: Member): number[] {
   clearInterval(m.poll); clearInterval(m.again); clearTimeout(m.upTimer); clearTimeout(m.flushTimer);
   const p = m.pty, pid = p?.pid;
   if (p) quietExit.add(p);
-  Object.assign(m, { again: undefined, pty: undefined, up: false, busy: false, blocked: false, ask: undefined, update: undefined, subagents: undefined, subCalls: undefined, kids: undefined,
+  Object.assign(m, { again: undefined, pty: undefined, up: false, busy: false, blocked: false, ask: undefined, update: undefined, subagents: undefined, helperRuns: undefined, subCalls: undefined, ownCalls: undefined, onScreen: undefined, kids: undefined,
     subEnd: undefined, stopAt: undefined, limitAt: undefined, wentOnAt: undefined, queued: undefined, spinnerAt: undefined, sentAt: undefined, sentCmd: undefined, byHand: undefined, transcript: undefined, team: undefined, toolsAt: undefined, linking: undefined, output: "" });
   setMemberState(m, "");
   try { p?.kill(); } catch { /* gone */ }
@@ -51,19 +54,24 @@ export function startMember(m: Member, keep = false) {
   if (m.pty || m.gone) return;
   if (tabState(m.tab.id).off?.[m.id]) { showMember(m); return; } // switched off: the window hears so
   if (subGone(m)) { cannotStart(m, tr("main.subGone")); return; } // never under another one: its work may not belong there
-  ({ claude: startClaude, codex: startCodex, gemini: startGemini })[m.kind](m, keep);
+  ({ claude: startClaude, codex: startCodex, gemini: startGemini, grok: startGrok })[m.kind](m, keep);
+}
+
+/** When its conversation was last worked in; undefined: it has none, or its program does not have it (deleted, left on another computer). */
+export function conversationAt(m: Member): number | undefined {
+  if (!m.session) return undefined;
+  if (m.kind === "claude") return claudeSessionAt(m.session, m.sub);
+  if (m.kind === "gemini") return geminiSessionAt(m.session);
+  if (m.kind === "grok") return grokSessionAt(m.session);
+  const f = TabArchive.findCodexRollout(codexHome(m.sub), m.session);
+  try { return f ? fs.statSync(f).mtimeMs : undefined; } catch { return undefined; } // gone
 }
 
 /** Whether its conversation goes on: only within a day of its last work there, or when the tab has no chat to start from;
  *  otherwise it starts fresh, and its rules send it to the summary and the end of the chat first (goesOn). */
 export function conversationOf(m: Member, keep: boolean): { resume?: string; goesOn: boolean } {
-  const talked = tabState(m.tab.id).msgs.some((x) => x.from !== "focus");
-  let at: number | undefined;
-  if (m.session) {
-    if (m.kind === "claude") at = claudeSessionAt(m.session, m.sub);
-    else if (m.kind === "gemini") at = geminiSessionAt(m.session);
-    else { const f = TabArchive.findCodexRollout(codexHome(m.sub), m.session); try { if (f) at = fs.statSync(f).mtimeMs; } catch { /* gone */ } }
-  }
+  if (m.worker) return { resume: keep ? m.session : undefined, goesOn: false };
+  const talked = tabState(m.tab.id).msgs.some((x) => x.from !== "focus"), at = conversationAt(m);
   const resume = at !== undefined && (keep || !talked || resumable(at)) ? m.session : undefined;
   return { resume, goesOn: !resume && talked };
 }
@@ -77,7 +85,7 @@ export function memberRestart(id: string, mid: string): string {
   if (m.again) return "";
   let calm = 0;
   m.again = setInterval(() => {
-    const working = isBusy(m) || asksPerson(m) || (m.kind === "claude" ? subagentsRun(m) : m.kind === "gemini" && helpersOf(m) > 0) || Date.now() - (m.sentAt ?? 0) < 4000;
+    const working = isBusy(m) || asksPerson(m) || (m.kind === "claude" ? subagentsRun(m) : (m.kind === "gemini" || m.kind === "grok") && helpersOf(m) > 0) || Date.now() - (m.sentAt ?? 0) < 4000;
     calm = working ? 0 : calm + 1;
     if (calm < 2) return;
     log(`${m.kind} [${id}:${mid}]: restarted by the person, for its update`);
@@ -109,7 +117,7 @@ export function memberOff(m: Member) {
 /** Switched on again: its conversation goes on. */
 export function memberOn(m: Member) {
   const st = tabState(m.tab.id);
-  if (st.off?.[m.id]) { delete st.off[m.id]; saveTabState(m.tab.id); }
+  if (st.off?.[m.id] || st.alarmOff?.[m.id]) { delete st.off?.[m.id]; delete st.alarmOff?.[m.id]; saveTabState(m.tab.id); }
   void startOver(m, true);
 }
 
@@ -119,6 +127,7 @@ export async function memberReset(id: string, mid: string): Promise<boolean> {
   if (!m) return false;
   const st = tabState(id);
   delete st.off?.[mid];
+  delete st.alarmOff?.[mid];
   delete st.aside?.[mid];
   delete st.autoHold?.[mid]?.off;
   m.session = undefined;
@@ -129,28 +138,32 @@ export async function memberReset(id: string, mid: string): Promise<boolean> {
   return true;
 }
 
-/** An AI joins the tab: with its own name, the chat so far behind it (it reads the summary and the chat's end itself). */
-function join(t: Tab, { kind, sub }: AiPick): Member {
+/** An AI joins the tab: with its own name, the chat so far behind it (it reads the summary and the chat's end itself). What the
+ *  person wrote while no AI was there nobody has read: the first to come gets it. */
+function join(t: Tab, { kind, sub }: AiPick, name = freeName(t.members.map((x) => x.name))): Member {
   const n = Math.max(0, ...t.members.map((m) => Number(/^m(\d+)$/.exec(m.id)?.[1]) || 0)) + 1;
   const tints = presentIn(t).filter((m) => m.kind === kind).map((m) => m.tint);
   let tint = 0;
   while (tints.includes(tint)) tint++;
-  const m = newMember(t, { id: `m${n}`, kind, name: freeName(t.members.map((x) => x.name)), tint, sub });
+  const st = tabState(t.id), read = Math.max(0, ...t.members.map((x) => st.read?.[x.id] ?? 0));
+  const waits = !presentIn(t).length && st.msgs.some((x) => x.n > read && x.from === "user");
+  const m = newMember(t, { id: `m${n}`, kind, name, tint, sub });
   t.members.push(m);
+  if (waits) (st.read ??= {})[m.id] = read;
   saveMembers(t);
-  markAllRead(t.id, m.id);
+  if (!waits) markAllRead(t.id, m.id);
   win?.webContents.send("members", t.id, t.members.map(memberInfo));
   log(`member ${m.id} (${kind}${sub ? `, subscription ${sub}` : ""}) joined ${t.id}`);
   return m;
 }
 
-/** The person's "+". */
-export function memberAdd(id: string, ai: AiPick): string {
+/** The person's "+", or their alarm (the name it kept for the AI). */
+export function memberAdd(id: string, ai: AiPick, by?: { alarm: string; name: string }): string {
   const t = tabs.get(id);
   if (!t) return tr("main.noTab");
-  const m = join(t, subGone(ai) ? { kind: ai.kind } : ai);
-  noteLast(m);
-  postToChat(id, "focus", tr("main.joined", { name: fullName(m) }), { quiet: true, knows: m.id });
+  const m = join(t, subGone(ai) ? { kind: ai.kind } : ai, by?.name);
+  if (!by) noteLast(m);
+  postToChat(id, "focus", tr("main.joined", { name: fullName(m) }), { quiet: true, knows: m.id, alarm: by?.alarm });
   autoCheck(m); // its account may be at its limit already
   return "";
 }
@@ -170,7 +183,7 @@ export function memberInvite(id: string, by: string, asked: unknown, request: st
   const t = tabs.get(id), host = memberOf(id, by);
   if (!t || !host) return TAB_GONE;
   const kinds = kindsOf(asked), said = request.replace(/\s+/g, " ").trim();
-  if (!kinds) return "Nobody was added. kinds: one entry for each AI, claude, codex or gemini.";
+  if (!kinds) return "Nobody was added. kinds: one entry for each AI, claude, codex, gemini or grok.";
   if (!said) return "Nobody was added: the user decides who joins. Ask in the chat (chat_post with needs_user=true: which AI and why); " +
     "after their yes call add_ai again with their words in request.";
   const room = INVITE_TILL - presentIn(t).length;
@@ -186,7 +199,7 @@ export function memberInvite(id: string, by: string, asked: unknown, request: st
 /** The kinds an AI named in a tool's call; undefined: none, or a word that is not a kind. */
 function kindsOf(list: unknown): MemberKind[] | undefined {
   const words = (Array.isArray(list) ? list : []).map((x) => String(x).trim().toLowerCase());
-  return words.length && words.every((x): x is MemberKind => x === "claude" || x === "codex" || x === "gemini") ? words : undefined;
+  return words.length && words.every((x): x is MemberKind => x === "claude" || x === "codex" || x === "gemini" || x === "grok") ? words : undefined;
 }
 
 /** An AI leaves the tab: its process stops, its messages stay. */
@@ -196,8 +209,9 @@ export function memberRemove(id: string, mid: string) {
   stopMember(m);
   m.gone = true;
   const st = tabState(id), r = tabResults.get(id);
-  for (const k of ["paused", "missed", "autoHold", "off", "aside", "autoLet", "autoBack", "seen", "models"] as const) delete st[k]?.[mid];
+  for (const k of ["paused", "missed", "autoHold", "off", "alarmOff", "aside", "autoLet", "autoBack", "seen", "models"] as const) delete st[k]?.[mid];
   screenAsks.get(id)?.delete(mid);
+  alarmsWithout(id, mid);
   if (r) closeCopy(r, mid);
   saveMembers(t);
   win?.webContents.send("members", id, t.members.map(memberInfo));

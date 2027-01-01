@@ -1,0 +1,30 @@
+{
+  "id": "show", "v": 1, "env": "blender", "shows": true, "code": "main.py", "timeout": 600,
+  "takes": [
+    { "role": "model", "ext": [".glb", ".gltf", ".fbx", ".blend", ".obj", ".stl"], "count": [1, 1] }
+  ],
+  "checks": {
+    "render": { "as": "fault" },
+    "light": {
+      "as": "look",
+      "set": {
+        "burnt": { "value": 3, "unit": "%", "min": 0, "max": 100 },
+        "dark": { "value": 35, "unit": "%", "min": 0, "max": 100 }
+      }
+    }
+  },
+  "set": {
+    "quality": { "value": "fast", "of": ["fast", "final"] },
+    "views": { "value": ["three-quarter"], "of": ["three-quarter", "front", "side", "back", "three-quarter-back", "above"] },
+    "angles": { "value": [] },
+    "size": { "value": 1200, "unit": "px", "min": 256, "max": 2560 },
+    "frame": { "value": "square", "of": ["square", "wide", "tall"] },
+    "ground": { "value": "dark", "of": ["dark", "light", "transparent"] },
+    "frontAxis": { "value": "+z", "of": ["+z", "-z", "+x", "-x"] },
+    "format": { "value": "jpeg", "of": ["jpeg", "png"] }
+  },
+  "presets": {
+    "final": { "quality": "final", "size": 1600 },
+    "around": { "views": ["three-quarter", "front", "side", "three-quarter-back"], "size": 1000 }
+  }
+}

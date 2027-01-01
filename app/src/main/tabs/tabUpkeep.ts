@@ -1,14 +1,17 @@
-// The tabs' folders kept in order: old files in their .tmp go, and the AIs of a tab whose folder has grown are asked to
-// go through it.
+// The tabs' folders kept in order: old files in their .tmp and pictures no longer on their boards go, and the AIs of a tab
+// whose folder has grown are asked to go through it.
 import * as fs from "fs";
 import * as path from "path";
+import { boardTidy } from "../board/boardStore";
 import { postToChat } from "../chat/chatMessages";
 import { saveTabState, tabState, tabStateFile } from "../chat/chatState";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
 import { dirBytes } from "./earlierTabs";
+import { RUNS } from "../flow/runsAlong";
+import { eachOnce } from "./sameFiles";
 import { isCopy, walkTree } from "./tabArchive";
-import { homeDirs } from "./tabFolders";
+import { homeDirs, tabDataDir } from "./tabFolders";
 import { SCRATCH, sweepScratch } from "./tabScratch";
 import { fullName, type Tab, tabs } from "./tabs";
 import { heavyParts } from "./tabWeight";
@@ -24,9 +27,17 @@ async function sweepAll() {
   }
 }
 
-/** Not the work of the tab's AIs, or no matter how big: Focus's and git's files, packages, the projects' branch copies. */
+async function tidyBoards() {
+  for (const { dir } of homeDirs()) {
+    const gone = boardTidy(tabDataDir(dir));
+    if (gone.files) log(`pictures no longer on the board deleted: ${gone.files} (${(gone.bytes / 1024 ** 2).toFixed(1)} MB) in ${dir}`);
+    await new Promise((r) => setTimeout(r, 20)); // the window is not held up
+  }
+}
+
+/** Not the work of the tab's AIs, or no matter how big: Focus's and git's files, packages, the projects' branch copies, the runs of the workflows (these Focus keeps in order itself). */
 const aside = (rel: string, name: string, abs: string) =>
-  name === "node_modules" || name === ".git" || rel === ".duo" || rel === SCRATCH || (!rel.includes("/") && isCopy(abs));
+  name === "node_modules" || name === ".git" || rel === ".duo" || rel === SCRATCH || rel === RUNS || (!rel.includes("/") && isCopy(abs));
 const size = (n: number) => (n < GB ? tr("earlier.sizeMB", { n: Math.round(n / 1024 ** 2) }) : tr("earlier.sizeGB", { n: (n / GB).toFixed(1) }));
 
 const looked = new Map<string, number>();
@@ -39,7 +50,7 @@ async function lookAt(t: Tab) {
   const all = await dirBytes(t.home, aside);
   if (st.grown && all < st.grown / 2) { st.grown = undefined; saveTabState(t.id); return; }
   if (all < next) return;
-  const parts = heavyParts((await walkTree(t.home, aside)).files), bytes = all - parts.reduce((s, p) => s + (p.remade ? p.bytes : 0), 0);
+  const parts = heavyParts(eachOnce((await walkTree(t.home, aside)).files)), bytes = all - parts.reduce((s, p) => s + (p.remade ? p.bytes : 0), 0);
   const who = t.members.find((m) => !m.gone && m.up && !st.paused?.[m.id]);
   if (bytes < next || !who || !tabs.has(t.id)) return;
   st.grown = bytes;
@@ -61,6 +72,7 @@ function every(ms: number, first: number, run: () => Promise<void>) {
   setTimeout(go, first);
 }
 export function startUpkeep() {
+  setTimeout(() => void tidyBoards().catch((e) => log(`boards: ${e}`)), MINUTE);
   every(6 * 60 * MINUTE, 2 * MINUTE, sweepAll);
   every(60 * MINUTE, 5 * MINUTE, lookAll);
 }

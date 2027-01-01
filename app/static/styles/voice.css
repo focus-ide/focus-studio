@@ -1,0 +1,76 @@
+/* Voice input: the microphone and Send under the chat's input, the wave while it records, the list of models. */
+
+.chat-go { flex: none; display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.chat-mic, .chat-send { all: unset; box-sizing: border-box; cursor: pointer; flex: none; position: relative; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; }
+.chat-mic svg, .chat-send svg { display: block; width: 17px; height: 17px; }
+.chat-mic { background: var(--btn-bg); color: var(--btn-text); }
+.chat-mic:hover { background: var(--btn-hover); color: var(--text-strong); }
+.chat-mic:focus-visible, .chat-send:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chat-mic.rec, .chat-mic.rec:hover { background: var(--danger-fill); color: #fff; }
+.chat-mic.rec:hover { background: var(--danger-fill-hi); }
+.chat-mic.busy { pointer-events: none; }
+/* a ring: turning while the text is made, filling up while a model is downloaded */
+.chat-mic.busy::after, .chat-mic.loading::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; mask: radial-gradient(closest-side, #0000 calc(100% - 3px), #000 calc(100% - 2.5px)); }
+.chat-mic.busy::after { background: conic-gradient(var(--accent) 25%, #0000 0); animation: upd-spin .9s linear infinite; }
+.chat-mic.loading::after { background: conic-gradient(var(--accent) var(--got), var(--divider) 0); }
+.chat-send { background: var(--btn-primary); color: var(--btn-primary-text); box-shadow: var(--btn-primary-glow); transition: opacity 120ms ease; }
+.chat-send:hover { background: var(--btn-primary-hi); }
+/* nothing to send: it keeps its place and is quiet */
+.chat-thumbs[hidden] ~ .chat-compose:not(.voice-on):has(.chat-input:placeholder-shown) .chat-send { opacity: .35; pointer-events: none; }
+
+.voice-on .chat-input { border-color: var(--danger-fill-hi); }
+/* What is being said, in grey among the input's text (src/window/voiceGhost.ts): exactly over the input and laid out as it is;
+   the input's own text and cursor are not seen meanwhile. Below its text there is room for the wave, so that no line has to
+   lie under it; the input's resizer stays free. */
+.chat-compose { anchor-scope: --chat-field; }
+.chat-input { anchor-name: --chat-field; }
+.voice-ghost { position: absolute; position-anchor: --chat-field; left: anchor(left); top: anchor(top); width: anchor-size(width); height: anchor-size(height); box-sizing: border-box; margin: 0; padding: 7px 10px 31px;
+  border: 1px solid transparent; overflow: hidden; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 15px), calc(100% - 15px) calc(100% - 15px), calc(100% - 15px) 100%, 0 100%);
+  white-space: pre-wrap; overflow-wrap: break-word; font: 400 13px/1.45 sans-serif; font-family: inherit; letter-spacing: normal; color: var(--field-text); cursor: text; user-select: none; }
+.voice-ghost[hidden] { display: none; }
+.voice-ghost.full { overflow-y: auto; }
+.voice-now { color: color-mix(in srgb, var(--field-text) 66%, transparent); }
+.voice-caret { position: absolute; width: 1px; height: 1.35em; margin-top: 1px; }
+.chat-input:focus ~ .voice-ghost .voice-caret { background: var(--field-text); animation: voice-caret 1.06s steps(1) infinite; }
+@keyframes voice-caret { 50% { opacity: 0; } }
+.chat-input.ghosted, .chat-input.ghosted::placeholder { -webkit-text-fill-color: transparent; }
+.chat-input.ghosted { caret-color: transparent; overflow: hidden; }
+.chat-input.ghosted::selection { background: transparent; }
+/* takes no room of its own: its corner lies over the input's, left of the input's resizer */
+.voice-strip { display: none; align-self: flex-end; position: relative; height: 0; margin-top: -6px; pointer-events: none; }
+.voice-on .voice-strip { display: block; }
+.voice-corner { position: absolute; right: 16px; bottom: 4px; display: flex; align-items: center; gap: 8px; padding: 2px 6px; border-radius: 6px; background: color-mix(in srgb, var(--field-bg) 88%, transparent); }
+/* the bars change their height, not a scale: scaled ones left a trace beside them */
+.voice-wave { display: flex; align-items: center; gap: 2px; height: 20px; padding: 0 2px; }
+.voice-wave i { width: 3px; height: 12%; border-radius: 2px; background: var(--danger); }
+.voice-time { min-width: 4ch; color: var(--danger); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.voice-strip.reads { opacity: .5; }
+
+.voice-pop { position: absolute; right: 10px; bottom: calc(100% + 6px); z-index: 20; box-sizing: border-box; width: min(420px, calc(100% - 20px)); padding: 14px; display: flex; flex-direction: column; gap: 4px; background: var(--pop-bg); border: 1px solid var(--pop-border); border-radius: var(--pop-radius); box-shadow: var(--pop-shadow); color: var(--text); }
+.voice-pop[hidden] { display: none; }
+.voice-pop > b { color: var(--text-strong); }
+.voice-pop > small { margin-bottom: 8px; font-size: 12px; color: var(--text-dim); }
+
+.vm-list { display: flex; flex-direction: column; gap: 8px; }
+.vm-row { position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; min-height: 54px; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--card-border); border-radius: 8px; background: var(--card-fill); }
+.vm-row.have { cursor: pointer; }
+.vm-row.have:not(.on):hover { background: var(--hover); }
+.vm-row.on { border-color: var(--accent); }
+.vm-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.vm-dot { flex: none; box-sizing: border-box; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--text-mute); opacity: .3; }
+.vm-row.have .vm-dot { opacity: 1; }
+.vm-row.on .vm-dot { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 45%, #0000 50%); }
+.vm-about { flex: 1; min-width: 0; line-height: 1.35; }
+.vm-about b { display: block; color: var(--text-strong); font-weight: 600; }
+.vm-about small { font-size: 12px; color: var(--text-dim); }
+.vm-about small.bad { color: var(--danger); }
+.vm-side { flex: none; display: flex; align-items: center; gap: 8px; }
+.vm-side > button { align-self: auto; white-space: nowrap; }
+.vm-side > [hidden], .vm-fill[hidden] { display: none; }
+.vm-size { font-size: 12px; color: var(--text-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.vm-x, .vm-bin { all: unset; cursor: pointer; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; color: var(--text-mute); font-size: 16px; }
+.vm-x:hover, .vm-bin:hover { background: var(--btn-hover); color: var(--text-strong); }
+.vm-x:focus-visible, .vm-bin:focus-visible { outline: 2px solid var(--accent); }
+.vm-bin svg { width: 16px; height: 16px; }
+.vm-fill { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); transition: width 200ms linear; }
+.vm-from { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; margin-top: 8px; }

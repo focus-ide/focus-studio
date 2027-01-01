@@ -10,6 +10,7 @@ import { log } from "../core/log";
 import { sleep } from "../core/processes";
 import { tr } from "../core/strings";
 import { placeBranch } from "../git/branchCopies";
+import { undoCutMoves } from "../git/cutMoves";
 import * as G from "../git/git";
 import { lastParts, treeCache } from "../git/gitPause";
 import { withRepoLock } from "../git/repoLock";
@@ -20,12 +21,13 @@ import { addRecent, writeState } from "../window/windowState";
 import * as TabArchive from "./tabArchive";
 import { tabInfo } from "./openTab";
 import { claudeHome } from "../members/subscriptions";
-import { fullName, type Place, presentIn, type Tab, tabs } from "./tabs";
+import { fullName, memberOf, type Place, presentIn, type Tab, tabs } from "./tabs";
 
 /** A place as it can be taken now (a branch gets its folder), or an error in the person's words. */
 export async function placeFor(t: Tab, w: Partial<Place>): Promise<Place> {
   if (!w.repo) return { project: w.project && fs.existsSync(w.project) ? path.resolve(w.project) : t.home, thin: false };
   const repo = path.resolve(w.repo);
+  await undoCutMoves(); // a move the computer cut short: the main folder is put in order first
   if (!fs.existsSync(repo) || !(await G.isRepo(repo))) throw new Error(tr("main.repoGone", { path: repo }));
   if (w.branch) {
     const branch = w.branch;
@@ -78,12 +80,17 @@ export async function setPlace(t: Tab, p: Place) {
 
 /** The tab's AIs hear that its place changed: a working one at once, an idle one with its next message; the one that did
  *  it (by) has it in its tool's answer. The person sees the line in the chat. */
-export const tellMoved = (t: Tab, text: string, by?: string) => postToChat(t.id, "focus", text, { quiet: true, now: true, knows: by });
+export const tellMoved = (t: Tab, text: string, by?: string) => { hasHeard(t, by); return postToChat(t.id, "focus", text, { quiet: true, now: true, knows: by && t.byHelper?.has(by) ? undefined : by }); };
+/** That AI knows where the tab is now: it has it in its answer (its helper's call: the helper has). */
+export function hasHeard(t: Tab, by?: string) { if (by && !t.byHelper?.has(by)) memberOf(t.id, by)?.knows.set("", t.moves ?? 0); }
 
 /** Moves of a tab go one after another, and only once it is up. */
 export async function settled(t: Tab) {
   while (t.starting && tabs.has(t.id)) await sleep(150);
 }
+
+/** Every tab knows its place (or half a minute is over): before a move looks whose branch is where. */
+export const allSettled = () => Promise.race([Promise.all([...tabs.values()].map(settled)), sleep(30_000)]);
 
 /** The project's own rules, which an AI reads before it works there (its terminal stays in the tab's folder, so its program
  *  does not load them by itself). Claude's memory of the project is that of the subscription the tab's Claude works under;
@@ -112,6 +119,6 @@ export function placeLine(t: Tab): string {
   if (t.repo) return `project ${p}, its main folder: ${t.repo}`;
   return projectKey(t.project) === projectKey(t.home) ? "this folder itself, no project yet" : `the folder ${t.project}`;
 }
-const THIN_HINT = "It is a thin copy: all code is there, but assets (prefab, asset, unity, png...) are checked out only when Claude reads " +
-  "or edits them; to search assets use git: `git grep <text> HEAD -- '*.prefab'`, `git ls-files`, and to get one " +
-  "`git checkout -- <file>`";
+const THIN_HINT = "It is a thin copy: all code is there, but assets (prefab, asset, unity, png...) are checked out only when they are " +
+  "asked for; to search assets use git: `git grep <text> HEAD -- '*.prefab'`, `git ls-files`, and to get one " +
+  "`git sparse-checkout add '/<path>' '/<path>.meta'` (from the copy's root); move or delete a script together with its .meta";

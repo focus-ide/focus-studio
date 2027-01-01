@@ -1,0 +1,24 @@
+{
+  "id":"import","v":1,"env":"node","code":"main.js","runs":"*","timeout":300,
+  "takes":[{"role":"model","ext":[".glb",".gltf",".fbx",".obj"],"count":[1,1]},
+    {"role":"assets","ext":[".bin",".png",".jpg",".jpeg",".webp",".tga",".mtl",".bmp",".hdr",".exr"],"count":[0,128]}],
+  "checks":{
+    "accepted":{"as":"fault"},
+    "warnings":{"as":"look","set":{"ignore":{"value":[]}}},
+    "scale":{"on":false,"as":"fault","set":{"size":{"value":[]},"tolerance":{"value":3,"unit":"%","min":0,"max":10000}}},
+    "axes":{"on":false,"as":"fault","set":{"lines":{"value":[]},"angle":{"value":10,"unit":"°","min":0,"max":180}}},
+    "bones":{"on":false,"as":"fault","set":{"names":{"value":[]},"least":{"value":1,"min":0,"max":100000}}},
+    "materials":{"as":"look","set":{"names":{"value":[]},"least":{"value":1,"min":0,"max":100000}}}
+  },
+  "set":{
+    "engine":{"value":"godot","of":["godot","unity"]},
+    "editor":{"value":""},"project":{"value":""},
+    "seconds":{"value":120,"min":5,"max":240},
+    "copyMB":{"value":512,"unit":"MB","min":1,"max":16384}
+  },
+  "presets":{
+    "character":{"bones":true},
+    "geometry":{"only":["accepted","warnings"]},
+    "unity":{"engine":"unity"}
+  }
+}

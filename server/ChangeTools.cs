@@ -261,12 +261,14 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
 
     [McpServerTool(Name = "jump_here"), Description(
         "Move THIS tab's branch into the project's main folder (Focus 'Jump'). Call it when the user asks to jump / " +
-        "switch to this branch in the main folder, e.g. to run or debug it in an IDE. It is done at once and the " +
+        "switch to this branch in the main folder, e.g. to run or debug it in an IDE. When it is done the " +
         "answer says where the branch is now: go on in the same answer, in that folder - nobody restarts. The main " +
         "folder checks out this branch with this tab's uncommitted work; the tab whose branch was there gets it in a " +
         "copy of its own with its work; changes of the main folder that belong to no tab are set aside in git stash. " +
-        "If an AI of the other tab is in the middle of its work, Focus waits for its turn to end, so the call may " +
-        "take minutes. If the jump cannot happen, the answer says why and nothing has moved. NEVER do it yourself " +
+        "While somebody writes in the main folder (a build, an edit, a turn of a GPT) the jump waits: the answer says so at once " +
+        "and names what it waits for. Nothing has moved then: the jump goes on by itself later and a line in the chat tells of it. " +
+        "Tell the user, do not ask again. If the jump cannot happen, " +
+        "the answer says why and nothing has moved. NEVER do it yourself " +
         "with git (checkout or switch in the main folder, detach or switch branches in Focus's copies): Focus keeps " +
         "every branch bound to its folder, and a branch moved behind its back leaves tabs broken.")]
     public async Task<string> JumpHere(UiHub hub)
@@ -286,7 +288,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     public async Task<string> OpenChat(UiHub hub,
         [Description("The message for the new tab's AIs: the task, and whether and how to report back.")] string message,
         [Description("Optional short tab name, e.g. 'PR 123' (default: the usual chat name).")] string? title = null,
-        [Description("Optional: the AIs that start there, one entry each: claude, codex (ChatGPT) or gemini, e.g. ['claude','codex']; " +
+        [Description("Optional: the AIs that start there, one entry each: claude, codex (ChatGPT), gemini or grok, e.g. ['claude','codex']; " +
             "default: one, the same as you. More than one only when the user asked for several.")] string[]? kinds = null)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
@@ -303,7 +305,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         "needed - say in the chat which and why (needs_user=true) and wait for the answer. The chat shows whose word it was. " +
         "Then tell the new ones their part with chat_post, by name. Returns their names.")]
     public async Task<string> AddAi(UiHub hub,
-        [Description("One entry for each AI: claude, codex (ChatGPT) or gemini, e.g. ['codex','gemini'].")] string[] kinds,
+        [Description("One entry for each AI: claude, codex (ChatGPT), gemini or grok, e.g. ['codex','gemini'].")] string[] kinds,
         [Description("The user's own words that ask for it or agree to it, short; passed on by someone - also by whom. Shown in the chat.")] string request)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject

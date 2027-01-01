@@ -49,6 +49,7 @@
   background: var(--tip-bg); border: 1px solid var(--tip-border); color: var(--text); font-size: 11.5px; white-space: nowrap; box-shadow: 0 4px 14px #0009;
   transition: opacity 120ms ease, transform 120ms ease; }
 .ic-tip.on { opacity: 1; transform: translate(-50%, 0); }
+.ic-tip.err { width: max-content; max-width: 360px; max-height: 14em; overflow: hidden; padding: 6px 11px 7px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; }
 /* hover diff of a file row (src/window/diffPeek.ts): a dark bubble beside the row, ~60 lines / 640 px at most, scrolls inside */
 .diff-peek { position: fixed; z-index: 200; display: flex; flex-direction: column; min-width: 240px; max-width: min(640px, calc(100vw - 16px));
   max-height: min(calc(60 * 15px + 30px), calc(100vh - 16px)); box-sizing: border-box; border-radius: 6px; overflow: hidden;

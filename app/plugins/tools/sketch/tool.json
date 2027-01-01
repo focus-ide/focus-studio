@@ -1,0 +1,60 @@
+{
+  "id": "sketch",
+  "v": 1,
+  "env": "page",
+  "code": "main.js",
+  "timeout": 120,
+  "takes": [
+    { "role": "model", "ext": [".glb", ".gltf", ".fbx", ".obj", ".stl", ".blend"], "count": [1, 1] },
+    { "role": "sketch", "ext": [".png", ".jpg", ".jpeg", ".webp"], "count": [1, 1] }
+  ],
+  "checks": {
+    "silhouette": {
+      "as": "fault",
+      "set": {
+        "iou": { "value": 75, "unit": "%", "min": 10, "max": 99 },
+        "tieMargin": { "value": 3, "unit": "%", "min": 0, "max": 25 },
+        "mirrorGap": { "value": 8, "unit": "%", "min": 1, "max": 50 }
+      }
+    },
+    "proportions": {
+      "as": "look",
+      "set": {
+        "aspect": { "value": 12, "unit": "%", "min": 1, "max": 100 }
+      }
+    },
+    "bulge": {
+      "as": "look",
+      "set": {
+        "area": { "value": 3, "unit": "%", "min": 0.1, "max": 50 },
+        "depth": { "value": 6, "unit": "%", "min": 0.5, "max": 50 },
+        "span": { "value": 15, "unit": "%", "min": 1, "max": 100 }
+      }
+    }
+  },
+  "set": {
+    "angle": { "value": "auto" },
+    "pitchRange": { "value": 8, "unit": "°", "min": 0, "max": 89 },
+    "projection": { "value": "ortho", "of": ["ortho", "perspective"] },
+    "fill": { "value": "auto", "of": ["auto", "solid", "exact"] },
+    "minMatch": { "value": 45, "unit": "%", "min": 5, "max": 95 },
+    "clear": { "value": 16, "min": 1, "max": 254 },
+    "bgFar": { "value": 18, "min": 2, "max": 80 },
+    "sheet": { "value": true }
+  },
+  "presets": {
+    "strict": {
+      "silhouette": { "iou": 85 },
+      "proportions": { "aspect": 6 },
+      "bulge": { "area": 1.5, "depth": 4 }
+    },
+    "rough": {
+      "silhouette": { "iou": 65 },
+      "proportions": { "aspect": 18 },
+      "bulge": { "area": 5, "depth": 9 }
+    },
+    "perspective": { "projection": "perspective" },
+    "free": { "pitchRange": 89 },
+    "front": { "angle": "front" }
+  }
+}

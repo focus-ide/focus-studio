@@ -2,7 +2,7 @@
 import { ipcMain } from "electron";
 import { win } from "../core/appState";
 import { tr } from "../core/strings";
-import { AUTO_SOFT, autoWindows, autoShow } from "../members/autopause";
+import { autoShow, overSoft } from "../members/autopause";
 import { memberOn } from "../members/memberLifecycle";
 import { isBusy } from "../members/memberState";
 import { fullName, type Member, memberOf } from "../tabs/tabs";
@@ -44,6 +44,7 @@ export function newsFor(id: string, agent: MemberId): ChatMsg[] {
 /** Something in the chat should be typed into the AI: a message that wakes it, while it works also Focus's word that the
  *  tab's folder moved, or the note on what it missed while disconnected. */
 export function chatDue(m: Member): boolean {
+  if (m.worker) return !!m.worker.talk?.due();
   const id = m.tab.id, st = tabState(id);
   if (st.paused?.[m.id]) return false;
   return !!st.missed?.[m.id] || !!st.autoBack?.[m.id] || newsFor(id, m.id).some((x) => wakes(x, m.id) || (x.now && isBusy(m)));
@@ -59,7 +60,7 @@ export function pauseMember(id: string, agent: MemberId, on: boolean, byAuto = f
   if (!m) return;
   const st = tabState(id), held = byAuto || !!st.autoHold?.[agent];
   if (!on && !byAuto && st.autoHold?.[agent]) {
-    const keys = autoWindows(m).filter((w) => w.pct >= AUTO_SOFT[w.kind]).map((w) => `${w.kind}:${w.resets}`), h = st.autoHold[agent]!;
+    const keys = overSoft(m).map((w) => `${w.kind}:${w.resets}`), h = st.autoHold[agent]!;
     if (h.noted || h.stopped || h.off) (st.autoBack ??= {})[agent] = "The user has connected you to the chat again before your usage limit renewed: go on with the work you left.";
     (st.autoLet ??= {})[agent] = [...new Set([...(st.autoLet[agent] ?? []), ...keys])];
     delete st.autoHold[agent];
@@ -80,6 +81,7 @@ export function pauseMember(id: string, agent: MemberId, on: boolean, byAuto = f
     saveTabState(id);
   }
   win?.webContents.send("members-paused", id, st.paused ?? {});
+  if (!on && st.alarmOff?.[agent]) memberOn(m);
   if (!on) wakeMember(id, agent); // the note goes at once when it is free
 }
 

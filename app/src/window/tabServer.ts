@@ -16,8 +16,9 @@ const cardsOf = (g: AnyGraph) => JSON.stringify((g.nodes ?? []).filter((x) => x.
 
 export class TabServer {
   private sock?: Socket;
-  /** Requests taken, by the server's port and their id: with two connections to one server a request comes by both. */
-  private readonly taken = new Set<string>();
+  /** Requests taken and their answers, by the server's port and their id. One may come twice: by both of two connections to
+   *  a server, or again by a new connection while it waits. It is done once. */
+  private readonly taken = new Map<string, Promise<string>>();
 
   constructor(private readonly page: TabPage) {}
 
@@ -81,14 +82,17 @@ export class TabServer {
   /** Whose diagram or map comes (the server may not say it). */
   by = "focus";
 
-  /** A request of the server: answered by the connection it came by, which stays open for that. */
+  /** A request of the server: answered by each connection it came by, which stays open for that. */
   private request(s: Socket, msg: any) {
     const key = `${s.port}:${msg.id}`;
-    if (this.taken.has(key)) return;
-    this.taken.add(key);
-    if (this.taken.size > 2000) this.taken.delete(this.taken.values().next().value!);
+    let answer = this.taken.get(key);
+    if (!answer) {
+      answer = Promise.resolve().then(() => this.page.requests.act(msg, s)).catch((e) => `Focus failed: ${words(e)}`);
+      this.taken.set(key, answer);
+      if (this.taken.size > 100) this.taken.delete(this.taken.keys().next().value!);
+    }
     s.open++;
-    void Promise.resolve().then(() => this.page.requests.act(msg, s)).catch((e) => `Focus failed: ${words(e)}`).then((text) => {
+    void answer.then((text) => {
       if (s.ws.readyState === WebSocket.OPEN) s.ws.send(JSON.stringify({ type: "response", id: msg.id, text }));
       if (!--s.open && s.retired) s.ws.close();
     });

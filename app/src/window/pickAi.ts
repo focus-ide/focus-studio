@@ -11,11 +11,12 @@ const INSTALL: Record<MemberKind, string> = {
   claude: "https://code.claude.com/docs/en/quickstart",
   codex: "https://learn.chatgpt.com/docs/codex/cli",
   gemini: "https://antigravity.google/docs/getting-started/?tab=cli",
+  grok: "https://docs.grok.com/build/overview",
 };
 
 /** What can be taken now, looked at each time it is shown; when it cannot be told, every AI is offered. */
 export const startChoices = (api: FocusApi): Promise<StartChoices> =>
-  api.startChoices().catch(() => ({ installed: { claude: true, codex: true, gemini: true }, teams: [] }));
+  api.startChoices().catch(() => ({ installed: { claude: true, codex: true, gemini: true, grok: true }, teams: [] }));
 
 /** An item for every kind of AI, for each subscription of it. here: the item of one that is on the computer. */
 export function aiItems(api: FocusApi, c: StartChoices, here: (ai: AiPick) => MenuItem): MenuItem[] {

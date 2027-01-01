@@ -13,15 +13,18 @@ import { keepClips } from "./chatMedia";
 import { markRead } from "./chatReading";
 import { type MemberId, type MessageFrom, type ChatMedia, type ChatMsg, saveTabState, tabState } from "./chatState";
 
-interface PostOpts { re?: number; images?: string[]; media?: ChatMedia[]; quiet?: boolean; ask?: boolean; now?: boolean; knows?: string; help?: ChatMsg["help"] }
+interface PostOpts {
+  re?: number; images?: string[]; media?: ChatMedia[]; quiet?: boolean; ask?: boolean; now?: boolean; knows?: string; help?: ChatMsg["help"];
+  to?: string[]; alarm?: string; onScheme?: boolean; consult?: number;
+}
 /** A message into the chat: shown in the tab, typed into the AIs it is for when they are free (knows: the AI that has it
- *  already, from its tool's answer). */
+ *  already, from its tool's answer; to: whom Focus's own word is for, when not everyone). */
 export function postToChat(id: string, from: MessageFrom, text: string, o: PostOpts = {}): ChatMsg | string {
   const tab = tabs.get(id);
   if (!tab) return TAB_GONE;
   const st = tabState(id), images = o.images ?? [], media = o.media ?? [];
   const n = (st.msgs.at(-1)?.n ?? 0) + 1, body = messageBody(id, n, text.trim());
-  const pics = images.length ? keepImages(id, n, images) : { kept: [], skipped: [] };
+  const pics = images.length ? keepImages(id, n, images, from === "user") : { kept: [], skipped: [] };
   const clips = media.length && from === "user" ? keepClips(id, n, media) : [];
   if (!body && !pics.kept.length && !clips.length)
     return pics.skipped.length ? `Not posted: not readable image files: ${pics.skipped.join(", ")}.` : "The message is empty.";
@@ -34,7 +37,10 @@ export function postToChat(id: string, from: MessageFrom, text: string, o: PostO
   if (o.ask) m.ask = true;
   if (o.now) m.now = true;
   if (o.help) m.help = o.help;
-  const to = from === "focus" ? undefined : addressed(id, from, body);
+  if (o.alarm) m.alarm = o.alarm;
+  if (o.onScheme) m.onScheme = true;
+  if (o.consult) m.consult = o.consult;
+  const to = o.to ?? (from === "focus" ? undefined : addressed(id, from, body));
   if (to) m.to = to;
   st.msgs.push(m);
   if (!st.title && from === "user" && body) setTabTitle(id, titleFromText(body)); // the task is named by its first message
@@ -69,6 +75,7 @@ export function noteHeard(m: Member, list: ChatMsg[]) {
 
 /** Images an AI asked for that could not be attached (told to it in chat_post's answer). */
 const skippedImages = new WeakMap<ChatMsg, string[]>();
+export const notAttached = (m: ChatMsg): string[] => skippedImages.get(m) ?? [];
 
 /** The user's like (1), dislike (-1) or neither (0) on an AI's message; the AI hears of a new one. */
 function reactTo(id: string, n: number, like: 1 | -1 | 0) {
@@ -82,11 +89,20 @@ function reactTo(id: string, n: number, like: 1 | -1 | 0) {
   memberSend(author, `[Focus chat] the user ${like > 0 ? "👍 liked" : "👎 disliked"} your #${n}`);
 }
 
+/** The person put an AI's question aside: it is shown as waiting no more. The AI is not told, so it does not wake. */
+function putAside(id: string, n: number) {
+  const m = tabState(id).msgs.find((x) => x.n === n);
+  if (!m?.ask || m.aside) return;
+  m.aside = true;
+  saveTabState(id);
+  win?.webContents.send("chat-msg", id, m);
+}
+
 const HISTORY_MAX = 60;
 /** chat_history: by default what the AI has not read (after its cursor), else what follows message #after, or the
  *  latest `last` for context. What it returns counts as read; viewing the end never skips what is unread before it
  *  (the answer's "New in chat" line names those). */
-function chatHistory(id: string, agent: MemberId, o: { after?: number; last?: number; helper?: boolean } = {}): string {
+export function chatHistory(id: string, agent: MemberId, o: { after?: number; last?: number; helper?: boolean } = {}): string {
   const news = (text: string) => (o.helper ? text : withNews(id, agent, text)); // a helper only looks: nothing counts as read by its AI
   const st = tabState(id);
   if (!st.msgs.length) return "The chat is empty.";
@@ -94,8 +110,9 @@ function chatHistory(id: string, agent: MemberId, o: { after?: number; last?: nu
   let list: ChatMsg[], more = 0;
   if (o.last && o.last > 0) list = st.msgs.slice(-Math.min(200, Math.floor(o.last)));
   else {
-    const after = o.after != null && o.after >= 0 ? Math.floor(o.after) : st.read?.[agent] ?? 0;
-    const rest = st.msgs.filter((m) => m.n > after);
+    const from = o.after != null && o.after >= 0 ? Math.floor(o.after) : undefined, after = from ?? st.read?.[agent] ?? 0;
+    const has = new Set(from === undefined && !o.helper ? st.seen?.[agent] : []); // what came to it in full already is not told again
+    const rest = st.msgs.filter((m) => m.n > after && !has.has(m.n));
     if (!rest.length) return news(`Nothing after #${after} (the chat has #1-#${top}); chat_history(last=10) shows the latest.`);
     list = rest.slice(0, HISTORY_MAX);
     more = rest.length - list.length;
@@ -129,27 +146,14 @@ export function registerChatIpc() {
     if (!loadSettings().started) saveSettings({ started: true });
     return postToChat(String(id), "user", String(text ?? ""), { re, images: strs(images), media: Array.isArray(media) ? media.filter((m) => m && typeof m === "object") : [] });
   });
-  ipcMain.handle("chat-agent-post", (_e, id: string, agent: string, text: string, re?: number, images?: string[], quiet?: boolean, ask?: boolean, helper?: boolean) => {
-    if (!memberOf(String(id), String(agent))) return tabs.has(String(id)) ? "You are not in this tab's chat any more." : TAB_GONE;
-    const m = postToChat(String(id), String(agent), String(text ?? ""), { re, images: strs(images), quiet: quiet === true, ask: ask === true });
-    if (typeof m === "string") return m;
-    const skipped = skippedImages.get(m);
-    return (helper ? (x: string) => x : (x: string) => withNews(String(id), String(agent), x))(`Posted to the chat as #${m.n}` +
-      (m.images?.length ? ` with ${m.images.length} image(s)` : "") + (m.quiet ? " (quiet: it wakes nobody)" : "") +
-      (skipped?.length ? `; not attached (not readable image files): ${skipped.join(", ")}` : "") + ".");
-  });
-  ipcMain.handle("chat-history", (_e, id: string, agent?: string, after?: number, last?: number, helper?: boolean) =>
-    chatHistory(String(id), String(agent ?? ""), {
-      after: typeof after === "number" && Number.isFinite(after) ? after : undefined,
-      last: typeof last === "number" && Number.isFinite(last) ? last : undefined, helper: helper === true,
-    }));
   ipcMain.on("chat-react", (_e, id: string, n: number, like: number) => reactTo(String(id), Number(n), like > 0 ? 1 : like < 0 ? -1 : 0));
+  ipcMain.on("chat-aside", (_e, id: string, n: number) => putAside(String(id), Number(n)));
   ipcMain.handle("tab-layout", (_e, id: string) => tabState(String(id)).layout ?? loadSettings().duoLayout ?? null);
   ipcMain.on("tab-set-layout", (_e, id: string, layout: unknown) => {
     if (!layout || typeof layout !== "object" || !tabs.has(String(id))) return;
     tabState(String(id)).layout = layout;
     saveTabState(String(id));
     // the next new tab has the same sizes and the chat at the same side, nothing shown yet
-    saveSettings({ duoLayout: { ...layout, set: "none", by: "focus", locked: false, yt: { ...(layout as { yt?: object }).yt, open: false } } });
+    saveSettings({ duoLayout: { ...layout, set: "none", by: "focus", yt: { ...(layout as { yt?: object }).yt, open: false } } });
   });
 }

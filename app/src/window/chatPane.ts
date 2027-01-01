@@ -3,31 +3,41 @@
 // An AI's message has its name in its family's oval and its own shade of the background; Focus's own words are quiet
 // lines. A question an AI's program asks in its console stands here as a card (asks.ts). The input takes images, files,
 // audio and video, "@" for files and AIs, and "/" commands, which go to that AI's console.
-import type { ChatMedia, ChatMsg, FocusApi } from "../bridge.js";
+import type { ChatMsg, FocusApi } from "../bridge.js";
 import type { MemberInfo } from "../tabTypes.js";
+import { CLOCK } from "./alarmRow.js";
+import type { Alarms } from "./alarms.js";
+import { AskBar, type Move, openQuestions } from "./askBar.js";
 import type { Asks } from "./asks.js";
+import { Attached } from "./attached.js";
 import type { BoardRef, BoardFrame } from "./boardFrame.js";
+import { REF } from "./boardRefs.js";
 import { cfg } from "./boot.js";
 import { firstSteps } from "./firstSteps.js";
 import { t } from "./i18n.js";
 import { familyClass, fullName, HELPERS, type Members } from "./members.js";
 import { whoEl, whoLine } from "./llmIcons.js";
 import { Suggest, afterName } from "./suggest.js";
-import { toWav, probe, grabFrames, IMAGE_FILE, MEDIA_FILE, MAX_AUDIO_SEC, MAX_BYTES, MAX_VIDEO_SEC } from "./clips.js";
+import { mmss } from "./clips.js";
+import { copyButton } from "./copyButton.js";
 import { drag, h, named } from "./helpers.js";
+import { roundOf, viewPictures } from "./pictureDrum.js";
+import { pictureMenu } from "./pictureMenu.js";
+import { fileUrl } from "./pictureView.js";
+import { VoiceInput } from "./voiceInput.js";
 
-const CLIP = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 7.5 8 13a3.5 3.5 0 0 1-5-5l6-6a2.3 2.3 0 0 1 3.3 3.3L6.4 11.2a1.2 1.2 0 0 1-1.7-1.7L10 4.2"/></svg>';
-const COPY = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8.5" height="8.5" rx="1.6"/><path d="M10.5 3.2V3A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.3"/></svg>';
-const CHECK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3 3 7-7"/></svg>';
 /** New messages and the typing bubbles move this way: quick start, soft landing. */
 const EASE = "cubic-bezier(.2,.8,.2,1)";
 /** By then every such movement is over, or is ended. */
 const MOVE_MS = 700;
+const DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v13.5M6 12.8l6 6 6-6"/></svg>';
+const UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5.5M6 11.2l6-6 6 6"/></svg>';
+/** The arrow is there from so many points above the chat's end; its glide lasts so long at most. */
+const DOWN_FROM = 160, GLIDE_MS = 700;
+/** A question counts as seen with so many points of it in the view. */
+const SEEN = 40;
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
 const hhmm = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
-/** A local image file as an address the page may show (file: is allowed for images). */
-const fileUrl = (p: string) => "file:///" + encodeURI(p.replace(/\\/g, "/").replace(/^\/+/, "")).replace(/#/g, "%23").replace(/\?/g, "%3F");
 /** The largest a chat picture shows (.chat-imgs img in styles/chat.css) and a video (.chat-media video): each cell gets its
  *  final size from the picture's known size before anything loads, so nothing moves as pictures come and go. */
 const IMG_W = 180, IMG_H = 130, VIDEO_H = 220;
@@ -41,9 +51,6 @@ const FIRST_MSGS = 150, MORE_MSGS = 100, MOST_MSGS = 300;
 const IMG_MARGIN = "250% 0px 250% 0px";
 /** Chat image -> its thumbnail's path (asked of Focus once per run). */
 const thumbFor = new Map<string, Promise<string>>();
-/** A reference to board items in a message: [board: <what> #id #id] - "board" as the language of the chat had it then
- *  (board.refWord: both words are here), <what> for the person (kind and text), the ids for the agents and for the chip. */
-const REF = /\[(?:board|доска): ([^[\]#\n]*?)((?:[\s,]*#[\w-]+)+)\s*\]/gi; // i18n-ignore: the word in both languages
 /** A board item's kind as a reference names it. */
 const REF_KIND: Record<string, string> = { image: "board.refImage", card: "board.refCard", note: "board.refNote", text: "board.refText",
   frame: "board.refFrame", magicframe: "board.refFrame", arrow: "board.refArrow", line: "board.refLine", rectangle: "board.refShape",
@@ -67,16 +74,25 @@ export class ChatPane {
   /** Until when an AI's bubble stays hidden: its message just came. */
   private readonly typingHold = new Map<string, number>();
   private readonly replyBar = h("div", "chat-reply");
+  /** The oldest question without an answer that went out of the view: it stays there until it is answered or put aside. */
+  private readonly askBar = new AskBar({
+    go: (m) => this.flash(m.n),
+    answer: (m) => { const who = this.members.get(m.from); if (who) { this.address(who); this.answering = m; } },
+    room: (change, by) => this.makeRoom(change, by),
+    aside: (m) => { m.aside = true; this.api.chatAside(this.id, m.n); this.drawAsks(); this.onAsked?.(); },
+  });
+  private open: ChatMsg[] = [];
+  /** The question the bar's "Reply" was pressed for: the message goes as a reply to it. */
+  private answering?: ChatMsg;
+  private askFrame = 0;
   private readonly input = h("textarea", "chat-input") as HTMLTextAreaElement;
   private readonly suggest: Suggest;
-  private readonly thumbs = h("div", "chat-thumbs");
+  private readonly voice: VoiceInput;
+  /** Images and clips waiting in the input: sent with the next message. */
+  private readonly attached: Attached;
   /** A word about an attachment that was not taken (too long, too big, unreadable), above the input for a while. */
   private readonly note = h("div", "chat-note");
   private noteTimer?: number;
-  /** Images and clips waiting in the input: saved files, sent with the next message. */
-  private pending: { path: string; el: HTMLElement; media?: ChatMedia }[] = [];
-  /** Clips still being prepared (frames, sound): the message waits for them. */
-  private preparing = new Set<Promise<unknown>>();
   /** The messages drawn: a part of the chat around the view, all[shown] to all[till - 1] (its end, when the chat opens). */
   private readonly msgs = new Map<number, { m: ChatMsg; el: HTMLElement }>();
   /** The whole chat in order, and by number. */
@@ -92,6 +108,8 @@ export class ChatPane {
   /** The view stood at the chat's end when it was last scrolled. */
   private ended = true;
   private readonly sized: ResizeObserver;
+  /** Down to the chat's end: a drop over the list's lower edge while the view is away from it. */
+  private readonly down = named(h("button", "chat-down"), t("chat.toEnd"));
   private replyTo?: number;
   /** The person's place in their own earlier messages (Up and Down in the input), and what was typed before that. */
   private back = 0;
@@ -102,6 +120,8 @@ export class ChatPane {
   onAsked?: (fresh?: ChatMsg) => void;
   /** A click on a reference to board items: the board has to be on the page. */
   onBoard?: () => void;
+  /** A line about an expert's answer: the consultation (its number) is to be shown. */
+  onConsult?: (no: number) => void;
   /** The input was dragged to another height; none: the usual one again. */
   onHeight?: (px?: number) => void;
   /** A command for an AI's console. */
@@ -109,25 +129,22 @@ export class ChatPane {
 
   /** top: what stands above the messages (the list of AIs, notices). */
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FocusApi,
-    private readonly members: Members, private readonly asks: Asks, private readonly board: BoardFrame, top: HTMLElement[]) {
+    private readonly members: Members, private readonly asks: Asks, private readonly alarms: Alarms, private readonly board: BoardFrame, top: HTMLElement[]) {
     this.suggest = new Suggest(this.input, {
       files: () => api.listFiles(id), commands: () => api.listSlash(id), names: () => members.here().map((m) => ({ name: fullName(m), show: whoEl(m) })),
     }, () => this.onChange?.());
     const box = h("div", "chat-compose");
-    const send = h("button", "dlg-primary chat-send", t("chat.send"));
+    const send = named(h("button", "dlg-primary chat-send"), t("chat.send"));
+    send.innerHTML = UP;
     this.input.placeholder = t("chat.placeholder");
     this.input.rows = 4;
-    // the paperclip: files from a file dialog
-    const clip = h("button", "chat-clip");
-    clip.innerHTML = CLIP;
-    clip.title = t("chat.attach");
-    const pick = document.createElement("input");
-    pick.type = "file"; pick.multiple = true; pick.hidden = true;
-    clip.addEventListener("click", () => pick.click());
-    pick.addEventListener("change", () => { void this.addFiles(Array.from(pick.files ?? [])); pick.value = ""; this.input.focus(); });
-    // the input takes the whole width; the paperclip, the accounts' limits and Send go under it
-    const bar = h("div", "chat-compose-bar");
-    bar.append(clip, pick, members.limitsBox, send);
+    // images and clips wait above the input, any other file goes into the text by its path
+    this.attached = new Attached(api, this.input, (text) => this.say(text), async (file) => this.insert(`@${await api.mentionPath(id, file)} `));
+    // the input takes the whole width; the paperclip, the accounts' limits, the microphone and Send go under it
+    const bar = h("div", "chat-compose-bar"), go = h("div", "chat-go");
+    this.voice = new VoiceInput(api, box, this.input, (text) => this.say(text));
+    go.append(this.voice.button, send);
+    bar.append(...this.attached.clip, members.limitsBox, go);
     // the line above the input is dragged: a higher input; a double click gives it its usual height back
     const grip = h("div", "chat-grip");
     grip.addEventListener("mousedown", (e) => {
@@ -137,20 +154,16 @@ export class ChatPane {
         () => { if (moved) this.onHeight?.(this.input.offsetHeight); });
     });
     grip.addEventListener("dblclick", () => { this.inputHeight = undefined; this.onHeight?.(); });
-    box.append(grip, this.suggest.popup, this.input, bar);
+    box.append(grip, this.suggest.popup, this.input, this.voice.ghost.root, this.voice.strip, bar);
     this.typing.hidden = true;
     this.list.append(this.typing);
     this.replyBar.hidden = true;
-    this.thumbs.hidden = true;
     this.note.hidden = true;
-    this.root.append(...top, this.list, this.replyBar, this.thumbs, this.note, box);
-    // files: pasted into the input or dropped anywhere on the tab
-    this.input.addEventListener("paste", (e) => {
-      const files = Array.from(e.clipboardData?.files ?? []);
-      if (!files.length) return;
-      e.preventDefault();
-      void this.addFiles(files);
-    });
+    this.down.innerHTML = `<span class="chat-drop">${DOWN}</span>`;
+    this.down.addEventListener("click", () => this.glideEnd());
+    const over = h("div", "chat-over");
+    over.append(this.down);
+    this.root.append(...top, this.list, over, this.askBar.root, this.replyBar, this.attached.root, this.note, box);
     send.addEventListener("click", () => void this.send());
     this.input.addEventListener("input", () => { this.back = 0; this.onChange?.(); });
     this.input.addEventListener("keydown", (e) => this.key(e));
@@ -162,14 +175,19 @@ export class ChatPane {
       this.ended = this.atEnd();
       // thrown to the bottom of what is drawn (the scrollbar's thumb): the chat's end is meant
       if (by > l.clientHeight * 2 && this.till < this.all.length && this.below() < 40) { this.drawEnd(); this.scrollEnd(); } else this.fill();
+      this.showDown();
+      if (this.open.length && !this.askBar.shown) this.asksSoon();
     }, { passive: true });
+    this.list.addEventListener("wheel", () => { this.gliding = false; }, { passive: true });
     // the chat's half made narrower or wider (a frame opens, the border is dragged): a view at the end stays at the end
-    this.sized = new ResizeObserver(() => { if (this.ended) this.scrollEnd(); });
+    this.sized = new ResizeObserver(() => { if (this.ended) this.scrollEnd(); this.showDown(); });
     this.sized.observe(this.list);
     void api.chatGet(id).then((all) => {
       // a message that came meanwhile is newer than the loaded copy
       for (const m of this.all) all = [...all.filter((x) => x.n !== m.n), m];
-      this.all = all.sort((a, b) => a.n - b.n);
+      this.drop(this.shown, this.till);
+      this.shown = this.till = 0;
+      this.all = all.filter((m) => !m.onScheme).sort((a, b) => a.n - b.n);
       this.byN.clear();
       for (const m of this.all) this.byN.set(m.n, m);
       this.drawEnd();
@@ -177,6 +195,7 @@ export class ChatPane {
       this.scrollEnd();
       this.fill();
       this.onAsked?.();
+      this.asksSoon();
     });
   }
 
@@ -185,7 +204,7 @@ export class ChatPane {
   focus() { this.input.focus(); }
   /** In pixels; none: the usual one, of four lines. */
   set inputHeight(px: number | undefined) { this.input.style.height = px ? `${Math.round(px)}px` : ""; }
-  dispose() { clearTimeout(this.noteTimer); this.pics.disconnect(); this.sized.disconnect(); }
+  dispose() { this.voice.dispose(); clearTimeout(this.noteTimer); cancelAnimationFrame(this.askFrame); this.pics.disconnect(); this.sized.disconnect(); }
   /** The tab looks at another folder: "@" and "/" offer what is there. */
   folderChanged() { this.suggest.forget(); }
 
@@ -199,36 +218,43 @@ export class ChatPane {
 
   /** An AI addressed: its name goes to the start of the text, after the names already there. */
   address(m: MemberInfo) {
-    const el = this.input, names = this.members.here().map(fullName), name = fullName(m);
-    let at = 0;
-    for (let n = afterName(el.value, names); n.name; n = afterName(el.value.slice(at), names)) {
-      if (n.name === name) { el.focus(); return; }
-      at += n.at;
-    }
+    const el = this.input, name = fullName(m), { names, at } = this.calls(el.value);
+    if (names.includes(name)) { el.focus(); return; }
     el.setRangeText(`${name}, `, at, at, el.value.length > at ? "preserve" : "end");
     el.focus();
     this.onChange?.();
   }
 
+  /** The names a text begins with, and where they end. */
+  private calls(text: string): { names: string[]; at: number } {
+    const all = this.members.here().map(fullName), names: string[] = [];
+    let at = 0;
+    for (let n = afterName(text, all); n.name; n = afterName(text.slice(at), all)) { names.push(n.name); at += n.at; }
+    return { names, at };
+  }
+
   private who(from: string): string { return from === "user" ? t("chat.you") : from === "focus" ? "Focus" : this.members.name(from); }
 
-  /** A message whose author still waits for the person's answer: nothing of the person came after it. */
-  private open(m: ChatMsg): boolean {
-    if (!m.ask || !this.members.here().some((x) => x.id === m.from)) return false;
-    for (let i = this.all.length - 1; i >= 0 && this.all[i].n > m.n; i--) if (this.all[i].from === "user") return false;
-    return true;
-  }
+  private questions(): ChatMsg[] { return openQuestions(this.all, this.byN, this.members.here().map((m) => m.id)); }
   /** The AIs whose question in the chat is not answered yet. */
-  asking(): string[] {
-    const out = new Set<string>();
-    for (let i = this.all.length - 1; i >= 0 && this.all[i].from !== "user"; i--) if (this.open(this.all[i])) out.add(this.all[i].from);
-    return [...out];
+  asking(): string[] { return [...new Set(this.questions().map((m) => m.from))]; }
+  /** The words of an AI's latest question that has no answer yet. */
+  question(mid: string): string | undefined { return this.questions().filter((m) => m.from === mid).at(-1)?.text; }
+  /** What waits for an answer is marked in the list; the bar shows one of them, once it is out of the view. */
+  private drawAsks() {
+    this.open = this.questions();
+    const open = new Set(this.open.map((m) => m.n)), view = this.list.getBoundingClientRect();
+    for (const { m, el } of this.msgs.values()) if (m.ask) el.classList.toggle("asking", open.has(m.n));
+    if (!view.height) return; // the tab is not shown
+    const seen = (m: ChatMsg) => {
+      const r = this.msgs.get(m.n)?.el.getBoundingClientRect();
+      return !!r && Math.min(r.bottom, view.bottom) - Math.max(r.top, view.top) >= Math.min(SEEN, r.height);
+    };
+    const now = this.askBar.shown, m = this.open.find((x) => x.n === now?.n) ?? this.open.find((x) => !seen(x));
+    this.askBar.show(m, m && this.members.get(m.from));
   }
-  /** The words of an AI's question that has no answer yet. */
-  question(mid: string): string | undefined {
-    for (let i = this.all.length - 1; i >= 0 && this.all[i].from !== "user"; i--) if (this.all[i].from === mid && this.open(this.all[i])) return this.all[i].text;
-    return undefined;
-  }
+  /** The same once the list has its new place. */
+  private asksSoon() { cancelAnimationFrame(this.askFrame); this.askFrame = requestAnimationFrame(() => this.drawAsks()); }
   /** The latest images the person sent here, the newest last. */
   sentImages(n: number): string[] {
     const out: string[] = [];
@@ -239,6 +265,7 @@ export class ChatPane {
   /** A message came (new, or its like changed). A new one glides in: the list slides up and the bubble fades in,
    *  rising a little (the history shown at the start comes without it). */
   message(m: ChatMsg) {
+    if (m.onScheme) return;
     const atEnd = this.atEnd(), fresh = !this.byN.has(m.n);
     this.byN.set(m.n, m);
     if (fresh) this.all.push(m); else this.all[this.all.findIndex((x) => x.n === m.n)] = m;
@@ -256,9 +283,9 @@ export class ChatPane {
       setTimeout(() => this.drawTyping(), 3600);
     }
     this.drawTyping();
-    if (atEnd || m.from === "user") { this.scrollEnd(); this.thin(true); }
+    if (atEnd || m.from === "user") this.scrollEnd();
+    this.thin(true); // (a view above the end keeps its place)
     if (before && el) this.glide(before, el);
-    if (fresh && m.from === "user") for (const x of Array.from(this.list.querySelectorAll(".chat-msg.asking"))) x.classList.remove("asking");
     if (fresh && (m.ask || m.from === "user")) this.onAsked?.(m.ask && m.from !== "user" ? m : undefined);
   }
 
@@ -284,16 +311,37 @@ export class ChatPane {
     this.move(el, [{ opacity: 0, transform: "translateY(14px) scale(.98)" }, { opacity: 1, transform: "none" }],
       { ...o, duration: 300, delay: 30, fill: "backwards" });
   }
+  /** The list made lower or higher: what that moves on the screen slides to its new place, on top of a movement it is in. */
+  private makeRoom(change: () => void, by: Move) {
+    const before = this.list.offsetParent ? this.snap() : new Map<Element, number>(), arrow = this.down.getBoundingClientRect().top;
+    change();
+    if (this.ended) this.scrollEnd();
+    if (this.down.classList.contains("on")) before.set(this.down, arrow);
+    const view = this.list.getBoundingClientRect();
+    for (const [k, top] of before) {
+      const now = k.getBoundingClientRect(), d = top - now.top;
+      if (Math.abs(d) >= 0.5 && Math.max(now.bottom, now.bottom + d) > view.top) this.move(k, [{ transform: `translateY(${d}px)` }, { transform: "translateY(0)" }], { duration: by.ms, easing: by.easing, composite: "add" });
+    }
+  }
   /** Moves for a moment and no longer: a movement held back in a busy window would leave a thing unseen or out of its place. */
   private move(el: Element, frames: Keyframe[], o: KeyframeAnimationOptions) {
     const a = el.animate(frames, o);
     setTimeout(() => a.cancel(), MOVE_MS);
   }
 
-  /** At the end of the list, one per AI: its question's card, or "… is typing" in its colours while it works, or that its
+  /** The tab's alarms are others now: the cards of the missed ones, and "Take off" at an AI's that is there. */
+  alarmsChanged() {
+    for (const { m, el } of [...this.msgs.values()]) if (m.alarm && m.from === "focus" && !!el.querySelector(".chat-takeoff") !== !!this.alarms.get(m.alarm)?.by) this.put(m);
+    this.drawTyping();
+  }
+
+  /** The AIs of the tab's workflow: here only when their programs ask something. */
+  flowAis: () => MemberInfo[] = () => [];
+
+  /** At the end of the list the cards of the missed alarms, then one per AI: its question's card, or "… is typing" in its colours while it works, or that its
    *  helpers work while it is free itself. A message of it that just came hides its bubble for a moment (the message took its place). */
   drawTyping() {
-    const atEnd = this.atEnd(), now = Date.now(), want: HTMLElement[] = [];
+    const atEnd = this.atEnd(), now = Date.now(), want = this.alarms.cards();
     for (const m of this.members.here()) {
       const card = this.asks.card(m.id);
       if (card) { want.push(card); continue; }
@@ -309,12 +357,15 @@ export class ChatPane {
       }
       want.push(b);
     }
+    for (const m of this.flowAis()) { const card = this.asks.card(m.id); if (card) want.push(card); }
     // only what differs is touched: a word being typed into a card's field stays
     let changed = false;
     want.forEach((e, i) => { if (this.typing.children[i] !== e) { this.typing.insertBefore(e, this.typing.children[i] ?? null); changed = true; } });
     while (this.typing.childElementCount > want.length) { this.typing.lastElementChild!.remove(); changed = true; }
     this.typing.hidden = !want.length;
     if (changed && atEnd) this.scrollEnd();
+    this.showDown();
+    this.asksSoon();
   }
 
   private dots(): HTMLElement { const d = h("span", "chat-dots"); d.append(h("i"), h("i"), h("i")); return d; }
@@ -438,7 +489,7 @@ export class ChatPane {
     if (img.hasAttribute("src")) return;
     // a GIF moves: itself, its box known; so does an image whose thumbnail would not load
     let url = /\.gif$/i.test(file) || img.dataset.whole ? Promise.resolve(file) : thumbFor.get(file);
-    if (!url) { url = this.api.chatThumb(file).catch(() => file); thumbFor.set(file, url); }
+    if (!url) { url = this.api.chatThumb(file, this.id).catch(() => file); thumbFor.set(file, url); }
     void url.then((p) => { if (img.dataset.near && !img.hasAttribute("src")) img.src = fileUrl(p); });
   }
 
@@ -450,6 +501,8 @@ export class ChatPane {
       const line = h("div", "chat-msg from-focus");
       line.append(whoLine(m.text, this.members.list));
       line.title = hhmm(m.at);
+      if (m.alarm) this.alarmLine(line, m.alarm, !!old?.el.classList.contains("open"));
+      if (m.consult) this.consultLine(line, m.consult);
       if (m.help) line.append(firstSteps(this.api, m.help));
       if (old) old.el.replaceWith(line); else this.list.insertBefore(line, before ?? this.typing);
       this.msgs.set(m.n, { m, el: line });
@@ -459,13 +512,15 @@ export class ChatPane {
     const el = h("div", `chat-msg ${m.from === "user" ? "from-user" : `from-ai ${mem ? familyClass(mem) : ""}`}`);
     const meta = h("div", "chat-meta");
     meta.append(mem ? whoEl(mem, "oval") : h("span", "oval", this.who(m.from)), h("span", "chat-n", `#${m.n}`), h("span", "chat-time", hhmm(m.at)));
+    if (m.alarm) { const mark = h("span", "chat-alarm"); mark.innerHTML = CLOCK; mark.append(t("alarm.mark")); meta.append(mark); }
     if (m.ask && m.from !== "user") {
-      el.classList.toggle("asking", this.open(m));
+      el.classList.toggle("asking", this.open.some((x) => x.n === m.n));
       meta.append(h("span", "chat-asks", t("chat.asks")));
     }
     if (m.re != null) {
       const to = this.byN.get(m.re);
       const re = h("span", "chat-re");
+      re.classList.toggle("to-you", m.from !== "user" && to?.from === "user");
       re.append(whoLine(`↪ #${m.re}${to ? " " + this.who(to.from) : ""}`, this.members.list));
       re.addEventListener("click", (e) => { e.stopPropagation(); this.flash(m.re!); });
       meta.appendChild(re);
@@ -473,7 +528,7 @@ export class ChatPane {
     el.append(meta);
     if (m.text) el.appendChild(this.textOf(m.text));
     if (m.images?.length) {
-      const imgs = h("div", "chat-imgs");
+      const imgs = h("div", "chat-imgs"), pack = { title: `${this.who(m.from)} #${m.n}`, rounds: [roundOf(m.images.map((path) => ({ path, name: "", kind: "image" })), 1, m.text)] };
       m.images.forEach((p, i) => {
         const img = document.createElement("img");
         // its final size first, from the image's size and the CSS limits (unknown: the largest box, the picture fit in it)
@@ -486,10 +541,11 @@ export class ChatPane {
         img.addEventListener("error", () => { // a thumbnail gone: the image itself
           if (img.dataset.near && !img.dataset.whole) { img.dataset.whole = "1"; img.src = fileUrl(p); }
         });
-        img.addEventListener("click", (e) => { e.stopPropagation(); this.view(p); });
+        img.addEventListener("click", (e) => { e.stopPropagation(); viewPictures(this.page, pack, p, (f) => this.api.chatThumb(f, this.id)); });
+        pictureMenu(img, () => p);
         // each image has its own copy icon: the picture itself onto the clipboard
         const cell = h("span", "chat-img");
-        const copy = this.copyBtn("chat-img-copy", t("chat.copyImage"), () => this.api.chatCopyImage(p));
+        const copy = copyButton("chat-img-copy", t("chat.copyImage"), () => this.api.chatCopyImage(p));
         cell.append(img, copy);
         imgs.appendChild(cell);
       });
@@ -515,7 +571,7 @@ export class ChatPane {
     // copying the text, and answering a message (an agent's: one's own needs no answer) are their own buttons - a
     // click on the text only selects it (no reply by accident)
     const acts = h("div", "chat-acts");
-    if (m.text) acts.appendChild(this.copyBtn("chat-like chat-copy", t("chat.copyText"), async () => {
+    if (m.text) acts.appendChild(copyButton("chat-like chat-copy", t("chat.copyText"), async () => {
       await navigator.clipboard.writeText(m.text);
       return true;
     }));
@@ -541,24 +597,28 @@ export class ChatPane {
     return el;
   }
 
-  /** A small copy icon; after a copy it says so for a moment. */
-  private copyBtn(cls: string, tip: string, copy: () => Promise<boolean>): HTMLElement {
-    const b = h("button", cls);
-    b.innerHTML = COPY;
-    b.title = tip;
-    let timer: number | undefined;
-    b.addEventListener("click", (e) => {
-      e.stopPropagation();
-      void copy().catch(() => false).then((ok) => {
-        if (!ok) return;
-        b.classList.add("done");
-        b.innerHTML = CHECK;
-        b.appendChild(h("span", "chat-copied", t("chat.copied")));
-        clearTimeout(timer);
-        timer = window.setTimeout(() => { b.classList.remove("done"); b.innerHTML = COPY; }, 1400);
-      });
-    });
-    return b;
+  /** Focus's line that an expert has answered: the way to the whole consultation. */
+  private consultLine(line: HTMLElement, no: number) {
+    const open = h("button", "chat-takeoff", t("cons.open"));
+    open.addEventListener("click", () => this.onConsult?.(no));
+    line.append(" ", open);
+  }
+
+  /** Focus's line of an alarm: one line of its words, the rest at a click; the clock before it, after an AI's own that is still to ring - the person's way to
+   *  take it off. */
+  private alarmLine(line: HTMLElement, aid: string, open: boolean) {
+    const icon = h("span", "alarm-ic");
+    icon.innerHTML = CLOCK;
+    const words = h("button", "chat-alarm-words");
+    words.append(icon, ...Array.from(line.childNodes));
+    words.addEventListener("click", () => { if (!getSelection()?.toString()) line.classList.toggle("open"); });
+    line.classList.add("alarm-line");
+    line.classList.toggle("open", open);
+    line.append(words);
+    if (!this.alarms.get(aid)?.by) return;
+    const off = h("button", "chat-takeoff", t("alarm.takeOff"));
+    off.addEventListener("click", () => void this.api.alarmDel(this.id, aid));
+    line.append(off);
   }
 
   /** A message's text; its board references as chips (kind and text): a click brings the items into view on the board,
@@ -614,7 +674,7 @@ export class ChatPane {
   private flash(n: number) {
     const e = this.reveal(n);
     if (!e) return;
-    e.scrollIntoView({ block: "center", behavior: "smooth" });
+    e.scrollIntoView({ block: e.offsetHeight > this.list.clientHeight ? "start" : "center", behavior: "smooth" });
     e.classList.remove("flash");
     void e.offsetWidth;
     e.classList.add("flash");
@@ -656,23 +716,25 @@ export class ChatPane {
     this.onChange?.();
   }
 
+  private waiting = false;
   private async send() {
-    if (this.preparing.size) { // clips still being prepared: the message goes once they are ready
-      this.say(t("chat.preparing"));
-      await Promise.allSettled([...this.preparing]);
-    }
+    if (this.waiting) return; // it goes already, once all is here
+    this.waiting = true;
+    try {
+      if (this.voice.on && !(await this.voice.finish())) return; // what is being said goes with it
+      if (!(await this.attached.ready())) return; // clips still being prepared: the message goes once they are
+    } finally { this.waiting = false; }
     const text = this.input.value.trim();
-    const images = this.pending.filter((x) => !x.media).map((x) => x.path);
-    const media = this.pending.flatMap((x) => (x.media ? [x.media] : []));
-    if (!text && !images.length && !media.length) return;
-    if (!this.pending.length && (await this.command(text))) return;
+    const files = this.attached.files, images = files.filter((x) => !x.media).map((x) => x.path), media = files.flatMap((x) => (x.media ? [x.media] : []));
+    if (!text && !files.length) return;
+    if (!files.length && (await this.command(text))) return;
     if (this.input.value.trim() !== text) return; // sent meanwhile, or changed
     this.input.value = "";
-    this.pending = [];
     this.back = 0;
-    this.thumbs.replaceChildren();
-    this.thumbs.hidden = true;
-    const re = this.replyTo;
+    this.attached.clear();
+    const to = this.answering && this.members.get(this.answering.from);
+    const re = this.replyTo ?? (to && this.calls(text).names.includes(fullName(to)) ? this.answering!.n : undefined);
+    this.answering = undefined;
     this.setReply(undefined);
     this.onChange?.();
     cfg.firstTime = false;
@@ -699,25 +761,12 @@ export class ChatPane {
   /** Self-test: a message typed and sent. */
   async fillAndSend(text: string, image?: string) {
     this.input.value = text;
-    if (image) this.showImage(image);
+    if (image) this.attached.show(image);
     await this.send();
   }
 
-  /** Files pasted, dropped or picked with the paperclip: images as they are, audio and video prepared for the AIs, any
-   *  other file by its path. */
-  async addFiles(files: File[]) {
-    for (const f of files) {
-      if (f.type.startsWith("image/") || IMAGE_FILE.test(f.name)) await this.addImage(f);
-      else if (/^(audio|video)\//.test(f.type) || MEDIA_FILE.test(f.name)) {
-        const job = this.addClip(f).catch(() => this.say(t("chat.badMedia", { name: f.name })));
-        this.preparing.add(job);
-        void job.finally(() => this.preparing.delete(job));
-      } else {
-        const p = this.api.pathForFile(f);
-        if (p) this.insert(`@${await this.api.mentionPath(this.id, p)} `);
-      }
-    }
-  }
+  /** Files dropped on the tab. */
+  addFiles(files: File[]) { return this.attached.add(files); }
 
   /** A word under the attachments for a while (a clip not taken and why). */
   private say(text: string) {
@@ -727,107 +776,19 @@ export class ChatPane {
     this.noteTimer = window.setTimeout(() => { this.note.hidden = true; }, 9000);
   }
 
-  /** An item waiting in the input: its thumbnail with × (removes it). */
-  private addPending(item: { path: string; el: HTMLElement; media?: ChatMedia }, tip: string) {
-    const x = h("button", "chat-thumb-x", "×");
-    named(x, tip);
-    x.addEventListener("click", () => {
-      this.pending = this.pending.filter((p) => p !== item);
-      item.el.remove();
-      this.thumbs.hidden = !this.pending.length && !this.thumbs.childElementCount;
-    });
-    item.el.appendChild(x);
-    this.pending.push(item);
-  }
-
-  /** An audio or video clip: checked against the limits, its sound made into WAV, a video's frames taken; all saved by
-   *  Focus and sent with the next message (the agents get them with chat_media). Over a limit: a word, nothing kept. */
-  private async addClip(f: File) {
-    const name = f.name || "clip";
-    if (f.size > MAX_BYTES) { this.say(t("chat.tooBig", { name })); return; }
-    const el = h("div", "chat-thumb chat-thumb-clip");
-    const label = h("span", "chat-clip-label", `${name} …`);
-    el.append(label);
-    this.thumbs.appendChild(el);
-    this.thumbs.hidden = false;
-    const drop = (msg?: string) => { el.remove(); this.thumbs.hidden = !this.thumbs.childElementCount; if (msg) this.say(msg); };
-    const url = URL.createObjectURL(f);
-    try {
-      const p = await probe(url);
-      if (!p) { drop(t("chat.badMedia", { name })); return; }
-      const isVideo = p.v.videoWidth > 0 && !f.type.startsWith("audio/");
-      let sec = p.sec;
-      if (sec > (isVideo ? MAX_VIDEO_SEC : MAX_AUDIO_SEC)) {
-        drop(t(isVideo ? "chat.tooLongVideo" : "chat.tooLongAudio", { name, len: mmss(sec) }));
-        return;
-      }
-      const bytes = new Uint8Array(await f.arrayBuffer());
-      let sound: { wav: Uint8Array; sec: number } | undefined;
-      try { sound = await toWav(bytes.slice().buffer); } catch { /* a video without sound */ }
-      if (!isVideo && !sound) { drop(t("chat.badMedia", { name })); return; }
-      if (!sec && sound) sec = sound.sec;
-      if (sec > (isVideo ? MAX_VIDEO_SEC : MAX_AUDIO_SEC)) {
-        drop(t(isVideo ? "chat.tooLongVideo" : "chat.tooLongAudio", { name, len: mmss(sec) }));
-        return;
-      }
-      const frames = isVideo ? await grabFrames(p.v, sec) : [];
-      if (isVideo && !frames.length) { drop(t("chat.badMedia", { name })); return; }
-      p.v.removeAttribute("src");
-      const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1] || f.type.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || (isVideo ? "mp4" : "mp3");
-      const file = await this.api.saveImage(bytes, ext);
-      const audio = sound ? await this.api.saveImage(sound.wav, "wav") : undefined;
-      const shots: string[] = [];
-      for (const b of frames) shots.push(await this.api.saveImage(new Uint8Array(await b.arrayBuffer()), "jpg"));
-      if (!el.isConnected) return; // removed while it was being prepared
-      const media: ChatMedia = { kind: isVideo ? "video" : "audio", file, sec, ...(audio ? { audio } : {}), ...(shots.length ? { frames: shots } : {}) };
-      label.textContent = `${isVideo ? "▶" : "♪"} ${mmss(sec)}`;
-      label.title = name;
-      if (shots[0]) {
-        const img = document.createElement("img");
-        img.src = fileUrl(shots[0]);
-        el.prepend(img);
-      }
-      this.addPending({ path: file, el, media }, t("chat.removeClip"));
-    } catch (e) {
-      drop();
-      throw e;
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  }
-
-  /** A pasted or dropped image: saved by Focus, shown above the input with ×, sent with the next message. */
-  private async addImage(f: File) {
-    const ext = /\.([a-z0-9]+)$/i.exec(f.name)?.[1] || f.type.split("/")[1] || "png";
-    this.showImage(await this.api.saveImage(new Uint8Array(await f.arrayBuffer()), ext));
-  }
-  private showImage(file: string) {
-    const el = h("div", "chat-thumb");
-    const img = document.createElement("img");
-    img.src = fileUrl(file);
-    el.append(img);
-    this.thumbs.appendChild(el);
-    this.thumbs.hidden = false;
-    this.addPending({ path: file, el }, t("chat.removeImage"));
-  }
-
-  /** An image of the chat, large, over this tab (a click or Esc closes it). */
-  private view(p: string) {
-    const back = h("div", "chat-view");
-    const img = document.createElement("img");
-    img.src = fileUrl(p);
-    back.title = t("chat.closeImage");
-    back.appendChild(img);
-    const close = () => { document.removeEventListener("keydown", key, true); back.remove(); };
-    const key = (e: KeyboardEvent) => {
-      if (!back.isConnected) { close(); return; } // its tab is closed
-      if (e.key !== "Escape" || getComputedStyle(back).visibility === "hidden") return;
-      e.preventDefault(); e.stopPropagation(); close();
-    };
-    back.addEventListener("click", close);
-    document.addEventListener("keydown", key, true);
-    this.page.appendChild(back);
-  }
-
   private scrollEnd() { this.ended = true; this.lastTop = Infinity; this.list.scrollTop = this.list.scrollHeight; }
+
+  private showDown() { this.down.classList.toggle("on", !!this.list.offsetParent && (this.till < this.all.length || this.below() > DOWN_FROM)); }
+  private gliding = false;
+  /** The arrow: from far away a leap to the last screen but one, then a glide to the end. */
+  private glideEnd() {
+    const l = this.list, screen = l.clientHeight;
+    if (this.till < this.all.length) { this.drawEnd(); l.scrollTop = 0; }
+    this.lastTop = Infinity;
+    if (still()) { this.scrollEnd(); return; }
+    if (this.below() > screen) l.scrollTop = l.scrollHeight - 2 * screen;
+    this.gliding = true;
+    l.scrollTo({ top: l.scrollHeight, behavior: "smooth" });
+    setTimeout(() => { if (this.gliding) this.scrollEnd(); this.gliding = false; }, GLIDE_MS); // whatever came meanwhile is above the end
+  }
 }

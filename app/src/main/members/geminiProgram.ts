@@ -1,9 +1,8 @@
 // The Antigravity CLI (Google's Gemini): where it is, its conversations, the models it offers, the person's own settings (read only).
-import { execFile } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { log } from "../core/log";
-import { commonBinDirs, findExecutable, home } from "../core/processes";
+import { askProgram, commonBinDirs, findExecutable, home } from "../core/processes";
 import type { CodexModel } from "./codexProgram";
 
 /** agy where its installer puts it (that folder comes into PATH only with the next sign-in to the system), else in PATH. */
@@ -41,9 +40,9 @@ export function geminiModels(): Promise<CodexModel[]> {
   return (modelList ??= new Promise<CodexModel[]>((resolve) => {
     const exe = findGemini();
     if (!exe) { modelList = undefined; resolve([]); return; }
-    execFile(exe, ["models"], { encoding: "utf8", windowsHide: true, timeout: 60_000 }, (err, out) => {
+    askProgram(exe, ["models"], { timeout: 60_000 }, (err, out) => {
       const all = new Map<string, CodexModel>();
-      for (const l of String(out ?? "").split(/\r?\n/)) {
+      for (const l of out.split(/\r?\n/)) {
         const [slug, name] = l.split("\t").map((x) => x.trim());
         if (!name || !/^[\w.-]+$/.test(slug)) continue;
         const effort = new RegExp(`-(${EFFORTS.join("|")})$`).exec(slug)?.[1], id = effort ? slug.slice(0, -effort.length - 1) : slug;

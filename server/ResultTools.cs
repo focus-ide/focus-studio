@@ -36,7 +36,7 @@ public sealed class ResultTools(TabContext ctx)
         var answer = await Raw(hub, op, args, seconds);
         if (answer == null) { Say(hub.NoAnswer(ctx.Tab)); return result; }
         await AddImages(answer, result, Say);
-        await ChatNews.Append(hub, ctx, result);
+        await ChatNews.Append(ctx, result);
         return result;
     }
 
@@ -73,6 +73,18 @@ public sealed class ResultTools(TabContext ctx)
         [Description("Optional: your copy starts with empty storage (localStorage, IndexedDB) of its own; the user's " +
             "and the other AIs' saves stay.")] bool clean = false) =>
         Ask(hub, "open", new JsonObject { ["path"] = path, ["device"] = device, ["clean"] = clean }, 40);
+
+    [McpServerTool(Name = "result_windows"), Description(
+        "Show 1 to 9 pages or files side by side in the result panel, for the user and in every AI's own copy: stages of one model, a scene " +
+        "before and after, versions of a picture, a video, a sound, a text or a table. The mouse, the wheel and the keys go to all windows at once: models turn " +
+        "together, scenes are flown through together (W A S D), pictures are scaled at one place; two windows can also lie under a curtain. Do not write a page for " +
+        "comparing: this is it. Files: .html pages (your own viewer of a scene too), glb gltf fbx obj stl, pictures, videos, sounds, md csv json and code. Pages must be of one kind to move " +
+        "alike; for exactness a page may say where its camera is: window.focusView = { get: () => ({...}), set: (state) => {...} } with plain data; the page under the user's hand is asked each " +
+        "frame, the others are put there.")]
+    public Task<string> ResultWindows(UiHub hub,
+        [Description("The files, absolute or relative to the tab's folder, or local addresses http://127.0.0.1:<port>/..., in the order of the windows.")] string[] files,
+        [Description("Optional: the words over the windows, in the same order, in the user's language: \"before\", \"after\"; without them the files' names.")] string[]? labels = null) =>
+        Ask(hub, "windows", new JsonObject { ["files"] = new JsonArray([.. files.Select(f => (JsonNode?)f)]), ["labels"] = new JsonArray([.. (labels ?? []).Select(f => (JsonNode?)f)]) }, 40);
 
     [McpServerTool(Name = "result_device"), Description(
         "The size of YOUR copy, kept until you change it: shots, frames and taps all use it. The user's pane " +

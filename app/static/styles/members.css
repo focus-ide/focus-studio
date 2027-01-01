@@ -15,25 +15,33 @@
 .fam-gemini.tint-1 { --m-mark: #eaa3ee; --m-line: #bd63c6; --m-base: #1c131d; --m-glow: #5c2562; --m-soft: #2a1f2c; --m-edge: #4e2d53; }
 .fam-gemini.tint-2 { --m-mark: #b4bcf5; --m-line: #7a86dc; --m-base: #14161f; --m-glow: #2e3670; --m-soft: #20222f; --m-edge: #353b60; }
 .fam-gemini.tint-3 { --m-mark: #d9c2e6; --m-line: #a384b8; --m-base: #1a171d; --m-glow: #4a3658; --m-soft: #28232c; --m-edge: #443650; }
-.oval { display: inline-block; max-width: 100%; box-sizing: border-box; padding: 1px 11px 2px; border-radius: 20px; background: var(--m-oval, #55565c); color: #fff;
+.fam-grok { --m-name: #63e0f0; --m-mark: #63e0f0; --m-oval: #0c7f93; --m-line: #22b6cf; --m-base: #0b191e; --m-glow: #0d4f5e; --m-soft: #16282d; --m-edge: #1a4650; }
+.fam-grok.tint-1 { --m-mark: #b4e4ea; --m-line: #6fa9b3; --m-base: #121a1c; --m-glow: #2b4a52; --m-soft: #20292b; --m-edge: #34484d; }
+.fam-grok.tint-2 { --m-mark: #5cc0e0; --m-line: #1f86a8; --m-base: #0b161d; --m-glow: #0b3f57; --m-soft: #15242d; --m-edge: #17394b; }
+.fam-grok.tint-3 { --m-mark: #c9f6ff; --m-line: #4fd3ea; --m-base: #0e1b20; --m-glow: #1b6a7c; --m-soft: #1a2c32; --m-edge: #26545f; }
+/* its middle is the middle of its capital letters, whatever the skin's font: every font has its own room above and below them */
+.oval { --h: 23px; display: inline-block; max-width: 100%; box-sizing: border-box; padding: calc(var(--h) / 2 - .5cap) 11px; text-box: trim-both cap alphabetic; border-radius: 20px; background: var(--m-oval, #55565c); color: #fff;
   font: 600 14px/1.45 var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 /* the mark of an LLM family (src/window/llmIcons.ts) in place of its word: in its own colours, white in an oval */
 .llm { width: 1.3em; height: 1.3em; margin-right: .4em; vertical-align: -.27em; }
-.oval .llm { width: 1.15em; height: 1.15em; vertical-align: -.2em; filter: brightness(0) invert(1); }
+.oval :is(.llm, .aim) { vertical-align: calc(.5cap - .575em); }
+.oval .llm { width: 1.15em; height: 1.15em; filter: brightness(0) invert(1); }
+.oval:has(> .llm, > .aim) { padding-left: 8px; }
 .who { white-space: nowrap; }
 /* an AI under one of several subscriptions (src/window/subs.ts): that one's icon over the mark's lower right corner */
 .aim { position: relative; flex: none; display: inline-block; margin-right: 9px; }
 .aim .llm { display: block; margin: 0; }
 .sub-ic { flex: none; width: 14px; height: 14px; }
 .aim .sub-ic { position: absolute; left: calc(100% - 7px); bottom: -1.5px; pointer-events: none; filter: drop-shadow(0 1px 1.2px var(--sub-shadow, rgba(0, 0, 0, .55))); }
-.who .aim { margin-right: 12px; vertical-align: -.27em; }
+.who .aim { margin-right: 12px; }
+.who:not(.oval) .aim { vertical-align: -.27em; }
 .who .aim .sub-ic { width: 13px; height: 13px; bottom: -2px; }
 /* one small chip per AI: a thin ring in its colour, its family's mark and its name, what it does as an icon (the words are in the hint). Dark
    and empty inside, so that it is not taken for a message. */
-.mem { flex: none; padding: 9px 12px 8px; border-bottom: 1px solid var(--divider); }
-.mem-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mem { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px 8px; border-bottom: 1px solid var(--divider); }
+.mem-row { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .mem-cell { all: unset; flex: 0 1 auto; max-width: 100%; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 7px; border: 1.5px solid var(--m-line); border-radius: 15px; background: var(--field-bg); color: var(--m-mark); cursor: pointer; display: flex; align-items: center; gap: 7px; }
-.mem-cell:hover { background: var(--hover); }
+.mem-cell:hover:not(.quiet *) { background: var(--hover); }
 .mem-cell:focus-visible, .mem-plus:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mem-cell.open { background: var(--m-soft); box-shadow: 0 0 0 2px color-mix(in srgb, var(--m-line) 45%, transparent); }
 /* its family's mark, right of it the name over the model, both from one left edge */
@@ -48,7 +56,11 @@
    new on its screen for a while (.still) - it stands and is dim. */
 .mem-act { flex: none; display: flex; color: var(--text-strong); }
 .mem-act svg { width: 20px; height: 20px; overflow: visible; will-change: transform; }
-.mem-cell.free .mem-act { opacity: .85; }
+.mem-act[hidden] { display: none; }
+.mem-cell.free .mem-act:not(.mem-advice) { opacity: .85; }
+/* it waits for an expert's advice: a click shows the consultation */
+.mem-advice { margin: 0 -2px; padding: 2px; border-radius: 6px; }
+.mem-advice:hover { background: color-mix(in srgb, var(--m-line) 40%, transparent); }
 /* its helpers at work: people and a number, up to two digits. The place is kept when there are none. */
 .mem-team { flex: none; width: 28px; margin-left: -3px; display: flex; align-items: center; gap: 3px; color: var(--text-strong); opacity: 0; transition: opacity .25s; }
 .mem-cell.team .mem-team { opacity: 1; }
@@ -59,6 +71,8 @@
 .mem-cell.paused:not(.busy) .mem-act, .mem-cell.off .mem-act { color: var(--text-mute); }
 .mem-act .a, .mem-act .b { transform-box: view-box; }
 .i-think .a { animation: ia-lit 1.8s ease-in-out infinite; }
+.i-advice .a { animation: ia-lit 1.8s ease-in-out infinite; }
+.i-advice .b { animation-delay: .3s; } .i-advice .c { animation-delay: .6s; }
 .i-git .a { animation: ia-glow 2.4s ease-in-out infinite; }
 .i-think .b { animation-delay: .3s; } .i-think .c { animation-delay: .6s; }
 .i-git .b { animation-delay: .5s; } .i-git .c { animation-delay: 1s; }
@@ -144,6 +158,7 @@
 .lim-hint em { font-style: normal; color: var(--text-dim); }
 .views-menu.mem-menu { z-index: 1000; max-width: min(480px, 92vw); max-height: 80vh; font: 13px var(--font-ui); }
 .mem-menu-rows { display: flex; flex-direction: column; gap: 2px; }
+.pic-under { position: fixed; inset: 0; z-index: -1; }
 .mem-menu-head { padding: 2px 4px 6px; margin-bottom: 3px; border-bottom: 1px solid var(--divider); }
 .mem-menu-rows button { padding: 6px 12px; }
 .mem-menu-rows button:disabled { opacity: .45; pointer-events: none; }

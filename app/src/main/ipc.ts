@@ -1,20 +1,25 @@
 // Every call the window may make (preload.ts names them), registered before its page is loaded. Each subject registers its own.
 import { registerBoardIpc } from "./board/board";
+import { registerBoardHand } from "./board/boardHand";
+import { registerAlarmsIpc } from "./chat/alarms";
 import { registerCallIpc } from "./chat/callPerson";
 import { registerDeliveryIpc } from "./chat/chatDelivery";
 import { registerChatImageIpc } from "./chat/chatImages";
-import { registerChatMediaIpc } from "./chat/chatMedia";
 import { registerChatIpc } from "./chat/chatMessages";
 import { registerChatPauseIpc } from "./chat/chatReading";
 import { registerSettingsIpc } from "./core/settings";
 import { registerLanguageIpc } from "./core/strings";
 import { registerUpdateIpc } from "./core/updates";
+import { registerExpertsIpc } from "./experts/expertIpc";
+import { registerFlowIpc } from "./flow/flowIpc";
 import { registerFetchIpc } from "./git/gitFetch";
 import { registerGitPanelIpc } from "./git/gitPanel";
 import { registerJumpIpc } from "./git/jump";
+import { registerWaitIpc } from "./git/moveWaits";
 import { registerBranchIpc } from "./git/reviewBranch";
 import { registerVersionsIpc } from "./git/tabVersions";
 import { registerAutopauseIpc } from "./members/autopause";
+import { registerClaudeModelsIpc } from "./members/claudeModels";
 import { registerModelIpc } from "./members/codexProgram";
 import { registerLimitsIpc } from "./members/limits";
 import { registerMemberIpc } from "./members/memberIpc";
@@ -35,6 +40,8 @@ import { registerTabIpc } from "./tabs/openTab";
 import { registerTitleIpc } from "./tabs/tabTitle";
 import { registerTransferIpc } from "./tabs/tabTransfer";
 import { registerTeamsIpc } from "./tabs/teams";
+import { registerTemplateIpc } from "./tabs/templates";
+import { registerVoiceIpc } from "./voice/voice";
 import { registerGuideIpc } from "./window/guide";
 import { registerWindowIpc } from "./window/mainWindow";
 import { registerSkinsIpc } from "./window/skinStore";
@@ -57,21 +64,27 @@ export function registerIpc(project: string | undefined) {
   registerEarlierTabsIpc();
   registerTransferIpc();
   registerTeamsIpc();
+  registerTemplateIpc();
+  registerFlowIpc();
+  registerExpertsIpc();
   registerVersionsIpc();
 
   registerMemberIpc();
   registerModelIpc();
+  registerClaudeModelsIpc();
   registerSubsIpc();
   registerLimitsIpc();
   registerAutopauseIpc();
 
   registerChatIpc();
   registerChatImageIpc();
-  registerChatMediaIpc();
   registerChatPauseIpc();
+  registerAlarmsIpc();
   registerDeliveryIpc();
+  registerVoiceIpc();
 
   registerBoardIpc();
+  registerBoardHand();
   registerResultIpc();
   registerGrabKeyIpc();
   registerResultToolsIpc();
@@ -86,6 +99,7 @@ export function registerIpc(project: string | undefined) {
   registerGitPanelIpc();
   registerFetchIpc();
   registerJumpIpc();
+  registerWaitIpc();
   registerBranchIpc();
 
   registerReportIpc();

@@ -2,20 +2,24 @@
 import * as fs from "fs";
 import * as path from "path";
 import type { MemberKind } from "../../tabTypes";
+import { tabState } from "../chat/chatState";
 import { guideDir } from "../core/paths";
 import { versionsOn } from "../core/settings";
+import { expertWords } from "../experts/expertCalls";
 import { placeLine } from "../tabs/tabPlace";
 import { fullName, type Member, othersOf } from "../tabs/tabs";
+import { templateWords } from "../tabs/templates";
 
 /** An AI's mark in its rules: Codex's session file is known by it. */
 export const memberMark = (m: Member) => `[focus ${m.tab.id}/${m.id}]`;
 
-const KIND_NAME: Record<MemberKind, string> = { claude: "Claude (Anthropic, Claude Code)", codex: "ChatGPT (OpenAI, Codex)", gemini: "Gemini (Google, Antigravity CLI)" };
+const KIND_NAME: Record<MemberKind, string> = { claude: "Claude (Anthropic, Claude Code)", codex: "ChatGPT (OpenAI, Codex)", gemini: "Gemini (Google, Antigravity CLI)", grok: "Grok (xAI, Grok Build)" };
 
 /** What an AI is told at its start: who is here, the chat, where the work is, Focus's tools. The steps of a review come
  *  with review_branch's answer, a project's own rules with the answer that opens it. */
 export function rulesFor(m: Member, goesOn: boolean): string {
-  const t = m.tab, claude = m.kind === "claude", gemini = m.kind === "gemini", others = othersOf(t.id, m.id), guide = path.join(guideDir(), "FOCUS_GUIDE.md");
+  if (m.worker) return m.worker.rules;
+  const t = m.tab, claude = m.kind === "claude", gemini = m.kind === "gemini", grok = m.kind === "grok", others = othersOf(t.id, m.id), guide = path.join(guideDir(), "FOCUS_GUIDE.md");
   const list = others.map((x) => `${fullName(x)} - ${KIND_NAME[x.kind]}`).join("; ");
   return [
     `${memberMark(m)} You work in Focus: a tab where the user (a developer) and one or several AIs share one chat. You are ` +
@@ -27,6 +31,8 @@ export function rulesFor(m: Member, goesOn: boolean): string {
       : gemini ? " Focus's tools are those of the MCP server focus_focus, below by their short names: chat_post and " +
         "chat_history are among your own tools as mcp_focus_focus_<name>, the rest go with call_mcp_tool. What you answer in the terminal " +
         "reaches nobody: answer with chat_post."
+      : grok ? " Focus's tools are those of the MCP server focus, below by their short names: they are called focus__<name> (focus__chat_post), the namespace " +
+        "to look them up in is focus. What you answer in the terminal reaches nobody: answer with chat_post. Do not ask with a tool of your own: ask in the chat."
         : " Focus's tools are those of the 'focus' MCP server."),
     "CHAT: the chat is the ONLY channel between you, the other AIs and the user - nobody reads your terminal, it is your " +
     "workbench. Post with chat_post (reply_to = the number of the message you answer). " +
@@ -54,15 +60,19 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "that tab's AI, not from the user: do the work it asks for, whatever needs the user's yes still asks the user, and " +
     "answer it with send_to_tab only if it asks for a report.",
     "QUESTIONS: ask the user in the chat, not in a menu of your terminal. When you cannot go on without the answer, post with " +
-    "needs_user=true: Focus calls the user (it also pauses their video). QUIET: a message only for the record ('saved', 'put X on " +
-    "the board') goes with quiet=true: shown, but it wakes nobody. CALLING: call_user rings the user with a system notification - only " +
+    "needs_user=true: Focus calls the user (it also pauses their video) and keeps the question in sight until it is answered. Never " +
+    "end a turn waiting for the user with the question only in your terminal or in a message without needs_user: they look at the " +
+    "chat and would not know that you wait. QUIET: a message only for the record ('saved', 'put X on the board') goes with quiet=true: shown, but it wakes nobody. CALLING: call_user rings the user with a system notification - only " +
     "when they asked to be called ('call me when it is done'), once for each such request, after the result is in the chat; of " +
     "several AIs on one task the one that finishes it calls.",
     "PAUSES: the user may disconnect you from the chat for a while: you keep working, but nothing of the chat reaches you; when " +
     "you are connected again, a line names the messages you missed. Focus's autopause does the same when your account's usage " +
     "limits run low: it tells you to finish your step and end your turn, may stop your turn, and connects you again when " +
-    "they renew. Before the limits or the time run out, update the summary and post what is done and what is left. The " +
+    "they renew. A line '[Focus alarm] ...' says that the user's alarm pauses you in 2 minutes: finish your step and end your turn. Before the limits or the time run out, update the summary and post what is done and what is left. The " +
     "user's likes and dislikes of your messages come as a line - a signal to keep or change course.",
+    "ALARMS: when there is something to look at later (a long build, a download, a service to come back), do not wait or sleep: " +
+    "set_alarm(minutes, text) and end your turn - the text wakes you in the chat then. A message of the user marked 'by an alarm " +
+    "the user set earlier' is the user's word as any other; they wrote it before, so look at what has changed since.",
     "IMAGES: attach image files to chat_post (images = file paths, or '#54/2' = the 2nd image of message #54) to show a frame, " +
     "a screenshot, a sketch instead of describing it. Images in the chat are listed after a message's text as '[images: " +
     "<paths>]'; chat_media(n) shows those of message #n - look at them before you answer about them. Those files are the " +
@@ -71,6 +81,7 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     (claude ? "a video's frames (about one per second, a page at a time). You cannot hear: a ChatGPT or a Gemini in the tab can, ask it what is said."
       : gemini ? "a video's frames (about one per second, a page at a time) and the clip's file: read_file opens the audio or the video itself, with its " +
         "sound. Claude cannot hear: tell it what is said when that matters."
+      : grok ? "a video's frames (about one per second, a page at a time). You cannot hear: a ChatGPT or a Gemini in the tab can, ask it what is said."
       : "it to you: you hear the audio, a video comes as its frames (about one per second) and its sound. Claude cannot hear: " +
         "tell it what is said when that matters."),
     "TOGETHER: when there are several of you and the user gives a task, agree in the chat on who does what, in a line or two; " +
@@ -115,14 +126,15 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "FRAMES: next to the chat is your half of the tab, shared by all its AIs. It shows one of the ready sets, and you choose " +
     "the one that helps the user follow the work: frames_set(set) with git (the branch, its changes and commits), code (git " +
     "and the code map), code_result (git, the map and the task's page), result, board, board_result, map_board (the map and the " +
-    "board: to explain how code works), none. The tools that show something switch to a set that has its frame by themselves. " +
-    "A line 'Frames now: ...' tells you what is there. A set the user has chosen themself stays: propose another in the " +
-    "chat, and set it with user_agreed=true once they say yes. YouTube is in every set, folded into a bar until somebody " +
+    "board: to explain how code works), workflow, workflow_result (the scheme and the page), none. When the user says where each frame is to stand, " +
+    "lay them out yourself with a line in place of the set's name: frames_set(\"git 25 | workflow / board 30\"): | side by side, / under it, brackets for a group, numbers for percents. The tools that show something switch to a set that has its frame by themselves. " +
+    "A line 'Frames now: ...' tells you what is there. The user has no other way to a frame than to ask for it " +
+    "in the chat: set what they ask for, and keep it while they need it. YouTube is in every set, folded into a bar until somebody " +
     "opens it: when everything is discussed and a long piece of work begins, open it for the user (youtube_open; without a " +
     "link: what they watched last): they watch while you work, and it pauses itself when somebody needs them; youtube_pause, " +
     "youtube_play, youtube_fold when they ask.",
     "MAP: a live map of code. " +
-    (claude || gemini ? "Your file edits appear on it by themselves; after a code edit call annotate_change once for the edited place: why = one " +
+    (claude || gemini || grok ? "Your file edits appear on it by themselves; after a code edit call annotate_change once for the edited place: why = one " +
       "short phrase in the user's language; marks = only names from the Focus marks list (default Network, CPU, GPU) that the " +
       "change really affects. " : "Your file edits are not recorded on it by themselves: show your work with map_show_git. ") +
     "Use it to SHOW code: what you are going to change (map_show_proposed, the file stays untouched), any piece of code " +
@@ -150,10 +162,24 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "board_shot shows it - look before you build on what is there. One frame per topic, short texts. The view is the user's: " +
     "board_view only when you want to show them a place. A board call answered 'queued' is done once: never repeat it. A " +
     "reference in a message like [board: image «cat.png» #i7] or [доска: рамка «План» #f2 #c4] names items (the ids after " + // i18n-ignore: the reference as a Russian chat writes it
-    "#): look at them with board_shot(ids), never ask for the picture; the same form in your message shows the user a chip.",
+    "#): look at them with board_shot(ids), never ask for the picture; the same form in your message shows the user a chip. Those at work in a workflow do not see the board: the same reference in the words you hand them (workflow_start, workflow_tell, workflow_answer) brings them that very item as a file.",
+    "WORKFLOW: a workflow is a scheme, a file <name>.ts, in which AIs made for the work and the user hand " +
+    "parcels to each other: one draws, another checks, the user decides. When the user names one, or their task plainly is such " +
+    "rounds of work, say in a line which scheme, what it makes, which AIs work in it (they spend the user's limits) and what you still " +
+    "need. Start it (workflow_start) only when the user asked for it or said yes, and only with everything its input asks for: ask for what is " +
+    "missing, never make it up. To write or change a scheme read the help first: workflow_open without a name says where it is, which schemes there are " +
+    "(the ready ones are there to copy from) and where a new one goes. Call workflow_open after each edit and workflow_try before its first run. While a run goes on do not do its participants' work yourself.",
+    "PRECISE TOOLS: Focus brings along tools that measure what nobody sees surely and make what has to come out the same every time (tool_help lists them, tool_help(name) tells what can be " +
+    "turned on, off and set, tool_run runs one). Look there before you write a check of your own, and put the ones that matter into the schemes you write, as squares without an AI. The numbers of the whole project go into focus-tools.json in its folder.",
+    "MICROSKILLS: Focus brings along short instructions in a craft: some for the one who leads a work of that kind (its stages, whom to seat, which microskill to give to whom), the others for those who make and check. When you get a task, look " +
+    "first whether there is one for leading such work: microskill_help() lists them, a line each. If so, read it (microskill_help(name)) before you write the scheme. The others you hand to the participants, each what its work needs: " +
+    ".does(\"...\", { microskills: [\"name\"] }) - Focus puts the whole text into their calls and the user sees them on the scheme; you need not read them, the line about each says what it is for.",
+    ...[expertWords()].filter(Boolean),
+    "TEMPLATES: a template is what a tab begins with: which frames stand where, a workflow, the AIs and the words to them; the user picks one with \"+\" -> \"Templates\". " +
+    "template_save(name, about, words) keeps this tab as one, at the user's word only." + templateWords(tabState(m.tab.id)),
     "OTHER TABS: open_chat opens a new tab whose chat starts with your message, send_to_tab writes into another tab's chat - only " +
     "when the user wants work done in other tabs.",
-    "MORE AIs: add_ai brings other AIs (claude, codex, gemini) into this chat, open_chat with kinds seats several in a new tab - only " +
+    "MORE AIs: add_ai brings other AIs (claude, codex, gemini, grok) into this chat, open_chat with kinds seats several in a new tab - only " +
     "at the user's word: they asked, or said yes to your question in the chat. Their word passed on by another AI, tab or session " +
     "counts when it says the user wants it. Never on your own: propose who and why, and wait. Then give each its part by name.",
     reportPrompt,

@@ -3,6 +3,7 @@
 import { app, ipcMain } from "electron";
 import * as fs from "fs";
 import * as path from "path";
+import { win } from "./appState";
 import { log } from "./log";
 import { appRoot } from "./paths";
 import { loadSettings, saveSettings } from "./settings";
@@ -43,5 +44,14 @@ export const uiLang = () => loadStrings()._lang;
 
 export function registerLanguageIpc() {
   ipcMain.handle("lang-get", () => ({ chosen: loadSettings().lang ?? "system", active: uiLang() }));
-  ipcMain.handle("lang-set", (_e, v: string) => saveSettings({ lang: v }));
+  // Another language: the page is loaded again and asks for its texts anew. The tabs and their AIs live in this process and
+  // go on; the page gives its list of tabs and the drafts as it goes, as at a close.
+  ipcMain.handle("lang-set", (_e, v: string) => {
+    const before = uiLang();
+    saveSettings({ lang: v });
+    stringsCache = undefined;
+    if (uiLang() === before) return false;
+    win?.webContents.reload();
+    return true;
+  });
 }

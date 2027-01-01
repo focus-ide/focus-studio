@@ -2,18 +2,28 @@
 import { ipcMain } from "electron";
 import * as fs from "fs";
 import * as path from "path";
-import { saveTabState, tabState } from "../chat/chatState";
+import { saveTabState, tabState, type TabState } from "../chat/chatState";
 import { win } from "../core/appState";
 import { tr } from "../core/strings";
 import * as Versions from "../git/versions";
 import { versionsHost } from "../git/tabVersions";
 import { projectName } from "../projects/projects";
 import { tabFolderOf, tabDataDir } from "./tabFolders";
-import { type Tab, TAB_GONE, tabs } from "./tabs";
+import { type Place, type Tab, TAB_GONE, tabs } from "./tabs";
 
-/** What the tab is called: the task's name, else where it looks. */
-export const titleOf = (t: Tab): string => tabState(t.id).title || (t.review ? tr("main.reviewTitle", { branch: t.reviewBranch ?? "" }) : t.branch)
-  || (t.repo ? projectName(t.repo) : tr("main.newTab"));
+/** By its template or workflow, and what it is about there: several tabs may have the same. */
+function begunAs(st: TabState): string | undefined {
+  const { template, flow } = st, from = template !== undefined ? template || tr("template.newTitle") : flow, about = (flow && st.flowTask) || firstWords(st);
+  return !from ? undefined : about ? `${from}: ${about}` : template === undefined ? `Workflow: ${from}` : from;
+}
+const firstWords = (st: TabState | undefined) => titleFromText(st?.msgs.find((m) => m.from === "user")?.text ?? "");
+/** What a tab is called, open or closed, wherever it is named: the task's name, else its template or workflow with what it is about, else its first words, and only then where it looks. "": there is nothing to call it by. */
+export const nameOf = (st: TabState | undefined, at: Partial<Place> = st?.place ?? {}): string => st?.title || (at.review ? tr("main.reviewTitle", { branch: at.reviewBranch ?? "" }) : "")
+  || (st && begunAs(st)) || firstWords(st) || at.branch || (at.repo ? projectName(at.repo) : "");
+/** The same of an open one. */
+export const titleOf = (t: Tab): string => nameOf(tabState(t.id), t) || tr("main.newTab");
+/** The window hears what the tab is called now. */
+export const tellTitle = (t: Tab) => win?.webContents.send("tab-title", t.id, titleOf(t));
 
 /** The task's name on its tab (and in the list of earlier tabs). */
 export function setTabTitle(id: string, text: string, fromWindow = false): string {

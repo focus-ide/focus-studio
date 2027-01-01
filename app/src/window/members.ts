@@ -8,14 +8,14 @@ import { lang, t } from "./i18n.js";
 import { familyName, KINDS, whoEl, whoLine } from "./llmIcons.js";
 import { aiItems, startChoices } from "./pickAi.js";
 import { confirmYesNo, showError } from "./confirmDialogs.js";
-import { claudeModels, claudeModelName, niceSlug, CLAUDE_EFFORTS, type CodexModel } from "./models.js";
+import { claudeModelName, families, modelIn, niceSlug, type CodexModel } from "./models.js";
 import { h } from "./helpers.js";
 import { aiKey, aiMark, picksOf, subLine, subOf, subWord } from "./subs.js";
 
 /** Shades a family's messages take in turn (styles/members.css .fam-<kind>.tint-N). */
 const TINTS = 4;
 /** The words that add an AI. */
-const ADD: Record<MemberKind, string> = { claude: "member.addClaude", codex: "member.addCodex", gemini: "member.addGemini" };
+const ADD: Record<MemberKind, string> = { claude: "member.addClaude", codex: "member.addCodex", gemini: "member.addGemini", grok: "member.addGrok" };
 /** A question's words in a hint, at most. */
 const HINT_MAX = 240;
 
@@ -38,6 +38,7 @@ const ICON: Record<string, string> = {
   chat: '<path d="M4.5 4.5h15a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H11l-4.5 4v-4h-2A1.5 1.5 0 0 1 3 15V6a1.5 1.5 0 0 1 1.5-1.5z"/><path class="a" d="M7.5 9h9"/><path class="b" d="M7.5 12.3h5.5"/>',
   free: '<path class="a" d="M2.8 15.8h4.4l-4.4 5h4.4"/><path class="a b" d="M8.6 9.6h5l-5 5.7h5"/><path class="a c" d="M15 2.6h6l-6 6.8h6"/>',
   wait: '<circle cx="12" cy="12" r="8.7"/><g class="a"><path d="M9.3 9.6a2.7 2.7 0 1 1 4 2.4c-.9.5-1.3 1-1.3 2"/><path d="M12 16.9h.01" stroke-width="2.3"/></g>',
+  advice: '<path d="M8.6 7V5.6a1.9 1.9 0 0 1 1.9-1.9h8.6a1.9 1.9 0 0 1 1.9 1.9v5.3a1.9 1.9 0 0 1-1.9 1.9h-.5"/><path d="M4.9 8.8h9a1.9 1.9 0 0 1 1.9 1.9v4.6a1.9 1.9 0 0 1-1.9 1.9H9.2L6 20.2v-3H4.9A1.9 1.9 0 0 1 3 15.3v-4.6a1.9 1.9 0 0 1 1.9-1.9z"/><g stroke-width="2.1"><path class="a" d="M6.5 13h.01"/><path class="a b" d="M9.4 13h.01"/><path class="a c" d="M12.3 13h.01"/></g>',
   pause: '<path d="M8.5 5v14M15.5 5v14" stroke-width="2.6"/>',
   off: '<path d="M12 3.5v8M7.3 6.3a7.5 7.5 0 1 0 9.4 0"/>',
 };
@@ -68,6 +69,7 @@ export function doingText(st: MemberState | undefined, waits: boolean, ran: bool
   return t("member.free");
 }
 
+const up = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
 /** The icon of the same. */
 function doingIcon(st: MemberState | undefined, waits: boolean, paused: boolean): string {
   if (!st?.running) return "off";
@@ -77,25 +79,27 @@ function doingIcon(st: MemberState | undefined, waits: boolean, paused: boolean)
 }
 
 /** A moment (ms): the time today, else the day and the time. */
-function clock(ms: number): string {
+export function clock(ms: number): string {
   const d = new Date(ms);
   return d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5)
     : d.toLocaleString(lang(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 /** A small window of words at an element while the mouse is on it: under it, or above it where there is no room. */
-let hintEl: HTMLElement | undefined;
+let hintEl: HTMLElement | undefined, hintLook = 0;
 function hint(el: HTMLElement, fill: (box: HTMLElement) => void, cls = "") {
   const show = () => {
-    hintEl?.remove();
+    hide();
+    if (el.closest(".quiet")) return;
     const box = (hintEl = h("div", `hint ${cls}`.trim()));
     fill(box);
     document.body.append(box); // over everything, the video too; the window wears the shown tab's skin
     const r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
     box.style.left = `${Math.max(4, Math.min(r.left, innerWidth - b.width - 4))}px`;
     box.style.top = `${r.bottom + 6 + b.height > innerHeight ? r.top - b.height - 6 : r.bottom + 6}px`;
+    hintLook = window.setInterval(() => { if (!el.isConnected || !el.offsetParent) hide(); }, 250); // drawn anew or its tab left: no "mouseleave" comes
   };
-  const hide = () => { if (!hintEl) return; hintEl.remove(); hintEl = undefined; };
+  const hide = () => { window.clearInterval(hintLook); hintEl?.remove(); hintEl = undefined; };
   el.addEventListener("mouseenter", show);
   el.addEventListener("mouseleave", hide);
   el.addEventListener("mousedown", hide);
@@ -154,7 +158,7 @@ function limWin(w: LimitWin, len: number): HTMLElement {
 }
 const heat = (pct: number) => (pct >= LIM_HOT ? " hot" : pct >= LIM_WARM ? " warm" : "");
 
-/** The accounts' limits, for each account (a kind's subscription) that has AIs in the tab: its mark and a short meter per window,
+/** The accounts' limits, for each account (a kind's subscription) that has AIs in the tab, its workflow included: its mark and a short meter per window,
  *  the 5 hours over the week (an account without the first has the second only). The percents and the moments they renew are in the
  *  hint. */
 export function limitLines(l: AllLimits, here: AiPick[]): HTMLElement[] {
@@ -213,14 +217,20 @@ export function itemButton(it: MenuItem): HTMLButtonElement {
   b.disabled = !!it.off;
   return b;
 }
-let openPopup: (() => void) | undefined;
+let openPopup: (() => void) | undefined, side: HTMLElement | undefined;
+const closeSide = () => { side?.remove(); side = undefined; };
 /** A small menu at (x, y); closes on Esc, a press outside it, or an item's click. */
 export function popup(x: number, y: number, build: (close: () => void) => HTMLElement, cls = ""): () => void {
   openPopup?.();
   const el = h("div", `views-menu mem-menu ${cls}`.trim());
-  const off = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === "Escape" : !el.contains(e.target as Node)) close(); };
+  const off = (e: Event) => {
+    if (e instanceof KeyboardEvent ? e.key !== "Escape" : el.contains(e.target as Node) || side?.contains(e.target as Node)) return;
+    if (e instanceof KeyboardEvent) e.stopPropagation(); // the window it was opened from stays
+    close();
+  };
   const close = () => {
     if (openPopup === close) openPopup = undefined;
+    closeSide();
     el.remove();
     document.removeEventListener("pointerdown", off, true);
     document.removeEventListener("keydown", off, true);
@@ -232,6 +242,33 @@ export function popup(x: number, y: number, build: (close: () => void) => HTMLEl
   document.addEventListener("pointerdown", off, true);
   document.addEventListener("keydown", off, true);
   return close;
+}
+/** A menu that comes out beside a row of the open one, by the mouse over it or a click; another row of that menu takes it away. */
+export function sideMenu(row: HTMLElement, build: () => HTMLElement, cls = "") {
+  let timer = 0;
+  const show = () => {
+    clearTimeout(timer);
+    const menu = row.closest<HTMLElement>(".mem-menu");
+    if (!menu || row.classList.contains("out")) return;
+    closeSide();
+    const el = side = h("div", `views-menu mem-menu ${cls}`.trim());
+    el.append(build());
+    document.body.append(el);
+    row.classList.add("out");
+    const at = menu.getBoundingClientRect(), left = at.right + 2 + el.offsetWidth > innerWidth - 4 ? at.left - el.offsetWidth - 2 : at.right + 2;
+    clamp(el, left, row.getBoundingClientRect().top - 5);
+    const away = (e: Event) => {
+      const over = (e.target as Element).closest?.("button");
+      if (side === el && (!over || over === row)) return;
+      menu.removeEventListener("pointerover", away);
+      row.classList.remove("out");
+      if (side === el) closeSide();
+    };
+    menu.addEventListener("pointerover", away);
+  };
+  row.addEventListener("click", show);
+  row.addEventListener("pointerenter", () => { timer = window.setTimeout(show, 120); });
+  row.addEventListener("pointerleave", () => clearTimeout(timer));
 }
 /** The rows of such a menu. */
 export function menuRows(items: MenuItem[], close: () => void): HTMLElement {
@@ -250,11 +287,64 @@ export function menuRows(items: MenuItem[], close: () => void): HTMLElement {
 }
 
 const asking: Record<string, Promise<CodexModel[]> | undefined> = {};
-/** The models of ChatGPT or Gemini, asked of its program once per run for each subscription (again after an empty answer). */
-function askModels(api: FocusApi, ai: AiPick): Promise<CodexModel[]> {
+/** The models an AI's program offers. Those of the others are asked of it once per run for each subscription (again after an
+ *  empty answer); Claude's each time: main keeps them for a while, as Claude Code updates itself while Focus is open. */
+export function askModels(api: FocusApi, ai: AiPick): Promise<CodexModel[]> {
   const key = aiKey(ai), none = (): CodexModel[] => { delete asking[key]; return []; };
-  return (asking[key] ??= (ai.kind === "codex" ? api.codexModels(ai.sub) : api.geminiModels()).then((l) => (l.length ? l : none()), none));
+  if (ai.kind === "claude") return (asking[key] ??= api.claudeModels(ai.sub).catch(none).finally(() => { delete asking[key]; }));
+  return (asking[key] ??= (ai.kind === "codex" ? api.codexModels(ai.sub) : ai.kind === "grok" ? api.grokModels() : api.geminiModels()).then((l) => (l.length ? l : none()), none));
 }
+/** An expert's "the best model there is now" (expertTypes.ts), and which of the list it is: Claude's alias, else the first one. */
+export const STRONGEST = "strongest";
+export const strongest = (list: CodexModel[]) => list.find((x) => x.slug === "opus") ?? list[0];
+
+/** The models by full name with the version (Claude's a row per family), then the effort levels the chosen one has. best: "the best one" can be
+ *  chosen too; load tells whether the list is another one now. */
+export function modelMenu(o: { kind: MemberKind; best?: true; list: () => CodexModel[]; asks: () => boolean; load: () => Promise<boolean>;
+  now: () => { model: string; effort: string } | undefined; apply: (model: string, effort: string) => void; close: () => void }): HTMLElement {
+  const box = h("div", "mdl-box");
+  let picked: string | undefined;
+  const button = (text: string, on: boolean, click: () => void) => {
+    const b = h("button", on ? "on" : "", text);
+    b.addEventListener("click", click);
+    return b;
+  };
+  const fill = () => {
+    const cur = o.now(), model = picked ?? cur?.model, all = o.list(), top = !!o.best && model === STRONGEST, x = top ? strongest(all) : modelIn(all, model);
+    box.replaceChildren(h("div", "hd", t("strip.model")));
+    // a model chosen: switched to at once with the effort it had (or the model's own default when it lacks it); the
+    // menu stays open for the effort
+    const pick = (id: string, has: string[], d?: string) => {
+      const e = cur?.effort && has.includes(cur.effort) ? cur.effort : d && has.includes(d) ? d : has.includes("high") ? "high" : has[0] ?? (o.kind === "claude" ? "auto" : "");
+      if (!e) return;
+      o.apply(id, e);
+      picked = id;
+      fill();
+    };
+    if (o.best) {
+      const r = h("div", "row"), s = strongest(all);
+      r.append(button(t("exp.strongest"), top, () => pick(STRONGEST, s?.efforts ?? [cur?.effort || "high"], s?.def)));
+      box.append(r);
+    }
+    if (!all.length) box.append(h("div", "mdl-none", t(o.asks() ? "member.modelsLoading" : "member.modelsNone")));
+    for (const list of o.kind === "claude" ? families(all) : [all]) {
+      const r = h("div", "row");
+      for (const y of list) r.append(button(y.name, !top && y === x, () => pick(y.slug, y.efforts, y.def)));
+      box.append(r);
+    }
+    const efforts = x?.efforts ?? (cur?.effort ? [cur.effort] : []);
+    if (!efforts.length || !model) return;
+    box.append(h("div", "hd", t("strip.effort")));
+    const r = h("div", "row"), effort = cur && (cur.model === model || x && modelIn(all, cur.model) === x) ? cur.effort : x?.def;
+    for (const e of efforts) r.append(button(e, e === effort, () => { o.apply(model, e); o.close(); }));
+    box.append(r);
+  };
+  const had = o.list().length;
+  if (o.kind === "claude" || !had) void o.load().then((other) => { if (box.isConnected && (other || !had)) fill(); });
+  fill();
+  return box;
+}
+
 /** No hint of the mark's own: what it stands in has one. */
 function untitled(mark: HTMLElement) { mark.title = ""; mark.querySelectorAll<HTMLElement>("[title]").forEach((x) => { x.title = ""; }); }
 
@@ -273,10 +363,12 @@ export class Members {
   private holds: AutoHolds = {};
   private picks: Record<string, { model: string; effort: string } | undefined> = {};
   private limits: AllLimits = {};
+  /** The accounts of the AIs of the tab's workflow: their limits stand in the same row. */
+  private flow: { ai: AiPick; on: boolean }[] = [];
   private readonly models = new Map<string, CodexModel[]>(); // by the account (aiKey)
   /** /compact asked for while the AI worked: typed in when it is free. */
   private readonly compactNext = new Set<string>();
-  private readonly cells = new Map<string, { el: HTMLElement; mark: HTMLElement; icon?: string; name: HTMLElement; model: HTMLElement; upd: HTMLElement; act: HTMLElement; team: HTMLElement; k: string; text: string }>();
+  private readonly cells = new Map<string, { el: HTMLElement; mark: HTMLElement; icon?: string; name: HTMLElement; model: HTMLElement; upd: HTMLElement; act: HTMLElement; advice: HTMLElement; team: HTMLElement; k: string; text: string }>();
   private open?: string;
   /** At work, but nothing new came to its screen for STILL_MS. */
   private readonly still = new Set<string>();
@@ -292,6 +384,11 @@ export class Members {
   waits: (mid: string) => boolean = () => false;
   /** Asked the person something in the chat and has no answer yet (chatPane.ts). */
   asked: (mid: string) => boolean = () => false;
+  /** The expert whose advice it waits for (consults.ts). */
+  advice: (mid: string) => string | undefined = () => undefined;
+  /** It has asked experts here; a click on the sign of it, or its menu, shows that. */
+  advised: (mid: string) => boolean = () => false;
+  onAdvice?: (mid: string) => void;
   /** The words of the question it waits with. */
   question: (mid: string) => string | undefined = () => undefined;
 
@@ -343,6 +440,11 @@ export class Members {
   setPaused(p: Record<string, boolean> | undefined) { this.paused = p ?? {}; this.draw(); }
   setHolds(a: AutoHolds | undefined) { this.holds = a ?? {}; this.draw(); }
   setLimits(l: AllLimits | null | undefined) { this.limits = l ?? {}; this.drawLimits(); }
+  setFlow(list: { ai: AiPick; on: boolean }[]) {
+    const keys = (l: { ai: AiPick }[]) => l.map((x) => aiKey(x.ai)).join(), same = keys(this.flow) === keys(list);
+    this.flow = list;
+    if (same) this.greyLimits(); else this.drawLimits();
+  }
   /** A subscription got another name or icon, one came or went. */
   subsChanged() { this.draw(); this.drawLimits(); }
   /** Whose console is open: its cell gets a frame. */
@@ -366,12 +468,17 @@ export class Members {
         // its program has an update that starts with its next run: a mark after the name
         const upd = h("i", "mem-upd", "↑");
         upd.hidden = true;
+        // it waits for an expert's advice: in place of "free", or beside what it does meanwhile
+        const advice = h("i", "mem-act mem-advice");
+        advice.innerHTML = icon("advice");
+        advice.hidden = true;
+        advice.addEventListener("click", (e) => { e.stopPropagation(); this.onAdvice?.(m.id); });
         // its helpers at work; their place is always there, so the cell never changes its size with them
         const team = h("i", "mem-team"), count = h("b");
         team.innerHTML = HELPERS;
         team.append(count);
-        el.append(mark, who, upd, act, team);
-        const cell = (c = { el, mark, icon: "-", name, model, upd, act, team: count, k: "", text: "" });
+        el.append(mark, who, upd, act, advice, team);
+        const cell = (c = { el, mark, icon: "-", name, model, upd, act, advice, team: count, k: "", text: "" });
         el.addEventListener("click", () => this.onAddress?.(m));
         el.addEventListener("contextmenu", (e) => { e.preventDefault(); this.menu(m.id, e.clientX, e.clientY); });
         hint(el, (box) => {
@@ -380,6 +487,7 @@ export class Members {
           if (sub) box.append(h("div", "hint-more", sub));
           const n = this.states.get(m.id)?.helpers;
           if (n) box.append(h("div", "", t("member.helpers", { n })));
+          if (!advice.hidden) box.append(...(cell.k === "free" ? [] : [h("div", "", up(t("member.advice", { expert: this.advice(m.id) ?? "" })))]), h("div", "hint-more", t("member.adviceTip")));
           const q = cell.k === "wait" ? this.question(m.id)?.replace(/\s+/g, " ").trim() : "";
           if (q) box.append(h("div", "hint-more", q.length > HINT_MAX ? q.slice(0, HINT_MAX) + "…" : q));
           if (el.classList.contains("still")) box.append(h("div", "hint-more", t("member.still")));
@@ -404,13 +512,17 @@ export class Members {
       c.el.classList.toggle("wait", waits || st?.state === "wait");
       c.el.classList.toggle("paused", paused);
       c.el.classList.toggle("off", !st?.running);
-      const text = doingText(st, waits, this.ran.has(m.id), paused, hold && (!st?.off || hold.off) ? hold.until * 1000 : undefined), k = doingIcon(st, waits, paused);
+      let text = doingText(st, waits, this.ran.has(m.id), paused, hold && (!st?.off || hold.off) ? hold.until * 1000 : undefined);
+      const k = doingIcon(st, waits, paused), expert = this.advice(m.id);
+      if (expert && k === "free") text = t("member.advice", { expert });
+      c.advice.hidden = !expert;
+      c.act.hidden = !!expert && k === "free";
       if (c.name.textContent !== m.name) c.name.textContent = m.name;
       const runs = this.runs(m) || "\u00a0"; // its line is always there: the name does not move when the model is known
       if (c.model.textContent !== runs) c.model.textContent = runs;
       if (c.k !== k) { c.k = k; c.act.innerHTML = icon(k); }
       c.el.classList.toggle("free", k === "free");
-      c.text = text[0].toLocaleUpperCase() + text.slice(1);
+      c.text = up(text);
       const n = st?.helpers ?? 0;
       c.el.classList.toggle("team", n > 0);
       if (n) c.team.textContent = String(Math.min(n, 99)); // none: the last number fades with the mark
@@ -422,14 +534,16 @@ export class Members {
   }
 
   private drawLimits() {
-    this.limitsBox.replaceChildren(...limitLines(this.limits, this.here()));
+    this.limitsBox.replaceChildren(...limitLines(this.limits, [...this.here(), ...this.flow.map((x) => x.ai)]));
     this.limitsBox.style.setProperty("--n", String(this.limitsBox.childElementCount || 1));
     this.limitsBox.hidden = !this.limitsBox.childElementCount;
     this.greyLimits();
   }
-  /** The meter of an account whose AIs are all paused or switched off is grey, as they are above the chat. */
+  /** The meter of an account whose AIs are all paused or switched off is grey, as they are above the chat; of a workflow's AI also
+   *  while it is not started. */
   private greyLimits() {
     const awake = new Set(this.here().filter((m) => this.states.get(m.id)?.running && (!this.paused[m.id] || this.busy(m.id))).map(aiKey));
+    for (const x of this.flow) if (x.on) awake.add(aiKey(x.ai));
     for (const el of Array.from(this.limitsBox.children)) el.classList.toggle("idle", !awake.has((el as HTMLElement).dataset.ai ?? ""));
   }
 
@@ -457,6 +571,7 @@ export class Members {
           run: () => this.api.memberPause(this.id, mid, !paused) },
         { text: t("member.model", { what: cur ? `${this.modelName(m, cur.model)}${cur.effort ? ` · ${cur.effort}` : ""}` : "…" }) + (st?.next ? " …" : ""),
           tip: t("member.modelTip"), sub: () => this.modelBox(m, close) },
+        ...(this.advised(mid) ? [{ text: t("member.consults"), run: () => this.onAdvice?.(mid) }] : []),
         { text: typeof st?.ctx === "number" ? t("member.compactPct", { n: Math.round(st.ctx) }) : t("member.compact"),
           tip: t(this.compactNext.has(mid) ? "member.compactWait" : "member.compactTip"), run: () => this.compact(mid) },
         ...(st?.update ? [{ text: t("member.restart"), tip: t("member.restartTip"), run: () => void this.restart(mid) }] : []),
@@ -492,65 +607,24 @@ export class Members {
     return id ? this.modelName(m, id).replace(/\s*\(.*$/, "") : "";
   }
   private modelsOf(ai: AiPick): CodexModel[] { return this.models.get(aiKey(ai)) ?? []; }
-  private async loadModels(ai: AiPick) { this.models.set(aiKey(ai), await askModels(this.api, ai)); this.draw(); }
+  /** Asks for them; tells whether they are others now. */
+  private async loadModels(ai: AiPick): Promise<boolean> {
+    const was = JSON.stringify(this.modelsOf(ai)), list = await askModels(this.api, ai);
+    this.models.set(aiKey(ai), list);
+    this.draw();
+    return JSON.stringify(list) !== was;
+  }
   private modelName(m: MemberInfo, id: string): string {
     if (m.kind === "codex") return this.modelsOf(m).find((x) => x.slug === id)?.name ?? niceSlug(id);
-    if (m.kind === "gemini") {
+    if (m.kind === "gemini" || m.kind === "grok") {
       const md = this.states.get(m.id)?.model;
       return this.modelsOf(m).find((x) => x.slug === id)?.name ?? (md?.id === id ? md.name : niceSlug(id).replace(/-/g, " "));
     }
-    return claudeModelName(id) ?? (this.states.get(m.id)?.model?.name || id);
+    return modelIn(this.modelsOf(m), id)?.name ?? claudeModelName(id) ?? (this.states.get(m.id)?.model?.name || niceSlug(id));
   }
 
-  /** The models by full name with the version, then the effort levels the chosen one has. */
   private modelBox(m: MemberInfo, close: () => void): HTMLElement {
-    const box = h("div", "mdl-box");
-    let picked: string | undefined;
-    const button = (text: string, on: boolean, click: () => void) => {
-      const b = h("button", on ? "on" : "", text);
-      b.addEventListener("click", click);
-      return b;
-    };
-    const fill = () => {
-      const cur = this.current(m.id), model = picked ?? cur?.model;
-      box.replaceChildren(h("div", "hd", t("strip.model")));
-      let efforts: string[], def: string | undefined;
-      // a model chosen: switched to at once with the effort it had (or the model's own default when it lacks it); the
-      // menu stays open for the effort
-      const pick = (id: string, has: string[], d?: string) => {
-        const e = cur?.effort && has.includes(cur.effort) ? cur.effort : d && has.includes(d) ? d : has.includes("high") ? "high" : has[0];
-        if (!e) return;
-        this.apply(m.id, id, e);
-        picked = id;
-        fill();
-      };
-      if (m.kind !== "claude") {
-        const all = this.modelsOf(m);
-        if (!all.length) box.append(h("div", "mdl-none", t(asking[aiKey(m)] ? "member.modelsLoading" : "member.modelsNone")));
-        const r = h("div", "row");
-        for (const x of all) r.append(button(x.name, x.slug === model, () => pick(x.slug, x.efforts, x.def)));
-        box.append(r);
-        const x = all.find((y) => y.slug === model);
-        efforts = x?.efforts ?? (cur?.effort ? [cur.effort] : []);
-        def = x?.def;
-      } else { // one row per family, newest first: every button names the version ("Opus 5.5")
-        const all = claudeModels();
-        for (const f of [...new Set(all.map((x) => x.family))]) {
-          const r = h("div", "row");
-          for (const x of all.filter((y) => y.family === f)) r.append(button(x.name, x.id === model, () => pick(x.id, CLAUDE_EFFORTS)));
-          box.append(r);
-        }
-        efforts = CLAUDE_EFFORTS;
-      }
-      if (!efforts.length || !model) return;
-      box.append(h("div", "hd", t("strip.effort")));
-      const r = h("div", "row"), effort = cur && cur.model === model ? cur.effort : def;
-      for (const e of efforts) r.append(button(e, e === effort, () => { this.apply(m.id, model, e); close(); }));
-      box.append(r);
-    };
-    if (m.kind !== "claude" && !this.modelsOf(m).length) void this.loadModels(m).then(() => { if (box.isConnected) fill(); });
-    fill();
-    return box;
+    return modelMenu({ kind: m.kind, list: () => this.modelsOf(m), asks: () => !!asking[aiKey(m)], load: () => this.loadModels(m), now: () => this.current(m.id), apply: (model, effort) => this.apply(m.id, model, effort), close });
   }
 
   private apply(mid: string, model: string, effort: string) {

@@ -3,6 +3,7 @@ import { ipcMain } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import type { AiPick, FramesInfo, MemberKind, TabInfo } from "../../tabTypes";
+import { alarmsOpened } from "../chat/alarms";
 import { postToChat } from "../chat/chatMessages";
 import { tabState, saveMembers } from "../chat/chatState";
 import { win } from "../core/appState";
@@ -10,9 +11,11 @@ import { projectKey } from "../core/folders";
 import { log, mark } from "../core/log";
 import { versionsOn, loadSettings, saveSettings } from "../core/settings";
 import { tr } from "../core/strings";
+import { wakeConsults } from "../experts/consults";
+import { wakeRuns } from "../flow/run";
 import * as Versions from "../git/versions";
 import { healLfs, lfsChecked } from "../git/lfsHeal";
-import { tellCutMoves } from "../git/repoLock";
+import { tellCutMoves } from "../git/cutMoves";
 import { autoCheckAll } from "../members/autopause";
 import { pickFor, startMember } from "../members/memberLifecycle";
 import { firstMembers } from "../members/memberNames";
@@ -21,16 +24,17 @@ import { ensureProject, skinOf } from "../projects/projects";
 import { acquireServer, releaseServer } from "../servers/servers";
 import { addRecent, homeOfSaved, savedTabs } from "../window/windowState";
 import { closeTab } from "./closeTab";
-import { tabOfFolder } from "./earlierTabs";
+import { onTheMove, tabOfFolder } from "./earlierTabs";
 import { tabFolders, isTabFolder, newHome } from "./tabFolders";
 import { placeFields, placeFor, placeWord, savePlace } from "./tabPlace";
 import { titleOf } from "./tabTitle";
+import { beginWith, templateLine } from "./templates";
 import { memberInfo, newMember, type Place, presentIn, type Tab, tabs } from "./tabs";
 
 /** What the window asks for (one of): the AIs of an empty tab (one: kind and sub); a message from another tab, in its project
- *  (kinds: the AIs the sender, by, wants for it); an earlier tab by its folder; a tab of the last run by its key; a folder (--project). */
+ *  (kinds: the AIs the sender, by, wants for it); a template by its name ("": a new one is to be made, in an empty tab without AIs); an earlier tab by its folder; a tab of the last run by its key; a folder (--project). */
 interface CreateOpts {
-  kind?: MemberKind; sub?: string; ais?: AiPick[]; kinds?: MemberKind[]; by?: { tab: string; ai: string }; message?: string; home?: string; restored?: boolean; key?: string; project?: string; repo?: string;
+  kind?: MemberKind; sub?: string; ais?: AiPick[]; kinds?: MemberKind[]; by?: { tab: string; ai: string }; message?: string; home?: string; restored?: boolean; key?: string; project?: string; repo?: string; template?: string;
 }
 
 let tabSeq = 0;
@@ -42,19 +46,21 @@ async function createTab(o: CreateOpts): Promise<TabInfo | { error: string }> {
   if (o.restored && !saved) return { error: tr("main.tabGone") };
   if (o.home && !isTabFolder(o.home)) return { error: tr("earlier.gone") };
   const repo = o.repo ? path.resolve(o.repo) : undefined;
+  if ([saved?.home, o.home, repo, o.project].some((d) => d && onTheMove(d))) return { error: tr("earlier.moving") };
   const dir = saved ? homeOfSaved(saved) : o.home ? path.resolve(o.home) : newHome(), open = tabOfFolder(dir);
   if (open) return { error: tr("main.tabOpen", { title: titleOf(open) }) };
   // Stable key: the servers keep the tab's sheets under it, so a tab of the last run gets its map back.
   const id = saved && !tabs.has(saved.key) ? saved.key : `t${Date.now().toString(36)}${++tabSeq}`;
   tabFolders.set(id, dir);
   const st = tabState(id), last = loadSettings();
+  const begun = o.template === undefined ? undefined : beginWith(o.template, st, dir);
   if (!st.members) {
     const ais = o.ais?.length ? o.ais : o.kinds?.length ? o.kinds.map((k) => pickFor(k, o.by?.tab, o.by?.ai))
-      : [o.kind ? { kind: o.kind, sub: o.sub } : lastPick(last.lastKind ?? "claude")];
+      : o.kind ? [{ kind: o.kind, sub: o.sub }] : begun ?? [lastPick(last.lastKind ?? "claude")];
     st.members = firstMembers(ais.map((x) => (subGone(x) ? { kind: x.kind } : x)));
     if (o.kind) noteLast(st.members[0]);
   }
-  const tab: Tab = { id, home: dir, project: dir, thin: false, port: 0, members: [], starting: true,
+  const tab: Tab = { id, home: dir, project: dir, thin: false, port: 0, members: [], starting: true, ...(saved ? { restored: true } : {}),
     skin: saved ? saved.skin ?? skinOf(repo ?? st.place?.repo) : last.lastSkin ?? skinOf(repo) };
   tab.members = st.members.map((i) => newMember(tab, i));
   tabs.set(id, tab);
@@ -97,10 +103,16 @@ async function prepareTab(tab: Tab, want: Partial<Place>, o: CreateOpts) {
     void healLfs(tab.repo, tab);
   }
   void tellCutMoves(tab).catch((e) => log(`moves: ${e}`));
-  if (lost) postToChat(tab.id, "focus", tr("main.placeLost", { why: lost, place: placeWord(tab) }), { quiet: true });
+  if (want.branch && want.thin === false && tab.thin) // it was in the main folder when Focus closed
+    postToChat(tab.id, "focus", tr("main.switchedOut", { branch: want.branch, path: tab.project }), { quiet: true });
+  if (lost) postToChat(tab.id, "focus", tr("main.placeLost", { why: lost.replace(/\.$/, ""), place: placeWord(tab) }), { quiet: true });
+  if (o.template !== undefined) postToChat(tab.id, "focus", templateLine(tabState(tab.id)), { quiet: true });
   if (o.message) postToChat(tab.id, "focus", o.message);
   for (const m of presentIn(tab)) if (m.want) startMember(m);
   autoCheckAll();
+  alarmsOpened(tab);
+  void wakeRuns(tab);
+  wakeConsults(tab);
 }
 
 export const tabInfo = (t: Tab): TabInfo => ({
@@ -120,7 +132,7 @@ export function registerTabIpc() {
       return { error: String(e instanceof Error ? e.message : e) };
     }
   });
-  ipcMain.handle("close-tab", (_e, id: string) => closeTab(id));
+  ipcMain.handle("close-tab", (_e, id: string, whole?: boolean) => closeTab(id, false, whole === true));
   // Right click on a tab -> the skin of this tab alone; the next new tab takes it too.
   ipcMain.handle("tab-set-skin", (_e, tabId: string, skin: string | null) => {
     const t = tabs.get(tabId);

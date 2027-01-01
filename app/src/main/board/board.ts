@@ -57,7 +57,8 @@ export function registerBoardIpc() {
   ipcMain.handle("board-load", (_e, id: string) => {
     const dir = tabFolderOf(String(id));
     if (!dir) return { scene: "", files: [] };
-    try { return BoardStore.boardLoad(tabDataDir(dir)); } catch (e) { console.error("[board] load failed:", e); return { scene: "", files: [] }; }
+    try { return BoardStore.boardLoad(tabDataDir(dir)); }
+    catch (e) { console.error("[board] load failed:", e); return { scene: "", files: [], error: String((e as Error)?.message ?? e) }; } // the frame asks again
   });
   // a picture new to the board (the user's, an agent's), written once; the scene saves only name it
   ipcMain.on("board-file", (_e, id: string, fileId: string, mime: string, bytes: Uint8Array) => {

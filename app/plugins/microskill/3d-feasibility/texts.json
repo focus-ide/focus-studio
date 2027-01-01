@@ -1,0 +1,10 @@
+{
+  "en": {
+    "name": "Feasibility",
+    "about": "says whether a model can come of a drawing"
+  },
+  "ru": {
+    "name": "Выполнимость",
+    "about": "решает, выйдет ли из рисунка модель"
+  }
+}

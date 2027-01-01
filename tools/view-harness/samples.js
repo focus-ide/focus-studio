@@ -24,7 +24,7 @@ const REAL = [
   ['app/src/main/window/ytGuard.ts', 28, 'guard', 'Only youtube.com frames are allowed'],
   ['app/static/styles/base.css', 140, '.views', 'Switcher buttons shrink with an ellipsis in a narrow panel'],
   ['views/change-map-3d/view-impl.js', 4014, 'render', 'update draws only the difference; unchanged cards keep their scroll'],
-  ['views/change-map-3d/mesh-pair.js', 292, 'meshPair', 'FBX preview is loaded on the first mesh only'],
+  ['views/shared/model-view.js', 282, 'mountModels', 'FBX preview is loaded on the first mesh only'],
   ['views/canvas/sandbox.js', 543, 'draw', 'The canvas redraws only on new data'],
   ['views/canvas/canvas-view.js', 154, 'render', 'The iframe gets the skin through studio.theme()'],
   ['server/CodeIndex.cs', 1409, 'CodeIndex.Build', 'Index classes of partial files once'],

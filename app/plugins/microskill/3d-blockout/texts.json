@@ -1,0 +1,10 @@
+{
+  "en": {
+    "name": "Blockout",
+    "about": "builds the thing from simple shapes by the base views"
+  },
+  "ru": {
+    "name": "Блокаут",
+    "about": "строит вещь из простых фигур по базовым видам"
+  }
+}

@@ -11,14 +11,14 @@ const pause = (ms: number) => void Atomics.wait(new Int32Array(new SharedArrayBu
 /** Writes the whole text or nothing; the file itself is never written into. false: it is held, the whole text waits beside it
  *  (newest finds it there). Throws when the text could not be written at all. */
 export function writeSafe(file: string, text: string): boolean {
-  const tmp = `${file}.tmp`;
-  const fd = fs.openSync(tmp, "w");
+  const tmp = `${file}.tmp`, part = `${file}.new`; // a finished write that waits is not written into either
+  const fd = fs.openSync(part, "w");
   try { fs.writeFileSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
   for (let i = 0; ; i++) {
-    try { fs.renameSync(tmp, file); return true; }
+    try { fs.renameSync(part, file); fs.rmSync(tmp, { force: true }); return true; }
     catch (e) {
       if (!HELD.has(codeOf(e))) throw e;
-      if (i >= 5) return false;
+      if (i >= 5) { fs.renameSync(part, tmp); return false; }
       pause(30 * (i + 1));
     }
   }

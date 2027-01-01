@@ -2,19 +2,22 @@
 // half beside it, where the frames stand in ready sets. The chat has one width in every set and never takes the free
 // place: with nothing to show the half is empty and the skin's picture is seen there. Git is a narrow column at the edge
 // away from the chat, of one width too; between git and the chat stand one or two big frames, always in the same order.
+// Instead of a ready set an AI may lay the frames out by a line of its own (arrange.ts): that is the set "own".
 // YouTube is in every set: under git, or, without git, floating over the corner away from the chat, where it moves nobody.
-// Folded it is a thin bar. The AIs choose the set; once the person has chosen one, it stays until they say otherwise.
+// Folded it is a thin bar. The AIs choose the set, the person asks them for another in the chat.
 // Only the borders and the floating video's corner are dragged; a double click on one gives it its usual size back. A
 // console that is out stands at the chat's edge of the window and takes its place from the empty half, then from the chat,
 // then from the frames. Every frame stays one element for the tab's life and is only placed (a page inside an iframe
 // starts over when its element is moved in the document).
 import type { FrameKind, FrameSet, FramesInfo } from "../tabTypes.js";
+import { framesOf, layPlaces, leastWide, readPlaces, type Rect, type Spot, without, writePlaces } from "./arrange.js";
 import { drag } from "./helpers.js";
 import { t } from "./i18n.js";
 
-type Big = "map" | "board" | "result";
+type Big = "map" | "board" | "result" | "workflow";
+export type ReadySet = Exclude<FrameSet, "own">;
 /** What stands in a set: the git column, and the big frames from left to right. */
-export const SETS: Record<FrameSet, { git: boolean; big: Big[] }> = {
+export const SETS: Record<ReadySet, { git: boolean; big: Big[] }> = {
   none: { git: false, big: [] },
   git: { git: true, big: [] },
   code: { git: true, big: ["map"] },
@@ -23,26 +26,29 @@ export const SETS: Record<FrameSet, { git: boolean; big: Big[] }> = {
   board: { git: false, big: ["board"] },
   board_result: { git: false, big: ["board", "result"] },
   map_board: { git: false, big: ["map", "board"] },
+  workflow: { git: false, big: ["workflow"] },
+  workflow_result: { git: false, big: ["workflow", "result"] },
 };
-export const SET_IDS = Object.keys(SETS) as FrameSet[];
+export const SET_IDS = Object.keys(SETS) as ReadySet[];
 /** The set that shows one more frame, by the set that is there. */
-const WITH: Record<"git" | Big, Partial<Record<FrameSet, FrameSet>>> = {
-  git: { none: "git", result: "code_result", board: "git", board_result: "code_result", map_board: "code" },
-  map: { none: "code", git: "code", result: "code_result", board: "map_board", board_result: "map_board" },
-  board: { none: "board", git: "board", code: "map_board", code_result: "board_result", result: "board_result" },
-  result: { none: "result", git: "code_result", code: "code_result", board: "board_result", map_board: "board_result" },
+const WITH: Record<"git" | Big, Partial<Record<FrameSet, ReadySet>>> = {
+  git: { none: "git", result: "code_result", board: "git", board_result: "code_result", map_board: "code", workflow: "git", workflow_result: "code_result" },
+  map: { none: "code", git: "code", result: "code_result", board: "map_board", board_result: "map_board", workflow: "code", workflow_result: "code_result" },
+  board: { none: "board", git: "board", code: "map_board", code_result: "board_result", result: "board_result", workflow: "board", workflow_result: "board_result" },
+  result: { none: "result", git: "code_result", code: "code_result", board: "board_result", map_board: "board_result", workflow: "workflow_result" },
+  workflow: { none: "workflow", git: "workflow", code: "workflow", code_result: "workflow_result", result: "workflow_result", board: "workflow", board_result: "workflow_result", map_board: "workflow" },
 };
-const FRAMES: FrameKind[] = ["map", "git", "youtube", "board", "result"];
+const FRAMES: FrameKind[] = ["map", "git", "youtube", "board", "result", "workflow"];
 
 interface Layout {
   v: 4;
   /** The chat stands at the right (so until the person moves it). */
   swap: boolean;
   set: FrameSet;
-  /** Who chose the set: a member's id, "user", "focus". */
+  /** Set "own": how they lie. */
+  own?: string;
+  /** Who chose the set: a member's id, "user" (a click that needs a frame), "focus". */
   by: string;
-  /** The person chose it: the AIs do not change it. */
-  locked: boolean;
   /** Sizes somebody dragged; without one the usual size. The chat: percent of the page; git: pixels. */
   chat?: number;
   git?: number;
@@ -54,7 +60,6 @@ interface Layout {
   /** The message box's height, in pixels. */
   input?: number;
 }
-interface Rect { x: number; y: number; w: number; h: number }
 /** A border that is dragged: to: the mouse, from the left top corner of the AIs' half; reset: the usual size again. */
 interface Border { cls: string; at: Rect; to: (x: number, y: number) => void; reset: () => void }
 
@@ -80,8 +85,8 @@ const h = (tag: string, cls?: string) => {
 };
 
 /** The set nearest to a list of frames (a layout kept by an earlier version). */
-function nearest(open: string[]): FrameSet {
-  let best: FrameSet = "none", most = 0;
+function nearest(open: string[]): ReadySet {
+  let best: ReadySet = "none", most = 0;
   for (const id of SET_IDS) {
     const has = [...(SETS[id].git ? ["git"] : []), ...SETS[id].big], n = has.filter((k) => open.includes(k)).length;
     const score = n * 2 - (has.length - n);
@@ -95,7 +100,7 @@ export class Frames {
   readonly root = h("div", "halves");
   private readonly split = h("div", "half-split");
   private readonly ai = h("section", "half ai");
-  private layout: Layout = { v: 4, swap: true, set: "none", by: "focus", locked: false, split: {}, yt: { open: false } };
+  private layout: Layout = { v: 4, swap: true, set: "none", by: "focus", split: {}, yt: { open: false } };
   /** The page's size; a hidden tab has none, the last one counts. */
   private pageW = 1600;
   private pageH = 900;
@@ -140,8 +145,13 @@ export class Frames {
 
   // ---- what is shown ----
 
+  /** The arrangement of set "own"; its shares change with the borders. */
+  private tree?: Spot;
+  /** YouTube has a place in it, and is unfolded. */
+  private get docked() { return this.layout.set === "own" && this.layout.yt.open && framesOf(this.tree!).includes("youtube"); }
   /** What the set shows in this tab. */
   private get now(): { git: boolean; big: Big[] } {
+    if (this.layout.set === "own") { const all = framesOf(this.tree!); return { git: all.includes("git"), big: all.filter((k): k is Big => k !== "git" && k !== "youtube") }; }
     const { git, big } = SETS[this.layout.set];
     return { git: git && (this.project || !big.length), big };
   }
@@ -150,37 +160,37 @@ export class Frames {
   }
   get info(): FramesInfo {
     const { git, big } = this.now;
-    return { set: this.layout.set, frames: [...(git ? ["git" as const] : []), ...big], by: this.layout.by, locked: this.layout.locked };
+    return { set: this.layout.set, frames: [...(git ? ["git" as const] : []), ...big], by: this.layout.by, ...(this.layout.set === "own" ? { own: this.layout.own } : {}) };
   }
   /** The chat stands at the left. */
   get chatLeft() { return !this.layout.swap; }
 
-  /** A frame is wanted on the page: the set that has it too. False: the person chose the set, it stays. */
-  open(k: FrameKind, by: string): boolean {
+  /** A frame is wanted on the page: the set that has it too. */
+  open(k: FrameKind, by: string) {
     if (this.early) this.early.push({ kind: k, by });
-    if (k === "youtube") { this.video(true); return true; }
-    const to = WITH[k][this.layout.set];
-    if (!to) return true; // it is in the set (git may have no place there: the tab is in no project)
-    if (this.layout.locked && by !== "user") return false;
-    this.layout.set = to;
-    this.layout.by = by;
-    this.draw();
-    this.changed();
-    return true;
+    if (k === "youtube") return this.video(true);
+    if (this.layout.set === "own") { if (!this.has(k)) this.arrange(`(${this.layout.own}) | ${k} 40`, by); return; } // it gets a place beside them
+    const to = WITH[k][this.layout.set]; // none: it is in the set (git may have no place there: the tab is in no project)
+    if (to) this.choose(to, by);
   }
-  /** The person or an AI chooses a set; agreed: the person has said yes to the AI. False: the person's own choice stays. */
-  choose(set: FrameSet, by: string, agreed = false): boolean {
-    const user = by === "user";
-    if (this.layout.locked && !user && !agreed && set !== this.layout.set) return false;
-    if (user || set !== this.layout.set) this.layout.by = by;
-    this.layout.locked = user || (this.layout.locked && !agreed);
+  choose(set: ReadySet, by: string) {
+    if (set !== this.layout.set) this.layout.by = by;
     this.layout.set = set;
+    this.layout.own = this.tree = undefined;
     this.draw();
     this.changed();
-    return true;
   }
-  /** The person leaves the choice to the AIs again. */
-  release() { this.layout.locked = false; this.changed(); }
+  /** The frames laid out by a line of one's own; answers what is wrong with it, "" when they lie so. */
+  arrange(text: string, by: string): string {
+    const tree = readPlaces(text);
+    if (typeof tree === "string") return tree;
+    this.tree = tree;
+    Object.assign(this.layout, { set: "own", own: writePlaces(tree), by });
+    if (framesOf(tree).includes("youtube")) this.layout.yt.open = true;
+    this.draw();
+    this.changed();
+    return "";
+  }
   /** YouTube unfolded or folded into its bar. */
   video(on: boolean) {
     if (on === this.layout.yt.open) return;
@@ -213,11 +223,14 @@ export class Frames {
   apply(v: any) {
     if (v && typeof v === "object" && v.v >= 1 && v.v <= 4) {
       const l: Layout = {
-        v: 4, swap: v.v === 1 || !!v.swap, set: "none", by: "focus", locked: false, split: {}, yt: { open: false },
+        v: 4, swap: v.v === 1 || !!v.swap, set: "none", by: "focus", split: {}, yt: { open: false },
         chat: size(v.chat, 2, 98), consoleW: Number(v.consoleW) || undefined, input: size(v.input, 40, 10_000), // version 1: the chat stood at the left unless it was swapped
       };
       if (v.v === 4) {
-        if (Object.hasOwn(SETS, v.set)) { l.set = v.set; l.by = String(v.by ?? "focus"); l.locked = !!v.locked; }
+        if (Object.hasOwn(SETS, v.set)) { l.set = v.set; l.by = String(v.by ?? "focus"); }
+        const tree = v.set === "own" ? readPlaces(String(v.own ?? "")) : "";
+        this.tree = typeof tree === "string" ? undefined : tree;
+        if (this.tree) Object.assign(l, { set: "own", own: writePlaces(this.tree), by: String(v.by ?? "focus") });
         l.git = size(v.git, GIT_MIN, 10_000);
         for (const id of SET_IDS) { const s = size(v.split?.[id], 0.05, 0.95); if (s) l.split[id] = s; }
         l.yt = { open: !!v.yt?.open, h: size(v.yt?.h, YT_H, 10_000), w: size(v.yt?.w, YT_LEAST, 10_000) };
@@ -241,6 +254,7 @@ export class Frames {
 
   /** The AIs' half is not made narrower than this by the chat's border. */
   private get least() {
+    if (this.layout.set === "own") return Math.min(this.pageW * 0.6, leastWide(this.tree!, (k) => (k === "git" ? GIT_MIN : BIG_LEAST), GAP));
     const { git, big } = this.now;
     return !git && !big.length ? 120 : (git ? GIT_MIN + GAP : 0) + (big.length ? BIG_LEAST : 0);
   }
@@ -269,9 +283,25 @@ export class Frames {
     return room - less >= CHAT_LEAST ? { ai: less, push } : { ai, push: 0 };
   }
 
+  /** YouTube over the corner away from the chat. */
+  private float(at: Map<FrameKind, Rect>, borders: Border[], W: number, H: number) {
+    const yt = this.layout.yt, left = this.layout.swap, v = yt.open ? this.ytFloat(W) : Math.min(BAR_W, W - 2 * OFF), y = yt.open ? Math.min(ytHeight(v), H - 2 * OFF) : BAR;
+    const r = { x: left ? OFF : W - OFF - v, y: H - OFF - y, w: v, h: y };
+    at.set("youtube", r);
+    if (yt.open) borders.push({ cls: `yt-grip ${left ? "at-r" : "at-l"}`, at: { x: left ? r.x + v - 13 : r.x - 5, y: r.y - 5, w: 18, h: 18 }, reset: () => { delete yt.w; },
+      to: (mx, my) => { yt.w = Math.round(clamp(Math.max((left ? mx : W - mx) - OFF, ((H - my - OFF - 72) * 16) / 9 + 14), YT_LEAST, W - 2 * OFF)); } });
+  }
+
   /** Every frame's place in a half that big, and the borders. */
   private place(W: number, H: number) {
     const at = new Map<FrameKind, Rect>(), borders: Border[] = [], l = this.layout, yt = l.yt;
+    if (l.set === "own") {
+      const tree = this.docked || !framesOf(this.tree!).includes("youtube") ? this.tree : without(this.tree!, "youtube"), p = tree && layPlaces(tree, { x: 0, y: 0, w: W, h: H }, GAP);
+      if (!this.docked) this.float(at, borders, W, H);
+      for (const [k, r] of p?.at ?? []) at.set(k, r);
+      for (const b of p?.borders ?? []) borders.push({ cls: b.row ? "row" : "col", at: b.at, to: (x, y) => { b.to(x, y); this.tree = tree!; l.own = writePlaces(tree!); }, reset: () => undefined });
+      return { at, borders };
+    }
     const { git, big } = this.now, left = l.swap; // git and YouTube at the edge away from the chat
     let x = 0, w = W;
     if (git) {
@@ -285,13 +315,7 @@ export class Frames {
         to: (_mx, my) => { yt.h = Math.round(clamp(H - my - GAP / 2, YT_H, most)); } });
       x = left ? g + GAP : 0;
       w = W - g - GAP;
-    } else {
-      const v = yt.open ? this.ytFloat(W) : Math.min(BAR_W, W - 2 * OFF), y = yt.open ? Math.min(ytHeight(v), H - 2 * OFF) : BAR;
-      const r = { x: left ? OFF : W - OFF - v, y: H - OFF - y, w: v, h: y };
-      at.set("youtube", r);
-      if (yt.open) borders.push({ cls: `yt-grip ${left ? "at-r" : "at-l"}`, at: { x: left ? r.x + v - 13 : r.x - 5, y: r.y - 5, w: 18, h: 18 }, reset: () => { delete yt.w; },
-        to: (mx, my) => { yt.w = Math.round(clamp(Math.max((left ? mx : W - mx) - OFF, ((H - my - OFF - 72) * 16) / 9 + 14), YT_LEAST, W - 2 * OFF)); } });
-    }
+    } else this.float(at, borders, W, H);
     if (big.length === 1) at.set(big[0], { x, y: 0, w, h: H });
     if (big.length === 2) {
       const row = w >= STACK, all = (row ? w : H) - GAP, end = Math.min(160, all / 2), set = l.set;
@@ -316,9 +340,12 @@ export class Frames {
       const r = at.get(k);
       this.parts[k].hidden = !r;
       if (r) put(this.parts[k], r);
+      // the video over the corner: what is under it can be scrolled above it
+      const v = at.get("youtube"), over = r && v && k !== "youtube" && v.x < r.x + r.w && r.x < v.x + v.w && v.y < r.y + r.h && r.y < v.y + v.h;
+      this.parts[k].style.setProperty("--covered", `${over ? Math.ceil(r.y + r.h - v.y + OFF) : 0}px`);
     }
     yt.classList.toggle("folded", !this.layout.yt.open);
-    yt.classList.toggle("float", !this.now.git);
+    yt.classList.toggle("float", this.layout.set === "own" ? !this.docked : !this.now.git);
     const fold = yt.querySelector<HTMLElement>(".yt-fold");
     if (fold) { fold.title = t(this.layout.yt.open ? "yt.fold" : "yt.unfold"); fold.setAttribute("aria-label", fold.title); }
     while (this.borders.length > borders.length) this.borders.pop()!.remove();

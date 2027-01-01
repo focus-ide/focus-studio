@@ -4,39 +4,61 @@
 import { lang, t } from "./i18n.js";
 import { confirmYesNo, showError } from "./confirmDialogs.js";
 import { h, named } from "./helpers.js";
-import { familyName, llmIcon } from "./llmIcons.js";
-import type { AiMemory, HeavyPart, PartChoice } from "../tabTypes.js";
+import { BIG, ExportWindow, failed, newJob, stopExportsOf, withSteps, type ExportPage } from "./exportWindow.js";
+import { transfer, type Transfer, type TransferStep } from "./transfers.js";
+import type { AiMemory, HeavyPart, MemberKind, PartChoice, RunsAlong, RunsChoice } from "../tabTypes.js";
 
 /** at: last worked on (ms); cover: file URL of .duo/cover.jpg; size: folder bytes when already known; open: has a tab. */
 export interface EarlierTab { dir: string; title: string; at: number; cover?: string; size?: number; open: boolean; moved: boolean }
 
-interface ExportInfo { bytes?: number; files?: number; tmp?: number; parts?: HeavyPart[]; ais?: AiMemory[] }
+/** What an export takes: the files' bytes and count (without node_modules, temporary shots and the workflow runs), its heavy folders (counted in them), the bytes
+ *  of the folder for temporary things that stay here, its AIs, the bytes of their conversations and the runs. */
+export interface ExportInfo { bytes?: number; files?: number; tmp?: number; parts?: HeavyPart[]; ais?: AiMemory[]; memory?: number; runs?: RunsAlong; copies?: CopyWork[] }
+/** The same while it is counted: what is known by now. seen: how much has been counted; has: what the tab has at all, runs: the names of those that are not over (none: it has no runs). */
+export type ExportSoFar = ExportInfo & { seen?: { files: number; bytes: number }; has?: { ais: { kind: MemberKind; name: string }[]; runs?: string[] } };
+/** A copy of a branch in the tab's folder with work that is not pushed: what it is, in words. */
+interface CopyWork { branch: string; what: string }
+export const copyWords = (l: CopyWork[]) => l.map((c) => `${c.branch} (${c.what})`).join(", ");
 
 export interface EarlierTabsApi {
   earlierTabs(): Promise<EarlierTab[]>;
   /** The folder's bytes (computed in the background, kept a while); -1 = unreadable. */
   earlierTabSize(dir: string): Promise<number>;
+  /** Its workflow runs that are not over. */
+  earlierTabRuns(dir: string): Promise<string[]>;
+  earlierTabCopies(dir: string): Promise<CopyWork[]>;
+  /** Asks about each copy of a branch with work of its own: false when one of them stays, and the tab with it. */
+  earlierTabMayGo(dir: string): Promise<boolean>;
   earlierTabRename(dir: string, title: string): Promise<string | undefined>;
   earlierTabReveal(dir: string): Promise<void>;
   /** Asks for the place itself; {} = cancelled. */
   earlierTabMove(dir: string): Promise<{ dir?: string; error?: string }>;
   earlierTabDelete(dir: string): Promise<{ error?: string }>;
-  /** What an export takes: the files' bytes and count (without node_modules and temporary shots), its heavy folders (counted in
-   *  them), the bytes of the folder for temporary things that stay here, and its AIs. */
-  tabExportInfo(dir: string): Promise<ExportInfo & { error?: string }>;
-  /** Asks for the place itself; {} = cancelled. job: the progress events' id. */
-  tabExport(dir: string, withMemory: boolean, parts: PartChoice[], job: string): Promise<{ file?: string; bytes?: number; notes?: string[]; error?: string }>;
+  /** job: the name under which its parts come, and by which it is stopped; {} = stopped. */
+  tabExportInfo(dir: string, job: string): Promise<ExportInfo & { error?: string }>;
+  onTabExportCount(cb: (job: string, x: ExportSoFar) => void): void;
+  /** Asks where the archive goes; {} = cancelled. */
+  tabExportPlace(dir: string, job: string): Promise<{ file?: string; error?: string }>;
+  /** Writes it to the place asked under this job; {} = stopped. */
+  tabExport(dir: string, withMemory: boolean, parts: PartChoice[], runs: RunsChoice, job: string): Promise<{ file?: string; bytes?: number; notes?: string[]; error?: string }>;
+  tabTransferStop(job: string): void;
   /** Asks for the .zip and reads it (not unpacked); {} = cancelled. */
   tabImportPick(): Promise<{ file?: string; title?: string; bytes?: number; memory?: boolean; error?: string }>;
   tabImport(file: string, job: string): Promise<{ dir?: string; title?: string; notes?: string[]; error?: string }>;
   tabTransferReveal(file: string): Promise<void>;
-  onTabTransfer(cb: (job: string, pct: number) => void): void;
+  onTabTransfer(cb: (job: string, pct: number, more: TransferStep) => void): void;
 }
 
 /** What the menu's items do where it is shown. */
 export interface EarlierTabHost {
   /** Its tab (gone to, when open). */
   open(p: EarlierTab): void;
+  /** Its open tab closes, its programs end; the copies of branches in its folder that the user keeps. */
+  close(p: EarlierTab): Promise<void>;
+  /** Those at work in its open tab, for a question ("" = nobody). */
+  busy(p: EarlierTab): string;
+  /** The page of its open tab, for its export. */
+  page(p: EarlierTab): ExportPage | undefined;
   /** Renamed, moved or deleted: show the list again. */
   changed(): void;
 }
@@ -91,7 +113,7 @@ export function showEarlierTabs(api: EarlierTabsApi, host: EarlierTabHost) {
   const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
   document.addEventListener("keydown", key);
   back.addEventListener("mousedown", (e) => { if (e.target === back) close(); });
-  const here: EarlierTabHost = { open: (p) => { close(); host.open(p); }, changed: () => void draw() };
+  const here: EarlierTabHost = { ...host, open: (p) => { close(); host.open(p); }, changed: () => void draw() };
   const draw = async () => {
     const all = await api.earlierTabs().catch(() => [] as EarlierTab[]);
     const list = h("div", "dlg-list"), bar = h("div", "dlg-actions"), imp = h("button", "dlg-secondary", t("transfer.import"));
@@ -130,7 +152,6 @@ export function earlierTabMenu(api: EarlierTabsApi, p: EarlierTab, x: number, y:
     b.addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); fn(); });
     menu.appendChild(b);
   };
-  const refuseOpen = () => { void showError(t("earlier.isOpenUi", { title: p.title })); };
   for (const [label, fn] of own ?? []) item(label, fn);
   if (!own) item(p.open ? t("earlier.toTab") : t("earlier.open"), () => host.open(p));
   item(t("earlier.rename"), () => void (async () => {
@@ -141,18 +162,23 @@ export function earlierTabMenu(api: EarlierTabsApi, p: EarlierTab, x: number, y:
     host.changed();
   })());
   item(t("earlier.reveal"), () => void api.earlierTabReveal(p.dir));
-  item(t("earlier.move"), () => void (async () => {
-    if (p.open) return refuseOpen();
+  if (!p.open) item(t("earlier.move"), () => void (async () => {
     const r = await api.earlierTabMove(p.dir);
     if (r.error) await showError(r.error);
     if (r.dir) host.changed();
   })(), t("earlier.moveTip"));
-  item(t("transfer.export"), () => void exportTab(api, p), t("transfer.exportTip"));
+  item(t("transfer.export"), () => exportTab(api, p, host), t("transfer.exportTip"));
   item(t("earlier.delete"), () => void (async () => {
-    if (p.open) return refuseOpen();
-    const size = p.size ?? (await api.earlierTabSize(p.dir));
-    if (!(await confirmYesNo(t("earlier.deleteQ", { title: p.title }), t("earlier.deleteText", { size: fmtBytes(size), dir: p.dir })))) return;
-    const r = await api.earlierTabDelete(p.dir);
+    const size = p.size ?? (await api.earlierTabSize(p.dir)), runs = await api.earlierTabRuns(p.dir), copies = await api.earlierTabCopies(p.dir), busy = p.open ? host.busy(p) : "";
+    const text = [t(p.open ? "earlier.deleteOpenText" : "earlier.deleteText", { size: fmtBytes(size), dir: p.dir }),
+      runs.length ? t("earlier.deleteRuns", { n: runs.length, names: runs.join(", ") }) : "", copies.length ? t("earlier.deleteCopies", { list: copyWords(copies) }) : "", busy ? t("earlier.deleteBusy", { who: busy }) : ""];
+    if (!(await confirmYesNo(t("earlier.deleteQ", { title: p.title }), text.filter(Boolean).join("\n")))) return;
+    if (!await api.earlierTabMayGo(p.dir)) return; // (nothing of the tab was touched yet)
+    stopExportsOf(api, p.dir);
+    if (p.open) await host.close(p);
+    let wait: Transfer | undefined; // (a program may hold the folder for a while: that is not to look as if nothing went on)
+    const slow = setTimeout(() => { wait = transfer(t("earlier.waits", { title: p.title }), () => t("transfer.pillDelete")); }, 1500);
+    const r = await api.earlierTabDelete(p.dir).finally(() => { clearTimeout(slow); wait?.gone(); });
     if (r.error) await showError(r.error);
     host.changed();
   })());
@@ -193,7 +219,7 @@ function askText(title: string, value: string): Promise<string | undefined> {
     };
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(); }
-      if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); done(input.value.trim() || undefined); }
+      if (e.key === "Enter" && document.activeElement === input) { e.preventDefault(); e.stopPropagation(); done(input.value.trim() || undefined); } // on a button it is that button
     };
     document.addEventListener("keydown", key, true);
     ok.addEventListener("click", () => done(input.value.trim() || undefined));
@@ -206,146 +232,26 @@ function askText(title: string, value: string): Promise<string | undefined> {
 
 // ---------- export / import: a tab's folder in one .zip, to go on with it on another computer ----------
 
-/** Above this an export or import asks first (it takes a while and a lot of disk). */
-const BIG = 2 * 1024 * 1024 * 1024;
-
-/** The export's question: what goes in - which of the heavy folders (what programs make anew is left out unless ticked), with
- *  or without the AIs' memory (a line for each of them). undefined = cancelled. */
-interface ExportChoice { memory: boolean; parts: PartChoice[] }
-function askExport(p: EarlierTab, info: ExportInfo): Promise<ExportChoice | undefined> {
-  return new Promise((resolve) => {
-    const back = h("div", "dlg-back focus-confirm");
-    const box = h("div", "dlg");
-    const what = h("p", "dlg-note"), long = h("p", "dlg-err", t("transfer.exportBig")), heavy = h("div", "export-parts");
-    const parts = (info.parts ?? []).map((x) => ({ ...x, on: !x.remade }));
-    const count = () => {
-      const left = parts.filter((x) => !x.on), bytes = left.reduce((n, x) => n - x.bytes, info.bytes ?? 0);
-      what.textContent = t("transfer.exportWhat", { size: fmtBytes(bytes), n: left.reduce((n, x) => n - x.files, info.files ?? 0) });
-      long.hidden = bytes <= BIG;
-    };
-    for (const x of parts) {
-      const line = h("label", "export-part"), tick = h("input") as HTMLInputElement;
-      tick.type = "checkbox";
-      tick.checked = x.on;
-      tick.addEventListener("change", () => { x.on = tick.checked; count(); });
-      const name = h("span", "export-path", x.path);
-      name.title = x.path;
-      line.append(tick, name, h("small", "", x.remade ? t("transfer.exportRemade") : ""), h("span", "export-size", fmtBytes(x.bytes)));
-      heavy.append(line);
-    }
-    count();
-    box.append(h("h2", "", t("transfer.exportQ", { title: p.title })), what);
-    if (parts.length) box.append(h("p", "dlg-note", t("transfer.exportHeavy")), heavy);
-    if (info.tmp) box.append(h("p", "dlg-note", t("transfer.exportTmp", { size: fmtBytes(info.tmp) })));
-    box.append(long);
-    const row = h("label", "upd-auto");
-    const mem = h("input") as HTMLInputElement;
-    mem.type = "checkbox";
-    const ais = info.ais ?? [], has = ais.some((a) => a.memory);
-    mem.checked = has;
-    mem.disabled = !has;
-    row.append(mem, h("span", "", t("transfer.exportMemory")));
-    const lines = h("div", "export-ais");
-    const draw = () => lines.replaceChildren(...ais.flatMap((a) => {
-      const goes = a.memory && mem.checked;
-      return [llmIcon(a.kind), h("b", "", a.name || familyName(a.kind)), h("span", goes ? "" : "stays",
-        t(goes ? "transfer.aiGoes" : a.memory ? "transfer.aiWithout" : a.kind === "gemini" ? "transfer.aiCannot" : "transfer.aiNone"))];
-    }));
-    draw();
-    mem.addEventListener("change", draw);
-    box.append(row, lines, h("p", "dlg-note", t(has ? "transfer.exportMemoryNote" : "transfer.exportNoMemory")));
-    const bar = h("div", "confirm-bar");
-    const ok = h("button", "dlg-primary", t("transfer.exportSave"));
-    const no = h("button", "dlg-secondary", t("common.cancel"));
-    bar.append(ok, no);
-    box.appendChild(bar);
-    back.appendChild(box);
-    document.body.appendChild(back);
-    requestAnimationFrame(() => back.classList.add("in"));
-    const done = (v?: ExportChoice) => {
-      document.removeEventListener("keydown", key, true);
-      back.classList.remove("in");
-      setTimeout(() => back.remove(), 160);
-      resolve(v);
-    };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(); } };
-    document.addEventListener("keydown", key, true);
-    ok.addEventListener("click", () => done({ memory: mem.checked, parts: parts.map(({ path, on }) => ({ path, on })) }));
-    no.addEventListener("click", () => done());
-    back.addEventListener("mousedown", (e) => { if (e.target === back) done(); });
-    ok.focus();
-  });
-}
-
-/** A transfer's card in the window's corner: "Export… 40%" with a bar, then the result ("Show in folder") or the error. */
-const cards = new Map<string, { label: HTMLElement; fill: HTMLElement; what: string }>();
-let listening = false;
-function transferCard(api: EarlierTabsApi, what: string) {
-  if (!listening) {
-    listening = true;
-    api.onTabTransfer((job, pct) => {
-      const c = cards.get(job);
-      if (!c) return;
-      c.label.textContent = `${c.what} ${pct}%`;
-      c.fill.style.width = `${pct}%`;
-    });
-  }
-  const job = `x${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const el = h("div", "transfer-card");
-  const label = h("div", "transfer-text", `${what} 0%`);
-  const track = h("div", "transfer-bar"), fill = h("i");
-  track.appendChild(fill);
-  el.append(label, track);
-  const host = document.getElementById("transfers") ?? document.body.appendChild(Object.assign(h("div"), { id: "transfers" }));
-  host.appendChild(el);
-  cards.set(job, { label, fill, what });
-  const close = () => { cards.delete(job); el.remove(); };
-  /** The end: its text, notes under it, "Show in folder" for a file; it stays until closed (an error) or a while. */
-  const end = (text: string, opts: { notes?: string[]; file?: string; error?: boolean } = {}) => {
-    cards.delete(job);
-    el.classList.toggle("err", !!opts.error);
-    label.textContent = text;
-    track.remove();
-    for (const n of opts.notes ?? []) el.appendChild(h("div", "transfer-note", n));
-    const bar = h("div", "transfer-acts");
-    if (opts.file) {
-      const show = h("button", "dlg-secondary small", t("transfer.reveal"));
-      show.addEventListener("click", () => void api.tabTransferReveal(opts.file!));
-      bar.appendChild(show);
-    }
-    const x = h("button", "dlg-secondary small", t("common.ok"));
-    x.addEventListener("click", close);
-    bar.appendChild(x);
-    el.appendChild(bar);
-    if (!opts.error && !opts.notes?.length) setTimeout(close, 20_000);
-  };
-  return { job, end };
-}
-
-/** Export: what goes (the dialog), where (the system's Save), then the card with its progress and result. */
-export async function exportTab(api: EarlierTabsApi, p: EarlierTab) {
-  const info = await api.tabExportInfo(p.dir);
-  if (info.error) return void showError(info.error);
-  const choice = await askExport(p, info);
-  if (!choice) return;
-  const card = transferCard(api, t("transfer.exporting", { title: p.title }));
-  const r = await api.tabExport(p.dir, choice.memory, choice.parts, card.job);
-  if (r.error) card.end(r.error, { error: true });
-  else if (!r.file) card.end(t("transfer.cancelled"));
-  else card.end(t("transfer.exported", { title: p.title, size: fmtBytes(r.bytes) }), { notes: r.notes, file: r.file });
+/** An open tab is exported on its own page, which comes to the front; one whose export goes on just comes. */
+function exportTab(api: EarlierTabsApi, p: EarlierTab, host: EarlierTabHost) {
+  const page = p.open ? host.page(p) : undefined;
+  if (page) host.open(p);
+  if (!page?.window) new ExportWindow(api, p, page);
 }
 
 /** Import: the .zip (the system's Open), a question when it is big, then it unpacks as a new tab and opens. */
 export async function importTab(api: EarlierTabsApi, host: EarlierTabHost) {
-  const pick = await api.tabImportPick();
+  const pick: Awaited<ReturnType<EarlierTabsApi["tabImportPick"]>> = await api.tabImportPick().catch(failed);
   if (pick.error) return void showError(pick.error);
   if (!pick.file) return;
-  if ((pick.bytes ?? 0) > BIG &&
-    !(await confirmYesNo(t("transfer.importBigQ", { title: pick.title ?? "" }), t("transfer.importBigText", { size: fmtBytes(pick.bytes) })))) return;
-  const card = transferCard(api, t("transfer.importing", { title: pick.title ?? "" }));
-  const r = await api.tabImport(pick.file, card.job);
-  if (r.error || !r.dir) return card.end(r.error ?? "?", { error: true });
-  card.end(t("transfer.imported", { title: r.title ?? "" }), { notes: r.notes, file: r.dir });
+  const title = pick.title ?? "", job = newJob();
+  if ((pick.bytes ?? 0) > BIG && !(await confirmYesNo(t("transfer.importBigQ", { title }), t("transfer.importBigText", { size: fmtBytes(pick.bytes) })))) return;
+  const it = transfer(t("transfer.importing", { title }), (n) => t("transfer.pillImport", { n: n ?? 0 }), { stop: () => api.tabTransferStop(job), reveal: (f) => void api.tabTransferReveal(f) });
+  const r: Awaited<ReturnType<EarlierTabsApi["tabImport"]>> = await withSteps(api, job, (pct, more) => it.progress(pct, more), () => api.tabImport(pick.file!, job)).catch(failed);
+  if (r.error) return it.end({ text: r.error, short: t("transfer.importNot"), error: true });
+  if (!r.dir) return it.gone(); // stopped
+  if (r.notes?.length) it.end({ text: t("transfer.imported", { title: r.title ?? "" }), short: t("transfer.importDone"), notes: r.notes, file: r.dir });
+  else it.gone(); // (it opens: that says it)
   host.changed();
   host.open({ dir: r.dir, title: r.title ?? "", at: Date.now(), open: false, moved: false });
 }

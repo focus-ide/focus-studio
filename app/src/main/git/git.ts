@@ -1,7 +1,8 @@
 // Git helpers for the main process: projects, branches, thin worktree copies, branch file lists.
-import { execFile } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
+import { runGit } from "./gitExe";
+import { branchAt, gitDirAt, thinAt } from "./gitFiles";
 
 export interface GitResult { code: number; out: string; err: string }
 
@@ -24,22 +25,14 @@ export async function git(cwd: string, args: string[], env?: Record<string, stri
 
 // GIT_LFS_SKIP_SMUDGE is never inherited from Focus's own environment: in the main folder it would leave Git LFS files
 // as bare pointers (the editor then breaks). Thin copies pass it explicitly (lfsOff).
-function gitEnv(env?: Record<string, string>): NodeJS.ProcessEnv {
-  const e = { ...process.env };
-  delete e.GIT_LFS_SKIP_SMUDGE;
-  return { ...e, ...env };
-}
+const gitEnv = (env?: Record<string, string>): NodeJS.ProcessEnv => ({ GIT_LFS_SKIP_SMUDGE: undefined, ...env });
 
 /** For every call: file names as they are (not "\320\242..."), paths longer than 260 characters. */
 const ALWAYS = ["-c", "core.quotepath=false", "-c", "core.longpaths=true"];
 
-function gitOnce(cwd: string, args: string[], env?: Record<string, string>, input?: string): Promise<GitResult> {
-  return new Promise((resolve) => {
-    const child = execFile("git", [...ALWAYS, ...args], {
-      cwd, env: gitEnv(env), maxBuffer: 256 * 1024 * 1024, windowsHide: true, encoding: "utf8",
-    }, (err, out, errOut) => resolve({ code: err ? (typeof (err as any).code === "number" ? (err as any).code : 1) : 0, out: out ?? "", err: errOut ?? "" }));
-    if (input !== undefined) child.stdin?.end(input);
-  });
+async function gitOnce(cwd: string, args: string[], env?: Record<string, string>, input?: string): Promise<GitResult> {
+  const { err, out, errOut } = await runGit<string>([...ALWAYS, ...args], { cwd, env: gitEnv(env), maxBuffer: 256 * 1024 * 1024, encoding: "utf8", input });
+  return { code: err ? (typeof err.code === "number" ? err.code : 1) : 0, out: out ?? "", err: errOut ?? "" };
 }
 
 /** Like git(), but throws with git's message on failure. */
@@ -54,6 +47,8 @@ export async function isRepo(dir: string): Promise<boolean> {
 }
 
 export async function currentBranch(dir: string): Promise<string | undefined> {
+  const at = branchAt(dir);
+  if (at !== undefined) return at || undefined;
   const r = await git(dir, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
   return r.code === 0 ? r.out.trim() : undefined;
 }
@@ -107,13 +102,18 @@ export async function ensureLocalBranch(repo: string, name: string): Promise<voi
 // ---------- thin copies ----------
 
 /** Text/code files that always come with a thin copy; assets are checked out on demand. */
-const CODE_PATTERNS = [
+const CODE = [
   "*.cs", "*.asmdef", "*.asmref", "*.csproj", "*.sln", "*.slnx", "*.props", "*.targets", "*.editorconfig",
   "*.json", "*.xml", "*.txt", "*.md", "*.yml", "*.yaml", "*.toml", "*.ini", "*.cfg", "*.config",
   "*.shader", "*.hlsl", "*.cginc", "*.compute", "*.glsl", "*.uss", "*.uxml", "*.template",
   "*.js", "*.ts", "*.py", "*.java", "*.h", "*.c", "*.cpp", "*.mm", "*.m", "*.gradle", "*.html", "*.css",
-  "*.sh", "*.bat", "*.cmd", "*.ps1", ".gitignore", ".gitattributes", ".gitmodules",
+  "*.sh", "*.bat", "*.cmd", "*.ps1",
 ];
+// Unity's ids of the code and of folders (a package's has dots in its name) come too: a file moved without its .meta gets a new
+// id, and what refers to it breaks
+const CODE_PATTERNS = [...CODE, ".gitignore", ".gitattributes", ".gitmodules", "*.meta", "!*.*.meta", "com.*.meta", ...CODE.map((c) => c + ".meta")];
+/** In git's own folder of a copy: Focus made it. */
+export const COPY_MARK = "focus-copy";
 
 export function sanitize(name: string): string {
   return name.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "branch";
@@ -121,30 +121,41 @@ export function sanitize(name: string): string {
 
 const lfsOff = { GIT_LFS_SKIP_SMUDGE: "1" };
 
-/** git worktree without checkout + non-cone sparse checkout of code files. */
-export async function createThinCopy(repo: string, branch: string, dir: string): Promise<void> {
+/** git worktree without checkout + non-cone sparse checkout of code files. detach: at the commit `branch` names, on no branch. */
+export async function createThinCopy(repo: string, branch: string, dir: string, detach = false): Promise<void> {
   fs.mkdirSync(path.dirname(dir), { recursive: true });
-  await gitOk(repo, ["worktree", "add", "--no-checkout", dir, branch], lfsOff);
+  await gitOk(repo, ["worktree", "add", "--no-checkout", ...(detach ? ["--detach"] : []), dir, branch], lfsOff);
   try {
+    fs.writeFileSync(path.join((await gitOk(dir, ["rev-parse", "--absolute-git-dir"])).trim(), COPY_MARK), "");
     await gitOk(dir, ["sparse-checkout", "set", "--no-cone", ...CODE_PATTERNS], lfsOff);
-    await gitOk(dir, ["checkout", "-f", branch], lfsOff);
+    await gitOk(dir, ["checkout", "-q", "-f", ...(detach ? ["--detach"] : []), branch], lfsOff);
   } catch (e) {
     await git(repo, ["worktree", "remove", "--force", dir]);
     throw e;
   }
 }
 
-async function isThinCopy(dir: string): Promise<boolean> {
-  return (await git(dir, ["config", "--get", "core.sparseCheckout"])).out.trim() === "true";
+export async function isThinCopy(dir: string): Promise<boolean> {
+  return thinAt(dir) || (await git(dir, ["config", "--get", "core.sparseCheckout"])).out.trim() === "true";
 }
 
 /** Uncommitted changes (incl. untracked) or commits not on any remote. */
 export async function branchHasWork(dir: string): Promise<{ dirty: boolean; unpushed: number }> {
   const st = await git(dir, ["status", "--porcelain", "--untracked-files=all"]);
   const up = await git(dir, ["rev-list", "--count", "HEAD", "--not", "--remotes"]);
-  return { dirty: st.out.trim().length > 0, unpushed: parseInt(up.out.trim() || "0", 10) || 0 };
+  return { dirty: st.code !== 0 || st.out.trim().length > 0, unpushed: parseInt(up.out.trim() || "0", 10) || 0 };
 }
 
+/** The commit whose tree a folder's index still is though its branch moved on elsewhere; undefined: what is staged there is
+ *  somebody's work, or nothing is. */
+export async function staleAt(dir: string, tree: string): Promise<string | undefined> {
+  const rows = (await git(dir, ["log", "-n", "400", "--format=%H %T", "HEAD"])).out.split(/\r?\n/).filter(Boolean).map((l) => l.split(" "));
+  if (!rows.length || rows[0][1] === tree) return undefined;
+  const old = rows.find((r) => r[1] === tree)?.[0];
+  // the folder's own log of HEAD ends at the commit it holds now: that commit was made or checked out here, so the staged
+  // changes are somebody's work (a revert not committed yet), not an index left behind
+  return old && (await git(dir, ["log", "-g", "-1", "--format=%H", "HEAD"])).out.trim() !== rows[0][0] ? old : undefined;
+}
 /**
  * A copy whose branch moved on in another folder (the main folder checked the branch out outside Focus and committed):
  * its HEAD is the new commit, its index is still an older commit of the branch, so `git status` shows "staged" changes
@@ -155,18 +166,9 @@ export async function branchHasWork(dir: string): Promise<{ dirty: boolean; unpu
  */
 export async function healStaleIndex(dir: string, branch: string): Promise<string | undefined> {
   if ((await git(dir, ["diff", "--cached", "--quiet"])).code === 0) return undefined;   // nothing staged
-  if ((await currentBranch(dir)) !== branch) return undefined;
-  const t = await git(dir, ["write-tree"]);
-  const tree = t.code === 0 ? t.out.trim() : "";
-  if (!tree) return undefined;
-  const log = await git(dir, ["log", "-n", "400", "--format=%H %T", "HEAD"]);
-  const rows = log.out.split(/\r?\n/).filter(Boolean).map((l) => l.split(" "));
-  if (!rows.length || rows[0][1] === tree) return undefined;
-  const old = rows.find((r) => r[1] === tree)?.[0];
-  if (!old) return undefined;                                                          // real staged work
-  // the folder's own log of HEAD ends at the commit it holds now: that commit was made or checked out here, so the staged
-  // changes are somebody's work (a revert not committed yet), not an index left behind
-  if ((await git(dir, ["log", "-g", "-1", "--format=%H", "HEAD"])).out.trim() === rows[0][0]) return undefined;
+  const [at, t] = await Promise.all([currentBranch(dir), git(dir, ["write-tree"])]);
+  const old = at === branch && t.code === 0 ? await staleAt(dir, t.out.trim()) : undefined;
+  if (!old) return undefined;
   await gitOk(dir, ["checkout", "-q", "--detach", old], lfsOff);
   // The copy held the branch already; the other folder still may (then releaseCopyBranch lets it go).
   const back = await git(dir, ["checkout", "-q", "--ignore-other-worktrees", branch], lfsOff);
@@ -199,142 +201,24 @@ async function unlinkFolders(dir: string) {
   }
 }
 
-// ---------- stash helpers (jump between tabs) ----------
+// ---------- a folder's work (jump between tabs) ----------
 
-// Submodules left out: git stash does not take them and a checkout does not touch them, so a dirty submodule must not
-// count as work to carry (the jump stopped with "stash did not record the changes").
+// Submodules left out: what is changed inside one is not the folder's own work (see submodules.ts).
 const STATUS = ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=all"];
 
+/** One git cannot tell of counts as changed. */
 export async function isDirty(dir: string): Promise<boolean> {
-  return (await git(dir, STATUS)).out.trim().length > 0;
+  const r = await git(dir, STATUS);
+  return r.code !== 0 || r.out.trim().length > 0;
 }
 
 export async function dirtyFiles(dir: string): Promise<string[]> {
   return (await git(dir, STATUS)).out.split(/\r?\n/).filter(Boolean);
 }
 
-// LFS smudge is skipped only in thin copies: git stash resets the folder to HEAD (and apply writes files), so in the
-// main folder a skipped smudge leaves every touched LFS file as a bare pointer that git status shows clean.
-async function lfsFor(dir: string): Promise<Record<string, string> | undefined> {
-  return (await isThinCopy(dir)) ? lfsOff : undefined;
-}
-
-/** Stash everything (incl. untracked); returns the stash commit or undefined when clean. Stays in the stash list. */
-export async function stashPush(dir: string, message: string): Promise<string | undefined> {
-  const dirty = await dirtyFiles(dir);
-  if (!dirty.length) return undefined;
-  const top = async () => (await git(dir, ["rev-parse", "-q", "--verify", "refs/stash"])).out.trim();
-  const before = await top(), env = await lfsFor(dir), args = ["stash", "push", "--include-untracked", "-m", message];
-  let r = await gitOnce(dir, args, env);
-  for (const ms of [200, 400, 800, 1600, 3200, 3800]) {
-    if (r.code === 0 || !isLockError(r.err)) break;
-    await new Promise((res) => setTimeout(res, ms));
-    // the work is in the stash already, only the folder was not cleaned: a second push would split it over two entries
-    r = (await top()) !== before ? await gitOnce(dir, ["reset", "-q", "--hard", "HEAD"], env) : await gitOnce(dir, args, env);
-  }
-  if (r.code !== 0) throw new Error(`git ${args.join(" ")}: ${(r.err || r.out).trim()}`);
-  const out = r.out, after = await top();
-  if (!after || after === before) {
-    // git status sees changes that git stash does not take: name them, so it is clear what holds the folder.
-    const list = dirty.slice(0, 12).join("\n") + (dirty.length > 12 ? `\n... +${dirty.length - 12}` : "");
-    throw new Error(`stash did not record the changes in ${dir}:\n${list}\n${out.trim()}`);
-  }
-  return after;
-}
-
-/** Paths a stash touches (tracked and untracked). */
-async function stashPaths(dir: string, sha: string): Promise<string[]> {
-  const tracked = (await git(dir, ["diff", "--name-only", `${sha}^1`, sha])).out.split(/\r?\n/).filter(Boolean);
-  const u = await git(dir, ["rev-parse", "-q", "--verify", `${sha}^3`]);
-  const untracked = u.code === 0 ? (await git(dir, ["ls-tree", "-r", "--name-only", `${sha}^3`])).out.split(/\r?\n/).filter(Boolean) : [];
-  return [...new Set([...tracked, ...untracked])];
-}
-
-/** Apply a stash commit (index too). In a thin copy its paths are checked out first. */
-export async function stashApply(dir: string, sha: string): Promise<void> {
-  const thin = await isThinCopy(dir), env = thin ? lfsOff : undefined;
-  if (thin) {
-    const paths = await stashPaths(dir, sha);
-    if (paths.length) await gitOk(dir, ["sparse-checkout", "add", ...paths.map((p) => "/" + p.replace(/([*?[\]!#\\])/g, "\\$1"))], lfsOff);
-  }
-  const r = await git(dir, ["stash", "apply", "--index", sha], env);
-  if (r.code !== 0) {
-    const r2 = await git(dir, ["stash", "apply", sha], env); // index could not be restored: keep the content at least
-    if (r2.code !== 0) throw new Error(`stash apply: ${(r.err || r.out).trim()}`);
-  }
-}
-
-/** The file lies in a repository of its own inside the folder: a submodule, or one git knows nothing of. */
-function inOtherRepo(dir: string, p: string): boolean {
-  for (let d = path.posix.dirname(p); d !== "."; d = path.posix.dirname(d)) if (fs.existsSync(path.join(dir, d, ".git"))) return true;
-  return false;
-}
-/** The first submodule here (its files are in the folder) that branch `branch` has as ordinary files: git does not check
- *  them out over the submodule's own. */
-export async function submoduleInTheWay(dir: string, branch: string): Promise<string | undefined> {
-  const subs = (await git(dir, ["ls-files", "-s", "-z"])).out.split("\0").filter((l) => l.startsWith("160000 ")).map((l) => l.slice(l.indexOf("\t") + 1));
-  for (const p of subs) {
-    if (!fs.existsSync(path.join(dir, p, ".git"))) continue;
-    if (/^\d+ (?:tree|blob) /.test((await git(dir, ["ls-tree", branch, "--", p])).out)) return p;
-  }
-  return undefined;
-}
-
-/** Takes away new files that a move brought into a folder and that are not wanted there after all: each only while git does
- *  not track it there and it is still exactly the blob it came from. Whatever else lies in the folder is not touched, and
- *  nothing of a submodule: its files are not tracked here either, and may well be the same as the branch's. */
-async function dropNewFiles(dir: string, list: { sha: string; p: string }[]) {
-  const here = list.filter((f) => !f.p.includes("\n") && fs.existsSync(path.join(dir, f.p)));
-  if (!here.length) return;
-  const tracked = new Set((await git(dir, ["ls-files", "-z"])).out.split("\0"));
-  const loose = here.filter((f) => !tracked.has(f.p) && !inOtherRepo(dir, f.p));
-  if (!loose.length) return;
-  const now = (await git(dir, ["hash-object", "--stdin-paths"], undefined, loose.map((f) => f.p).join("\n") + "\n")).out.split(/\r?\n/);
-  loose.forEach((f, i) => { if (now[i] === f.sha) try { fs.unlinkSync(path.join(dir, f.p)); } catch { /* held: it stays */ } });
-}
-/** The new (untracked) files a stash brought. */
-export async function dropStashFiles(dir: string, sha: string) {
-  const r = await git(dir, ["ls-tree", "-r", "-z", `${sha}^3`]);
-  if (r.code !== 0) return; // it holds none
-  await dropNewFiles(dir, r.out.split("\0").flatMap((l) => { const m = /^\d+ blob ([0-9a-f]+)\t([\s\S]+)$/.exec(l); return m ? [{ sha: m[1], p: m[2] }] : []; }));
-}
-/** The files branch `to` has over branch `from`, left by a checkout that stopped half way. */
-export async function dropBranchFiles(dir: string, from: string, to: string) {
-  const parts = (await git(dir, ["diff", "--raw", "-z", "--no-abbrev", "--no-renames", "--diff-filter=A", from, to])).out.split("\0");
-  const list: { sha: string; p: string }[] = [];
-  for (let i = 0; i + 1 < parts.length; i += 2) { const sha = parts[i].split(" ")[3]; if (sha) list.push({ sha, p: parts[i + 1] }); }
-  await dropNewFiles(dir, list);
-}
-
-/** Checks out a branch in a folder without changes of its own, and makes sure of it: a file another program holds keeps the
- *  former branch's text, git goes on and calls that success - the file would look like somebody's edit undoing the branch.
- *  Such files are tried again for some seconds; still held, it throws and names them. force: the folder's changes go. from:
- *  the branch it leaves, when HEAD does not tell it. */
-export async function switchTo(dir: string, branch: string, force = false, from = "HEAD"): Promise<void> {
-  const was = (await git(dir, ["rev-parse", from])).out.trim();
-  const r = await git(dir, ["checkout", "-q", ...(force ? ["-f"] : []), branch]);
-  // (on the way back a file held all the while has the right text already: git complains of it all the same)
-  if (r.code !== 0 && !(force && (await currentBranch(dir)) === branch)) throw new Error(`git checkout ${branch}: ${(r.err || r.out).trim()}`);
-  let held: string[] = [];
-  for (const ms of [0, 300, 700, 1500, 3000]) {
-    if (ms) await new Promise((res) => setTimeout(res, ms));
-    if (held.length) await git(dir, ["checkout", "-q", "HEAD", "--", ...held.slice(0, 100)]);
-    held = [];
-    const dirty = (await git(dir, ["diff", "--name-only", "-z", "--ignore-submodules=all"])).out.split("\0").filter(Boolean);
-    if (!dirty.length) return;
-    const old = new Map<string, string>(); // what these files were on the former branch
-    for (const l of (await git(dir, ["ls-tree", "-z", was, "--", ...dirty.slice(0, 200)])).out.split("\0")) { const m = /^\d+ blob ([0-9a-f]+)\t([\s\S]+)$/.exec(l); if (m) old.set(m[2], m[1]); }
-    const ask = [...old.keys()].filter((p) => !p.includes("\n") && fs.existsSync(path.join(dir, p)));
-    const now = ask.length ? (await git(dir, ["hash-object", "--stdin-paths"], undefined, ask.join("\n") + "\n")).out.split(/\r?\n/) : [];
-    held = ask.filter((p, i) => now[i] === old.get(p));
-    if (!held.length) return; // changes of another kind (line endings): not files left behind
-  }
-  throw new Error(`another program holds files of ${dir}: ${held.slice(0, 8).join(", ")}${held.length > 8 ? ` and ${held.length - 8} more` : ""}`);
-}
-
 /** What git has begun in the folder and not finished: a merge, a rebase... Setting work aside would lose that it was one. */
 export async function unfinished(dir: string): Promise<boolean> {
-  const gd = (await git(dir, ["rev-parse", "--absolute-git-dir"])).out.trim();
+  const gd = gitDirAt(dir) ?? (await git(dir, ["rev-parse", "--absolute-git-dir"])).out.trim();
   return !!gd && ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"].some((f) => fs.existsSync(path.join(gd, f)));
 }
 
@@ -455,14 +339,6 @@ export async function branchParts(dir: string, parent: string, branch: string | 
   return { tree, staged: st.staged, unstaged: st.unstaged, hasUpstream };
 }
 
-/** Branch checked out in a main folder, read from .git/HEAD without running git; undefined = detached or unknown. */
-export async function mainHeadBranch(repo: string): Promise<string | undefined> {
-  try {
-    const m = /^ref: refs\/heads\/(.+)$/m.exec(fs.readFileSync(path.join(repo, ".git", "HEAD"), "utf8"));
-    return m ? m[1].trim() : undefined;
-  } catch { return currentBranch(repo); } // .git is a file (a linked worktree): ask git
-}
-
 /**
  * Quiet background fetch of origin: no prompts (env), killed after timeoutMs. Returns origin's refs before and after
  * (equal = nothing moved), or an error text.
@@ -470,12 +346,8 @@ export async function mainHeadBranch(repo: string): Promise<string | undefined> 
 export async function fetchOrigin(repo: string, env: Record<string, string>, timeoutMs: number): Promise<{ moved: boolean } | { error: string }> {
   const refs = async () => (await git(repo, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/origin"])).out;
   const before = await refs();
-  const r = await new Promise<GitResult>((resolve) => {
-    execFile("git", ["fetch", "-q", "--no-write-fetch-head", "origin"], {
-      cwd: repo, env: { ...process.env, ...env }, timeout: timeoutMs, windowsHide: true, encoding: "utf8",
-    }, (err, out, errOut) => resolve({ code: err ? 1 : 0, out: out ?? "", err: errOut || (err ? String(err.message) : "") }));
-  });
-  if (r.code !== 0) return { error: r.err.trim().split(/\r?\n/).pop() ?? "failed" };
+  const { err, errOut } = await runGit<string>(["fetch", "-q", "--no-write-fetch-head", "origin"], { cwd: repo, env, timeout: timeoutMs, encoding: "utf8" });
+  if (err) return { error: (errOut || err.message).trim().split(/\r?\n/).pop() ?? "failed" };
   return { moved: (await refs()) !== before };
 }
 
@@ -641,13 +513,10 @@ const LFS_POINTER = /^version https:\/\/git-lfs\.github\.com\/spec\/v1\r?\noid s
 export type FileBytes = { data: Buffer } | { missing: true } | { tooBig: number } | { lfs: { oid: string; size: number } };
 
 /** Run git with binary stdin/stdout; throws with git's message on failure. */
-function gitBytes(cwd: string, args: string[], opts: { input?: Buffer; env?: NodeJS.ProcessEnv } = {}): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const child = execFile("git", args, {
-      cwd, env: opts.env ?? process.env, maxBuffer: BYTES_MAX + 1024 * 1024, windowsHide: true, encoding: "buffer",
-    }, (err, out, errOut) => (err ? reject(new Error(`git ${args[0]} ${args[1] ?? ""}: ${String(errOut || err.message).trim()}`)) : resolve(out)));
-    if (opts.input) child.stdin?.end(opts.input); else child.stdin?.end();
-  });
+async function gitBytes(cwd: string, args: string[], opts: { input?: Buffer; env?: NodeJS.ProcessEnv } = {}): Promise<Buffer> {
+  const { err, out, errOut } = await runGit<Buffer>(args, { cwd, env: opts.env, maxBuffer: BYTES_MAX + 1024 * 1024, encoding: "buffer", input: opts.input ?? "" });
+  if (err) throw new Error(`git ${args[0]} ${args[1] ?? ""}: ${String(errOut || err.message).trim()}`);
+  return out;
 }
 
 const lfsFetches = new Map<string, Promise<Buffer>>();
@@ -682,9 +551,7 @@ export async function readFileBytes(root: string, rel: string, rev: string | und
   if (!fetch) return { lfs: { oid, size } };
   let job = lfsFetches.get(oid);
   if (!job) {
-    const env = { ...process.env };
-    delete env.GIT_LFS_SKIP_SMUDGE;
-    job = gitBytes(root, ["lfs", "smudge", "--", rel], { input: raw, env }).then((out) => {
+    job = gitBytes(root, ["lfs", "smudge", "--", rel], { input: raw, env: gitEnv() }).then((out) => {
       if (out.length !== size) throw new Error(`git lfs smudge: got ${out.length} of ${size} bytes`);
       fs.mkdirSync(cacheDir, { recursive: true });
       const tmp = `${cached}.${process.pid}.tmp`;
@@ -718,14 +585,14 @@ async function lfsPointerFiles(dir: string): Promise<string[]> {
 /**
  * A full folder (the main one) must hold real LFS content: pointers left there (by a step that skipped smudge) are
  * replaced from the local LFS store (`git lfs checkout`, no network), objects missing locally come with `git lfs pull`.
- * undefined: not an LFS repository or git-lfs missing (nothing to do); else what was found and what is left.
+ * undefined: not an LFS repository (nothing to do); else what was found and what is left. mayWrite: asked before the files are
+ * written.
  */
-export async function lfsRepair(dir: string, noPrompt?: Record<string, string>): Promise<{ found: number; left: string[]; pulled: boolean } | undefined> {
-  let attrs = "";
-  try { attrs = fs.readFileSync(path.join(dir, ".gitattributes"), "utf8"); } catch { return undefined; }
-  if (!/filter=lfs/.test(attrs) || (await git(dir, ["lfs", "version"])).code !== 0) return undefined;
-  const found = await lfsPointerFiles(dir);
-  if (!found.length) return { found: 0, left: [], pulled: false };
+export async function lfsRepair(dir: string, mayWrite: () => boolean, noPrompt?: Record<string, string>): Promise<{ found: number; left: string[]; pulled: boolean } | undefined> {
+  if ((await git(dir, ["grep", "-q", "filter=lfs", "--", ":(glob)**/.gitattributes"])).code !== 0) return undefined;
+  let found: string[];
+  try { found = await lfsPointerFiles(dir); } catch (e) { if ((await git(dir, ["lfs", "version"])).code !== 0) return undefined; throw e; } // git-lfs is not installed
+  if (!found.length || !mayWrite()) return { found: 0, left: [], pulled: false };
   await git(dir, ["lfs", "checkout"]);
   let left = await lfsPointerFiles(dir), pulled = false;
   if (left.length && (await hasOrigin(dir))) {

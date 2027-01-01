@@ -1,22 +1,23 @@
 // Starting ChatGPT (Codex) in an AI's terminal, with Focus's tools and rules.
 import * as fs from "fs";
 import type { IPty } from "@lydell/node-pty";
-import { tabState } from "../chat/chatState";
 import { win } from "../core/appState";
+import { lookAtClock } from "../core/asleep";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
 import { plain } from "../selftest/selftestTools";
 import { statusPort } from "../servers/toolAddress";
 import * as TabArchive from "../tabs/tabArchive";
 import { tabTrusted } from "../tabs/tabFolders";
-import type { Member } from "../tabs/tabs";
+import { homeOf, type Member } from "../tabs/tabs";
 import { rulesFor } from "./agentRules";
-import { codexConfigModel, codexMode, codexOwnRoots, findCodex } from "./codexProgram";
+import { codexIndexDir } from "./codexIndex";
+import { codexConfigModel, codexMode, codexOwnMemories, codexOwnRoots, findCodex } from "./codexProgram";
 import { codexSignals, codexState, readHelpers, readRollout } from "./codexSessions";
 import { conversationOf, quietExit, stopMember, toMember } from "./memberLifecycle";
 import { screenMoved, showMember } from "./memberState";
 import { noteProgram } from "./programs";
-import { cannotStart, cliEnv, workDirs } from "./startCommon";
+import { cannotStart, cliEnv, startPick, workDirs } from "./startCommon";
 import { codexHome } from "./subscriptions";
 import { flush } from "./terminalInput";
 import { trustForCodex } from "./trust";
@@ -25,20 +26,22 @@ import { trustForCodex } from "./trust";
 const TRUST_ASKED = /do\s*you\s*trust|one\s*you\s*trust|trust\s*(the|this)\s*(files|contents|folder|directory|project)/i;
 
 export function startCodex(m: Member, keep: boolean) {
-  const tab = m.tab, exe = findCodex();
+  const tab = m.tab, home = homeOf(m), exe = findCodex();
   if (!exe) { cannotStart(m, tr("main.noCodex"), true); return; }
   const { resume, goesOn } = conversationOf(m, keep);
   const toml = (v: string) => JSON.stringify(v); // a JSON string is a TOML basic string
   // the model the person picked for it: flags of this launch only (the user's Codex config is never written)
-  const pick = tabState(tab.id).models?.[m.id], own = codexConfigModel(m.sub), model = pick?.model ?? m.model?.id ?? own.model;
+  const pick = startPick(m), own = codexConfigModel(m.sub), model = pick.model ?? m.model?.id ?? own.model;
   m.switchTo = undefined;
-  if (model) m.model = { name: model, id: model, effort: pick?.effort ?? m.model?.effort ?? own.effort ?? null };
+  if (model) m.model = { name: model, id: model, effort: pick.effort ?? m.model?.effort ?? own.effort ?? null };
   const args = [
     ...(resume ? ["resume"] : []),
-    "--no-alt-screen", "-C", tab.home, ...codexMode(m.sub), ...(tabTrusted(tab.home) ? trustForCodex(tab.home) : []),
+    "--no-alt-screen", "-C", home, ...codexMode(m.sub), ...(tabTrusted(tab.home) ? trustForCodex(home) : []),
     // where its sandbox lets it write besides the tab's folder (--add-dir would not let it start in a read-only folder)
-    "-c", `sandbox_workspace_write.writable_roots=[${[...new Set([...codexOwnRoots(m.sub), ...workDirs()])].map(toml).join(",")}]`,
-    ...(pick ? ["-m", pick.model, "-c", `model_reasoning_effort=${toml(pick.effort)}`] : []),
+    "-c", `sandbox_workspace_write.writable_roots=[${[...new Set([...codexOwnRoots(m.sub), ...workDirs(m, true)])].map(toml).join(",")}]`,
+    // a participant of a workflow that the person allowed the internet
+    ...(m.worker?.allow.includes("web") ? ["--search", "-c", "sandbox_workspace_write.network_access=true"] : []),
+    ...(pick.model ? ["-m", pick.model] : []), ...(pick.effort ? ["-c", `model_reasoning_effort=${toml(pick.effort)}`] : []),
     "-c", `developer_instructions=${toml(rulesFor(m, goesOn))}`,
     "-c", `mcp_servers.focus.url=${toml(`http://127.0.0.1:${statusPort}/mcp`)}`,
     "-c", `mcp_servers.focus.http_headers={"X-Focus-Tab"=${toml(tab.id)},"X-Focus-Agent"=${toml(m.id)}}`,
@@ -51,8 +54,10 @@ export function startCodex(m: Member, keep: boolean) {
   ];
   const pty = require("@lydell/node-pty") as typeof import("@lydell/node-pty");
   log(`codex [${tab.id}:${m.id}]: ${exe} ${resume ? `resume ${resume}` : "new"}`);
+  const env = cliEnv(m), index = codexIndexDir(m.sub, codexOwnMemories(m.sub));
+  if (index) env.CODEX_SQLITE_HOME = index;
   let p: IPty;
-  try { p = pty.spawn(exe, args, { name: "xterm-256color", cols: m.cols, rows: m.rows, cwd: tab.home, env: cliEnv(m) }); }
+  try { p = pty.spawn(exe, args, { name: "xterm-256color", cols: m.cols, rows: m.rows, cwd: home, env }); }
   catch (e) { cannotStart(m, String(e instanceof Error ? e.message : e)); return; }
   Object.assign(m, { pty: p, up: false, busy: false, blocked: false, ask: undefined, oscRest: undefined, started: Date.now(), recent: "",
     rollout: resume ? TabArchive.findCodexRollout(codexHome(m.sub), resume) : undefined, pos: 0, rest: "", eventAt: 0 });
@@ -83,6 +88,7 @@ export function startCodex(m: Member, keep: boolean) {
   let tick = 0;
   m.poll = setInterval(() => {
     if (m.pty !== p) return;
+    lookAtClock();
     try { readRollout(m); if (++tick % 2) readHelpers(m); } catch (e) { log(`codex session file: ${e}`); }
     // no word from its session file for long and no spinner: not working (a lost task_complete)
     // (waiting for the person is not a lost turn: it goes on once answered)

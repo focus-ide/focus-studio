@@ -1,0 +1,10 @@
+{
+  "en": {
+    "name": "Mesh and relief judge",
+    "about": "outline, seams, relief against the highpoly"
+  },
+  "ru": {
+    "name": "Судья сетки и рельефа",
+    "about": "контур, швы, рельеф против Highpoly"
+  }
+}

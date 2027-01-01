@@ -1,11 +1,11 @@
 // Audio and video clips of a chat: kept in the tab's folder, given to each AI in the form it can take.
-import { app, ipcMain } from "electron";
+import { app } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import { relToTab } from "../tabs/tabFolders";
 import { fullName, memberOf, presentIn, tabs } from "../tabs/tabs";
 import { chatNews } from "./chatDelivery";
-import { imageSize, chatImageDir, lockFile } from "./chatImages";
+import { imageSize, chatImageDir, forAi, lockFile } from "./chatImages";
 import { type MemberId, type ChatMedia, type ChatMsg, tabState } from "./chatState";
 
 const MAX_CLIPS = 4;
@@ -41,7 +41,7 @@ const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec %
 
 /** Who in the tab can hear a clip (Claude cannot), as a note for one that cannot. */
 function hearer(id: string): string {
-  const m = tabs.get(id) && presentIn(tabs.get(id)!).find((x) => x.kind !== "claude");
+  const m = tabs.get(id) && presentIn(tabs.get(id)!).find((x) => x.kind === "codex" || x.kind === "gemini");
   return m ? `you cannot hear its sound, ${fullName(m)} can` : "you cannot hear its sound; a ChatGPT or a Gemini in the tab could";
 }
 /** The line about a message's clips as an AI gets it: what there is and how to get it. */
@@ -71,7 +71,7 @@ function mediaFor(id: string, agent: MemberId, n: number, start: number): string
   // its images first (on the first page): '#n/1', '#n/2'... are how chat_post and the board take them again
   if (m.images?.length && start === 0) {
     text.push(`Images of #${n}, in order: ${m.images.map((p, i) => `#${n}/${i + 1} (${relToTab(id, p)})`).join(", ")}.`);
-    frames.push(...m.images);
+    frames.push(...m.images.map((p) => forAi(id, p)));
   }
   (m.media ?? []).forEach((x, i) => {
     const head = `Clip ${i + 1} of #${n}: ${x.kind} ${mmss(x.sec)}, file ${relToTab(id, x.file)}`;
@@ -94,11 +94,9 @@ function mediaFor(id: string, agent: MemberId, n: number, start: number): string
   return JSON.stringify({ text: text.join("\n"), frames, audio });
 }
 
-export function registerChatMediaIpc() {
-  ipcMain.handle("chat-media", (_e, id: string, agent: string, n: number, start?: number, helper?: boolean) => {
-    const out = mediaFor(String(id), String(agent), Number(n), Math.max(0, Number(start) || 0));
-    const news = helper ? "" : chatNews(String(id), String(agent));
-    if (!news) return out;
-    try { const j = JSON.parse(out); j.text = `${j.text ?? ""}\n\n${news}`; return JSON.stringify(j); } catch { return out; }
-  });
+/** chat_media's answer, with the chat's news after its text. */
+export function chatMedia(id: string, agent: MemberId, n: number, start: number, helper: boolean): string {
+  const out = mediaFor(id, agent, n, start), news = helper ? "" : chatNews(id, agent);
+  if (!news) return out;
+  try { const j = JSON.parse(out); j.text = `${j.text ?? ""}\n\n${news}`; return JSON.stringify(j); } catch { return out; }
 }

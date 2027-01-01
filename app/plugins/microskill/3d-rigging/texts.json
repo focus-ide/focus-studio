@@ -1,0 +1,10 @@
+{
+  "en": {
+    "name": "Rigging",
+    "about": "fixes the thing to bones and attachment points"
+  },
+  "ru": {
+    "name": "Привязка",
+    "about": "сажает вещь на кости и точки крепления"
+  }
+}

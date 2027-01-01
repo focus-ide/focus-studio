@@ -1,6 +1,7 @@
 // What Claude Code tells its status line: the context left, the model, the account's limits.
 import type { Member } from "../tabs/tabs";
-import { limitWin, takeLimits } from "./limits";
+import { seenAwake } from "./claudeHooks";
+import { limitWin, takeLineLimits } from "./limits";
 import { showMember } from "./memberState";
 
 export let claudeVersion = ""; // Claude Code's version from its status line
@@ -15,5 +16,6 @@ export function takeStatusLine(m: Member, body: string) {
   if (md && (md.display_name || md.id))
     m.model = { name: String(md.display_name || md.id), id: String(md.id || ""), effort: typeof eff === "string" ? eff : null, fast: j?.fast_mode === true };
   showMember(m);
-  takeLimits(m, limitWin(j?.rate_limits?.five_hour), limitWin(j?.rate_limits?.seven_day));
+  seenAwake(m, j?.session_id);
+  takeLineLimits(m, limitWin(j?.rate_limits?.five_hour), limitWin(j?.rate_limits?.seven_day));
 }

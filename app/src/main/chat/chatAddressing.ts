@@ -4,7 +4,7 @@ import * as path from "path";
 import type { MemberKind } from "../../tabTypes";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
-import { nameParts, NAMES } from "../members/names";
+import { nameParts, spellings } from "../members/names";
 import { relToTab } from "../tabs/tabFolders";
 import { othersOf } from "../tabs/tabs";
 import { chatImageDir, lockFile } from "./chatImages";
@@ -21,7 +21,8 @@ export function messageLine(id: string, m: ChatMsg, st: TabState, agent: MemberI
     ...(m.images?.length ? [`[images: ${m.images.map((p) => relToTab(id, p)).join(", ")} - chat_media(${m.n}) shows them]`] : []),
     ...(m.media?.length ? clipsNote(id, m, agent).split("\n") : []),
   ];
-  const about = [m.to && m.from !== "user" ? `to ${m.to.map((x) => (x === agent ? "you" : nameOf(id, x))).join(", ")}` : "", re ? `reply to #${re.n} ${nameOf(id, re.from)}` : ""]
+  const about = [m.to && m.from !== "user" ? `to ${m.to.map((x) => (x === agent ? "you" : nameOf(id, x))).join(", ")}` : "", re ? `reply to #${re.n} ${nameOf(id, re.from)}` : "",
+    m.alarm && m.from === "user" ? "by an alarm the user set earlier" : ""]
     .filter(Boolean).join("; ");
   const head = `#${m.n} ${nameOf(id, m.from)}${about ? ` (${about})` : ""}` +
     `${m.like ? ` [the user ${m.like > 0 ? "👍" : "👎"}]` : ""}:`;
@@ -32,12 +33,19 @@ const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** An AI's name in a text: as it is or in its Russian spelling, any case, with a short Russian ending or as @name. */
 function nameRe(name: string): RegExp {
   const [base, num] = nameParts(name);
-  const forms = [base, ...(NAMES[base]?.split("|") ?? [])]
+  const forms = [base, ...spellings(base)]
     .map((n) => (/[ая]$/i.test(n) ? `${escRe(n.slice(0, -1))}(?:а|я|ы|и|е|у|ю|ой|ей)` : `${escRe(n)}(?:а|у|ом|ем|е)?`)); // i18n-ignore: endings
   return new RegExp(`(?<![\\p{L}\\p{N}])@?(?:${forms.join("|")})${num}(?![\\p{L}\\p{N}])`, "giu");
 }
+/** The text names this AI. */
+export const mentions = (text: string, name: string) => nameRe(name).test(text);
+/** The text with another name in place of this one, in the alphabet each place has. */
+export function renamed(text: string, was: string, name: string): string {
+  const [base, num] = nameParts(name), ru = spellings(base)[0];
+  return text.replace(nameRe(was), (x) => (x.startsWith("@") ? "@" : "") + (ru && /\p{Script=Cyrillic}/u.test(x) ? ru + num : name));
+}
 const FAMILY: Record<MemberKind, string> = { claude: "claude|клод(?:а|у|ы)?", codex: "chatgpt|gpt|codex|чатгпт|жпт|кодекс", // i18n-ignore: how they are called
-  gemini: "gemini|antigravity|дж[еи]мин[аеи]й?|гемини" }; // i18n-ignore: how they are called
+  gemini: "gemini|antigravity|дж[еи]мин[аеи]й?|гемини", grok: "grok|грок(?:а|у)?" }; // i18n-ignore: how they are called
 /** Whom a message names: an AI's message wakes only them, the user's wakes everyone all the same. An AI's name anywhere in it; a message that begins with a family's word
  *  ("Claude, ..." or "Claude and GPT, ...") speaks to all of that family. Nobody named: undefined, everyone wakes. */
 export function addressed(id: string, from: MessageFrom, text: string): string[] | undefined {
@@ -49,7 +57,7 @@ export function addressed(id: string, from: MessageFrom, text: string): string[]
   }
   if (!hits.size) {
     for (let rest = text.trimStart(); ; ) {
-      const kind = (["claude", "codex", "gemini"] as const).find((k) => new RegExp(`^@?(?:${FAMILY[k]})(?![\\p{L}\\p{N}])`, "iu").test(rest));
+      const kind = (["claude", "codex", "gemini", "grok"] as const).find((k) => new RegExp(`^@?(?:${FAMILY[k]})(?![\\p{L}\\p{N}])`, "iu").test(rest));
       if (!kind) break;
       for (const m of list) if (m.kind === kind) hits.add(m.id);
       const next = rest.replace(/^@?[\p{L}\p{N}]+/u, "").replace(/^\s*(?:,|&|\+|(?:и|and)(?=\s))\s*/iu, ""); // i18n-ignore: "and"

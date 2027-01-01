@@ -1,10 +1,17 @@
-// What an AI does right now: its state and its live line, from Claude's hooks, Codex's session files, Gemini's own states (no tokens spent).
+// What an AI does right now: its state and its live line, from Claude's hooks, Codex's session files, Gemini's own states, Grok's hooks (no tokens spent).
 import * as path from "path";
 import type { MemberDoing, MemberState } from "../../tabTypes";
 import { screenAsks } from "../chat/chatDelivery";
 import { tabState } from "../chat/chatState";
 import { win } from "../core/appState";
-import { type Member, tabs } from "../tabs/tabs";
+import { onWake } from "../core/asleep";
+import { everyoneIn, type Member, type Running, tabs } from "../tabs/tabs";
+import { bareCommand, onlyReads } from "./commandReads";
+
+// What was silent only because the computer slept did not stop working.
+onWake((gap) => {
+  for (const t of tabs.values()) for (const m of everyoneIn(t)) for (const k of ["sentAt", "outAt", "eventAt"] as const) if (m[k]) m[k]! += gap;
+});
 
 /** The member's state to the window, when it changed. */
 export function showMember(m: Member) {
@@ -18,30 +25,43 @@ export const memberState = (m: Member): MemberState => ({
   ctx: m.ctx, model: m.model, ...(m.switchTo ? { next: m.switchTo } : {}), ...(m.ask ? { ask: m.ask } : {}), ...(m.byHand ? { byHand: true as const } : {}),
   ...(m.update ? { update: true as const } : {}), ...(helpersOf(m) ? { helpers: helpersOf(m) } : {}),
 });
+const inTurn = (st: MemberState["state"]) => st === "busy" || st === "wait";
 export function setMemberState(m: Member, st: MemberState["state"]) {
+  if (inTurn(st) !== inTurn(m.state)) m.turns = (m.turns ?? 0) + 1;
   m.state = st;
   if (st !== "busy") { m.doing = undefined; if (st !== "wait") m.running = undefined; }
   showMember(m);
+  m.worker?.moved();
 }
 /** A tool call of it began or ended: it does what still runs (the last begun), or thinks. */
-export function toolRuns(m: Member, call: string, d?: MemberDoing) {
+export function toolRuns(m: Member, call: string, d?: Running) {
   const all = (m.running ??= new Map());
-  if (d) all.set(call, d); else all.delete(call);
+  if (d) all.set(call, { ...d, at: Date.now() }); else all.delete(call);
   m.doing = [...all.values()].pop() ?? { k: "think" };
 }
 
+/** The same of a helper of its: its own line does not change. */
+export function helperRuns(m: Member, helper: string, call: string, d?: Running) {
+  if (d) (m.helperRuns ??= new Map()).set(`${helper} ${call}`, { ...d, at: Date.now() }); else m.helperRuns?.delete(`${helper} ${call}`);
+}
+/** That helper is over. */
+export function helperOver(m: Member, helper: string) {
+  for (const k of m.helperRuns?.keys() ?? []) if (k.startsWith(`${helper} `)) m.helperRuns!.delete(k);
+}
+
 export const cut = (s: string, n = 48) => { const v = s.replace(/\s+/g, " ").trim(); return v.length > n ? v.slice(0, n - 1).trimEnd() + "…" : v; };
-/** A shell command in a word: building, testing, git, or just running it. */
-export function doingOfCommand(cmd: string): MemberDoing {
-  const c = cmd.trim().replace(/^(cd|pushd|Set-Location)\s+("[^"]*"|'[^']*'|\S+)\s*(&&|;)\s*/i, "");
-  if (/^(\S*[\\/])?git(\.exe)?["']?\s/i.test(c)) return { k: "git", what: cut(c.replace(/^\S+\s+/, "").replace(/^-C\s+("[^"]*"|\S+)\s+/, ""), 32) };
-  if (/\b(dotnet\s+test|pytest|(npm|pnpm|yarn)(\s+run)?\s+test|jest|vitest|cargo\s+test|go\s+test|ctest)\b/i.test(c)) return { k: "test" };
-  if (/\b(dotnet\s+(build|publish)|msbuild|tsc|webpack|vite\s+build|cargo\s+build|go\s+build|gradlew?|cmake|make|(npm|pnpm|yarn)\s+run\s+\S*build\S*)\b/i.test(c)) return { k: "build" };
-  if (/^\s*(rg|grep|find|Select-String|Get-ChildItem|ls|dir)\b/i.test(c)) return { k: "search" };
-  return { k: "run", what: cut(c) };
+/** A shell command in a word: reading, building, testing, git, or just running it. */
+export function doingOfCommand(cmd: string): Running {
+  const c = bareCommand(cmd), reads = onlyReads(c), does = { cmd: cut(c, 60), ...(reads ? { reads: true } : {}) };
+  if (/^(\S*[\\/])?git(\.exe)?["']?\s/i.test(c)) return { k: "git", what: cut(c.replace(/^\S+\s+/, "").replace(/^-C\s+("[^"]*"|\S+)\s+/, ""), 32), ...does };
+  if (/^(rg|grep|find|Select-String|Get-ChildItem|ls|dir)\b/i.test(c)) return { k: "search", ...(reads ? {} : { writes: true }), ...does }; // (what it finds may go on into a command that writes)
+  if (/^(cat|head|tail|less|Get-Content)\b/i.test(c) && reads) return { k: "read", what: cut(path.basename((/^\S+\s+(?:-\S+\s+)*("[^"]*"|'[^']*'|[^\s;&|]+)/.exec(c)?.[1] ?? "").replace(/["']/g, "").replace(/\\/g, "/")), 32) || undefined, ...does };
+  if (/\b(dotnet\s+test|pytest|(npm|pnpm|yarn)(\s+run)?\s+test|jest|vitest|cargo\s+test|go\s+test|ctest)\b/i.test(c)) return { k: "test", ...does };
+  if (/\b(dotnet\s+(build|publish)|msbuild|tsc|webpack|vite\s+build|cargo\s+build|go\s+build|gradlew?|cmake|make|(npm|pnpm|yarn)\s+run\s+\S*build\S*|build[\w-]*\.(sh|cmd|bat|ps1))\b/i.test(c)) return { k: "build", ...does };
+  return { k: "run", what: cut(c), ...does };
 }
 /** A tool call in a word. */
-export function doingOfTool(name: string, input: Record<string, unknown>): MemberDoing {
+export function doingOfTool(name: string, input: Record<string, unknown>): Running {
   const s = (k: string) => (typeof input[k] === "string" ? String(input[k]) : "");
   const file = () => path.basename((s("file_path") || s("notebook_path") || s("path")).replace(/[\\/]+$/, "").replace(/\\/g, "/"));
   if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(name)) return { k: "edit", what: file() };
@@ -70,17 +90,17 @@ export function screenMoved(m: Member) {
 
 /** A subagent not heard of for this long counts as gone (its SubagentStop was lost). */
 const SUBAGENT_SILENT_MS = 30 * 60_000;
-/** Claude's subagents still run (background ones go on after its turn's Stop). */
+/** Claude's (Grok's) subagents still run (background ones go on after its turn's Stop). */
 export function subagentsRun(m: Member): boolean {
   const now = Date.now();
-  for (const [id, at] of m.subagents ?? []) if (now - at > SUBAGENT_SILENT_MS) m.subagents!.delete(id);
+  for (const [id, at] of m.subagents ?? []) if (now - at > SUBAGENT_SILENT_MS) { m.subagents!.delete(id); helperOver(m, id); }
   return !!m.subagents?.size || now - (m.subEnd ?? 0) < 5000;
 }
 
 /** How many helpers of the AI are at work now. */
 export function helpersOf(m: Member): number {
   if (!m.pty) return 0;
-  if (m.kind === "claude") { subagentsRun(m); return m.subagents?.size ?? 0; }
+  if (m.kind === "claude" || m.kind === "grok") { subagentsRun(m); return m.subagents?.size ?? 0; }
   if (m.kind === "gemini") return m.team ?? 0;
   return [...(m.kids?.values() ?? [])].filter((k) => k.busy && Date.now() - k.at < SUBAGENT_SILENT_MS).length;
 }

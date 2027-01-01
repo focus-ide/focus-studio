@@ -6,13 +6,13 @@ and Russian; English labels are quoted below.
 
 ## What Focus is
 
-Focus is a desktop studio where a person works with several AIs at once: Claude (Claude Code), ChatGPT (Codex) and
-Gemini (Google's Antigravity CLI). It runs on Windows (an Electron app plus a C# helper server).
+Focus is a desktop studio where a person works with several AIs at once: Claude (Claude Code), ChatGPT (Codex),
+Gemini (Google's Antigravity CLI) and Grok (xAI's Grok Build). It runs on Windows (an Electron app plus a C# helper server).
 
 - **One kind of tab.** A tab is a chat with one or more AIs and a half of the page where they open what they need: the
   change map, git, a board, the task's page, YouTube. It can talk, build in a plain folder, work on a branch, review
   someone's branch - and go from one to another at any moment. The AIs are never restarted for it.
-- **AIs with names.** Any number of Claudes, ChatGPTs and Geminis can be settled in a tab, each with a name (Claude John,
+- **AIs with names.** Any number of Claudes, ChatGPTs, Geminis and Groks can be settled in a tab, each with a name (Claude John,
   GPT Colin, Gemini Emma). They all share one chat with the person and one folder.
 - **Branches.** A branch opens as a copy inside the tab's folder (a git worktree with all code; assets are fetched on
   demand), or in the project's main folder after a jump.
@@ -25,30 +25,33 @@ Gemini (Google's Antigravity CLI). It runs on Windows (an Electron app plus a C#
 - **Code index.** For C# projects (including Unity and Godot C#) the server indexes the code with Roslyn and gives the
   AIs tools: links around a symbol, the path between two symbols, where a Unity/Godot script is attached.
 - **Canvas and board.** 2D schemes or 3D scenes drawn with JavaScript, and a whiteboard shared with the person.
+- **Workflow.** Several AIs and the person work by a scheme: one draws, another checks, the person decides (see "Workflow").
 - Skins, English and Russian interface, automatic updates of the Windows installer.
 
-Focus does not replace Claude Code, Codex and the Antigravity CLI: behind each AI is its real command-line program in a console the person can
-open. Focus starts it with extra tools (MCP server `focus`) and a short text of rules; for Claude and Gemini also hooks that
+Focus does not replace Claude Code, Codex, the Antigravity CLI and Grok Build: behind each AI is its real command-line program in a console the person can
+open. Focus starts it with extra tools (MCP server `focus`) and a short text of rules; for Claude, Gemini and Grok also hooks that
 record edits.
 
 ## Requirements
 
-- Windows 10/11. (A macOS build can be made from sources but does not update itself.)
-- At least one AI: Claude Code (`claude` in `PATH`, logged in), Codex (`codex` in `PATH`, or the Codex app) or Google's
-  Antigravity CLI (`agy`; in PowerShell `irm https://antigravity.google/cli/install.ps1 | iex`; see "Gemini").
+- Windows 10/11, or a Mac (Apple silicon or Intel) with macOS 13 or later: an early version that does not update itself, a new
+  one is downloaded from https://focusstudio.dev and installed over the old.
+- At least one AI: Claude Code (`claude` in `PATH`, logged in), Codex (`codex` in `PATH`, or the Codex app), Google's
+  Antigravity CLI (`agy`; in PowerShell `irm https://antigravity.google/cli/install.ps1 | iex`; see "Gemini") or xAI's
+  Grok Build (`grok`; in PowerShell `irm https://x.ai/cli/unified/install.ps1 | iex`; see "Grok").
 - `git` is optional: branches, versions and the git panel need it, the chat and the tabs work without it.
-- Nothing else for the installed app (the C# server is bundled). Building from sources needs Node.js and .NET 9 SDK.
+- Nothing else for the installed app (the C# server is bundled). Building from sources needs Node.js and .NET 10 SDK.
 
 ### The first start
 
-Focus opens with the start screen: **Claude**, **GPT** and **Gemini** side by side, one click opens a tab with that AI, then write in the
+Focus opens with the start screen: **Claude**, **GPT**, **Gemini** and **Grok** side by side, one click opens a tab with that AI, then write in the
 chat on the right what to do. An AI whose program is not on the computer stands last, grey, "not installed": a click opens the page of its
 developers that tells how to install it, and the start screen sees the program once it is there. Above the three stand the AIs that
 worked together before (see "The `+` button"). With two subscriptions of one AI it stands there once for each (see "Subscriptions"). The start screen is there whenever no tab is open; no tab opens by itself. The line
 "Guide for your AI:" has a button that copies words to paste to any other AI (they send it to
 `https://focusstudio.dev/llms.txt`) and a link to the first steps, `https://focusstudio.dev/start`. It stands in the
 empty chat until the person's first message, on the start screen, and under the line "Claude did not start" /
-"ChatGPT did not start" / "Gemini did not start", where the copied words also name the program that is missing. The installer has the same line on its page with
+"ChatGPT did not start" / "Gemini did not start" / "Grok did not start", where the copied words also name the program that is missing. The installer has the same line on its page with
 the work copies folder.
 
 ## Window layout
@@ -58,8 +61,8 @@ Top: **tab bar** — the tabs; `+`; `⚙` opens Settings; an update strip appear
 
 A tab's page has two halves: the **AIs' half** on the left and the **chat** on the right. The border
 between them is dragged, the chat can be made as narrow as 280 px. The chat keeps its width whatever is shown beside it; with
-nothing to show the AIs' half is empty. Two buttons in the tab bar: the sets of frames (see "The AIs' half: sets of frames") and
-`⇄`, which moves the chat to the left side and back.
+nothing to show the AIs' half is empty. What stands there is chosen by the AIs (see "The AIs' half: sets of frames"). `⇄` in the tab
+bar moves the chat to the left side and back.
 
 ### Tabs
 
@@ -72,7 +75,7 @@ nothing to show the AIs' half is empty. Two buttons in the tab bar: the sets of 
   the tab on the screen is always in the bar.
 - The tab's icon and lower bar show its AIs together: blue spinning ring - someone works; yellow "!" - someone needs the
   person (a question, a permission, a message that waits for an answer); green check - finished while you were
-  elsewhere. The tab bar shows a yellow chip "1 waiting" (click — the next tab that waits) and grey "2 working".
+  elsewhere; until you look at it such a tab is all green or yellow and a light runs along its lower edge. The tab bar shows a yellow chip "1 waiting" (click — the next tab that waits) and grey "2 working".
 - A yellow warning sign before a yellow name: the branch's folder is on another branch (switched outside Focus; see
   "Folder switched outside Focus").
 - Closing a tab while its AIs work asks first. Closing deletes nothing of the talk: the tab can be opened again (see
@@ -85,9 +88,11 @@ nothing to show the AIs' half is empty. Two buttons in the tab bar: the sets of 
 - the AIs that worked together in one tab, e.g. **Claude + GPT**: a new tab with one AI of each of these kinds. Focus remembers them for the
   last 50 tabs in which AIs of several kinds wrote something, deleted tabs too; the most frequent ones are first. A set with an AI
   that is not on the computer is not shown;
-- **Claude**, **GPT** (ChatGPT), **Gemini** - a new tab with this AI (more can be added in the tab at any time). One that is not on the
+- **Claude**, **GPT** (ChatGPT), **Gemini**, **Grok** - a new tab with this AI (more can be added in the tab at any time). One that is not on the
   computer stands below the others, grey, "not installed"; a click opens the page that tells how to install it. With two
   subscriptions of one AI there is a line for each (see "Subscriptions");
+- **Templates** - beside it come out the templates that come with Focus, the user's own, "New template…" and "Folder with my templates…" (see
+  "Templates");
 - **Open an earlier one** - the last earlier tabs, **All earlier tabs…** (a window with all of them) and **Import…**.
 
 A project is not chosen here: name it in the chat (see "Projects").
@@ -101,22 +106,32 @@ Every tab has its own folder in Focus's work folder and stays there after the ta
 last worked on (or "open") and the folder's size. A tab left without a message or a file is not listed.
 - A click opens it again with its chat, AIs, board, result page and layout.
 - Right click (or `⋯`): **Open**; **Rename…**; **Open folder**; **Move…** (the folder moves to the picked place; the chat's
-  images, the result page and Claude's conversations are found there); **Delete…** (asks, naming it and its size; the
-  folder goes to the Recycle Bin); **Export…**. Move and Delete are refused while the tab is open.
-- **Export…** puts the tab into one `.zip` to go on with it on another computer. A small dialog shows what goes (the
-  folder with its chat, board, result and summary; `node_modules`, `.tmp`, temporary shots and version views stay out; above 2
-  GB it warns), the biggest folders with their sizes when there are any over 100 MB (an unticked one stays out; those that
-  programs make anew, such as Unity's `Library` or a build's `obj`, are unticked at first) and the checkbox for the AIs' memory (on by default): their
+  images, the result page and Claude's conversations are found there); **Delete…** (asks, naming it, its size,
+  its unfinished workflow runs and who is at work; an open tab closes, the folder goes to the Recycle Bin); **Export…**. An open tab has no Move.
+- **Export…** puts the tab into one `.zip` to go on with it on another computer. Its window is there at once and fills while the files are counted ("Cancel" ends the count; "Save…" can be pressed when all is counted). It shows what goes (the
+  folder with its chat, board, result and summary; `node_modules`, `.tmp`, temporary shots and version views stay out), how much it is before it
+  is packed, the AIs' memory counted in (above 2 GB it warns), and, when the tab has workflow runs, "Workflow runs" with the names of those that are not over. Unticked, only the scheme and the chat
+  go: the window names the runs that stay here, the end of the export and that of the import in the other place say it again. Then come the biggest other folders with their sizes when there are any over 100 MB (an unticked one stays out; those that
+  programs make anew, such as Unity's `Library` or a build's `obj`, are unticked at first; what a git repository in the tab has already
+  recorded of a folder goes with its `.git`) and the checkbox for the AIs' memory with its size (on by default): their
   conversations go in too - the file then holds the whole conversation, keep it private. Under it a line for each AI says whether its memory goes along. Claude's and
-  ChatGPT's do; Gemini's cannot be moved, and an AI without a saved conversation has none: these start from the chat's summary.
+  ChatGPT's do; those of Gemini and Grok cannot be moved, and an AI without a saved conversation has none: these start from the chat's summary.
+  The same holds for the participants whom workflow runs that are not over may still call from where they stand (a line says how many these are and how many of them keep their memory); one without it gets its task anew. The conversations
+  of those who have done their part, a sketcher once the sketch is chosen and nothing leads back, stay here. Of finished and stopped runs only the files go.
   Subscriptions do not go along: on the other computer the AIs work under the login that is there.
+  Then the place is asked, and the archive is written: the window says what is done now (listing the files, comparing those that look the same - they go in once -, packing), how much of it, about how long it still takes, and where to; "Stop" ends it and
+  leaves no file. An open tab has this window on its own page: that tab cannot be used until the window is closed, its AIs go on working (what they do meanwhile may not get into the archive), all other tabs are free. The tab's label in the
+  bar fills and shows the percents, then a check mark (or "!") until the tab is looked at. Closing the tab meanwhile asks first. For a closed tab a pill at the right of the tab bar shows the percents; a click on it: the progress, "Stop", then the result.
 - **Temporary files** live in `.tmp` of the tab's folder: the AIs put there what may go at any moment (check shots, tries,
   intermediate builds). Focus deletes from it what nobody touched for a week (a folder moved into it gets its week from then; a
-  git repository in it is left alone). When the rest of the folder grows over 5 GB, and each time it doubles, a line in the
+  git repository in it is left alone). When the rest of the folder, the workflow runs aside, grows over 5 GB, and each time it doubles, a line in the
   chat asks one of the AIs to move there what is temporary.
-- **Import…** unpacks such a `.zip` as a new folder (an existing one is never written over) and opens it. With memory,
+- **Import…** unpacks such a `.zip` as a new folder (an existing one is never written over) and opens it; meanwhile the same pill in the tab bar shows its percents and stops it. With memory,
   each AI's conversation goes where it finds it for the new folder; one that is already on this computer is kept as it
-  is. Git hooks and git settings that name programs are left out of any repository in the archive. Archives from a newer Focus, archives with paths leading outside the folder and encrypted ones are refused; a big
+  is, and when another tab here works in it, the AI of the new tab starts from the chat's summary. A workflow run
+  that waited for the user waits there just so and takes the answer at once; one whose participants were at work stands there as interrupted, "Go on" in the frame's head goes on with it. The programs of its participants and those its scheme starts have to be on that computer:
+  a step whose program is missing says so when its turn comes. A workflow from the user's own folder
+  does not go along as a file: its unfinished runs go on, for new ones copy the file. Git hooks and git settings that name programs are left out of any repository in the archive. Archives from a newer Focus, archives with paths leading outside the folder and encrypted ones are refused; a big
   one (over 2 GB unpacked) asks first.
 
 ## The AIs of a tab
@@ -132,7 +147,7 @@ Two people and a number after that icon: so many helpers (subagents) of this AI 
 they may work on while the AI itself is free. Nothing there: no helpers.
 Resting the mouse on one shows it in words ("Edits Login.cs"; for one that waits, its question). This comes from the programs'
 own hooks and session files: it costs no tokens and nothing of it reaches the AIs.
-- **`+` after them** adds an AI (Claude, ChatGPT or Gemini; as many of each as wanted; one that is not installed is grey, as in the tab bar's `+`). It gets a name at random, one no AI of the other open tabs has, reads the summary and
+- **`+` after them** adds an AI (Claude, ChatGPT, Gemini or Grok; as many of each as wanted; one that is not installed is grey, as in the tab bar's `+`). It gets a name at random, one no AI of the other open tabs has, reads the summary and
   the end of the chat and is up to date. The others see a note in the chat. An AI of the tab can add others too, up to six in the tab:
   when asked ("call ChatGPT and Gemini here") or after a yes to its question. The note then says who invited them and by what words.
 - **Left click on a name** puts an address to that AI into the message box.
@@ -143,21 +158,28 @@ own hooks and session files: it costs no tokens and nothing of it reaches the AI
   The conversation stays, the step it was on is lost. It stays off, also after Focus restarts, until "Switch on": then the same
   conversation goes on and what was written to it meanwhile comes.
 - **Updates of the AIs' own programs.** Claude Code downloads its updates by itself and uses them from its next start. The same for
-  Codex and the Antigravity CLI when their program file is replaced by a newer version. When one is waiting, an arrow `↑` stands after the
+  Codex, the Antigravity CLI and Grok Build when their program file is replaced by a newer version. When one is waiting, an arrow `↑` stands after the
   AI's name and its menu has "Restart with the update": the same conversation goes on in the new version (a busy AI restarts
   once it is free). Focus restarts an AI by itself only after the autopause switched it off.
-- **Colours**: Claude is orange, GPT is green, Gemini is violet: their buttons above the chat and their names in it (the activity icons are white); within a family each AI's
+- **Colours**: Claude is orange, GPT is green, Gemini is violet, Grok is turquoise: their buttons above the chat and their names in it (the activity icons are white); within a family each AI's
   messages have their own shade of background.
 
-**Console.** The AI's real program (Claude Code, Codex, the Antigravity CLI) in a terminal: right click on its name → "Open the console". It slides out
+**Console.** The AI's real program (Claude Code, Codex, the Antigravity CLI, Grok Build) in a terminal: right click on its name → "Open the console". It slides out
 at the chat's edge of the window (the chat at the left - the console left of it) and moves the chat: the map, git and the other frames are not covered.
 There is one console at a time: another AI's one takes its place, `×` slides it back; its free edge is dragged. The header names whose it is, and that AI's button above the chat is marked. One can type into it directly. Hidden
 consoles keep running.
 
-**Folder trust.** Claude Code, Codex and the Antigravity CLI ask once whether to trust a new folder, and each tab has a folder of its own. The question
-comes as a card in the chat, the answer is the user's; Focus never gives it by itself. The card's "Yes, and in all Focus tabs"
-(the same: Settings → General, "Trust the tabs' folders") answers for every tab at once: Focus makes those folders itself, empty,
-and none of the programs asks about them again. About a tab unpacked from an archive they still ask: its files came from elsewhere.
+**Claude on the phone.** The Claudes of the tabs do not connect to Remote Control by themselves, also when it is on for all sessions of
+this computer: they do not fill the list in the person's Claude app. To reach one from there, type `/remote-control` in its console.
+
+**The tabs' ChatGPTs in the ChatGPT app.** Their conversations do not stand in the app's list of chats: Focus keeps the list of its own ones apart. The conversations
+themselves lie where Codex keeps all of them. Those of an added subscription lie in its folder. With Codex's memories turned on in the person's own config the list stays one.
+
+**Folder trust.** Claude Code, Codex, the Antigravity CLI and Grok Build ask once whether to trust a new folder, and each tab has a folder of its own. Focus makes
+those folders itself, empty, and marks them as trusted, so none of the programs asks about them (Settings → Working with AI, "Trust the
+folders of new tabs", on by default). Turned off, the question comes in every new tab as a card in the chat, and the answer is the
+user's; the card's "Yes, and in all Focus tabs" turns the setting on again. About a tab unpacked from an archive the programs always ask:
+its files came from elsewhere. So does Focus, once for such a tab, before its workflow starts the first program or AI: the window lists every program whole, every tool and every AI with what it may do without a question, "No" leaves the step standing, and a word to the AI to go on brings the question again.
 
 **Subscriptions.** Claude and ChatGPT work under the login that is on the computer. Settings → "AI subscriptions" adds more of
 them beside it, e.g. one for work, and AIs under both work at the same time, in one tab too. "Add a Claude subscription" / "Add a GPT
@@ -174,13 +196,13 @@ code, it is pasted into the field in Settings.
   under the subscription of the one that called it, if they are of one kind.
 - **"Delete"** (asks first): its AIs leave the open tabs, its login on the computer is signed out, its folder goes to the Recycle Bin. In an
   earlier tab an AI that worked under it does not start and says so. The computer's own login cannot be deleted there.
-- **Gemini** has one: Google's program keeps one login on a computer.
+- **Gemini** and **Grok** have one each: their programs keep one login on a computer.
 
 **What ChatGPT may do without asking.** It works in the tab's folder, the folders of the user's projects and the work copies folder:
 reads, edits, runs commands there. When it needs more - to write anywhere else, to go to the network, to change a project's `.git`
 (a commit in the main folder) - Codex's automatic reviewer (a model of OpenAI's) answers instead of the user: it lets the harmless
-through and refuses the risky, and after several refusals in a row the turn stops. To be asked oneself: Settings → General, "GPT asks
-me for permission"; the questions then come as cards in the chat, from every ChatGPT started after that (one that runs: turn it off
+through and refuses the risky, and after several refusals in a row the turn stops. To be asked oneself: Settings → Working with AI,
+"GPT asks me for permission in the chat"; the questions then come as cards in the chat, from every ChatGPT started after that (one that runs: turn it off
 and on). `approvals_reviewer`, `approval_policy` and `sandbox_mode` in the user's own `~/.codex/config.toml` stand instead of what
 Focus sets; with one of the first two there the switch is grey. On Windows
 Codex keeps to it with its Windows sandbox: the kind set in that config (`[windows] sandbox`), else `unelevated`, which needs no
@@ -195,29 +217,69 @@ What it may do without asking: read and edit in the tab's folder, the folders of
 about, as a card in the chat, by the permission mode and the rules of the user's own Antigravity settings (`~/.gemini`): Focus
 reads them, never writes them.
 
+**Grok** works through xAI's Grok Build (the program `grok`) and the person's own account. The sign-in and the program's first questions are gone
+through in its console, once for the computer: until then a card in the chat says so and its button opens the console. Focus never answers them and
+never reads or keeps the sign-in.
+What it may do without asking: read and edit in the tab's folder, the folders of the user's projects and the work copies folder, and use Focus's tools.
+The rest goes by the permission mode of the user's own Grok settings (`~/.grok`); as the program comes, it judges most calls by itself and asks about the others. Before every picture
+it draws it asks. Its questions come as cards in the chat; the answer "don't ask again for anything" is left to its console. Focus's tools for it are named in
+`.grok/config.toml` of the tab's folder. Its limits are those of its plan, asked of the program at its start, after its turns and every few minutes while it works.
+
 **Pause** disconnects an AI from the chat without stopping it: no message is typed into it, nothing wakes it; its own
 `chat_post` and `chat_history` still work. Its button goes grey, and so do the limits of its account under the message box
 when all the tab's AIs of that account are paused or switched off. A line in the chat tells the others of it, and of its end. When it goes on, the missed messages are not pushed in: it gets one line naming
 them.
 
-**Autopause** (Settings → General, on by default, for the whole Focus) watches the accounts' usage limits (Claude: the
-5-hour and weekly windows; ChatGPT: Codex's own windows; Gemini: the windows its program shows). At 85% of the 5-hour window or 95% of the week the AIs of that
-account are paused: a working one is told once to finish its step (and its helpers theirs), the others in the tab hear
-not to wait for it. At 95% / 98% its turn is stopped, its helpers too. At 99% of either window an AI that works on
-after a stop is switched off with everything it started. Each AI is judged by the limits of its own account, of two subscriptions each by its own.
+**Autopause** (Settings → "AI limits", on by default, for the whole Focus) watches the accounts' usage limits (Claude: the
+5-hour and weekly windows; ChatGPT: Codex's own windows; Gemini: the windows its program shows; Grok: the week of its plan). Each of the two limits is
+turned on and off by itself and has three points on a scale, which the user drags (from 20 to 100%; they do not pass each other; the
+last fifth of the scale is drawn wider):
+"Pause" (usually 85% of the 5-hour window, 95% of the week), "Stop" (95%, 98%) and "Off" (99%, 99%). "Default" puts them back.
+At the first the AIs of that account are paused: a working one is told once to finish its step (and its helpers theirs), the
+others in the tab hear not to wait for it. At the second its turn is stopped, its helpers too. At the third an AI that works on
+after a stop is switched off with everything it started. Points moved above the present usage let a paused AI go on at once.
+Each AI is judged by the limits of its own account, of two subscriptions each by its own.
 Within a minute or so after the windows renew it is told to go on (one switched off starts again with its conversation), and
 gets what the user wrote to it meanwhile. "Resume" pressed during an autopause lets the AI work on until that window renews;
 a pause the user put on is never lifted by the autopause.
 
-**Limits** stand under the message box, between the paperclip and "Send": for each account that has AIs in the tab its family's
+**Alarms.** The clock at the right end of the AIs' bar opens the alarms of this tab; next to it stands the time of the nearest one.
+"New alarm" adds one at the end of the list, a click on a line opens it in place, a drag by any point of the line moves it (the
+order is the user's own).
+- **The time** is a length: in how many days, hours, minutes and seconds it rings. The four drums turn by dragging (up is more), by the wheel and by the
+  arrow keys; a click on one takes digits from the keyboard, Backspace erases the last. The line under them says when that is.
+- **There is nothing to press to start it.** An alarm with a time turned on the drums is on, and it counts from the moment its card is folded, the window
+  of the alarms is closed or another program comes to the front. Another time set on a running alarm starts it anew; other changes
+  leave it running. `×` deletes it. "Cancel" in the card of an alarm just made deletes it too; in the card of an older one it
+  is dim until something is changed, then it brings everything back as it was when the card was opened (one that was running rings at its old moment) and
+  the card stays open. The switch in its line turns it off and on again: on, it counts its whole length from then.
+- **"Message"** — the text goes to the chat as the user's own, marked "alarm". "Wake those on pause" first resumes the paused AIs (only
+  those the text names, if it names any); without a text the alarm only wakes. An AI paused by the autopause stays so until its limits renew.
+- **"Pause"** — pauses everyone in this tab or the chosen AIs and switches their programs off with everything they started, until they are resumed (by hand
+  or by another alarm): nothing can wake them meanwhile, and they spend nothing. One at work gets a stop first and up to 8 seconds to end its turn; a question that
+  stands open is closed. Resumed, an AI starts again with its conversation; its step and the commands it had running are lost, and it is told so.
+  The other tabs go on: each has alarms of its own. With "Warn 2 minutes before" those at work are told to finish their step and save the work.
+- **"Add an AI"** — an AI joins the chat; its name is known at once and kept for it, so the first message can already be addressed to it.
+  When the subscription chosen for it has been removed by then, nobody is added and a line in the chat says so.
+- After it rings an alarm stays in the list, switched off, with its length. It rings once: there are no daily repeats.
+- **The AIs** can set alarms for themselves ("check the build in 20 minutes"): a line in the chat says so (a click shows all its words), with "Cancel the alarm". Such an
+  alarm only sends its text, stands in the same list with its author's name and goes once it has rung.
+- Alarms work while Focus runs, their tab is open and the computer is awake. One that was due meanwhile rings if it is less than 5 minutes late;
+  later a yellow card in the chat asks: "Do it now" or "Dismiss". A pause missed because Focus or the tab was closed just goes off. In an exported tab the alarms are switched off.
+
+**Limits** stand under the message box, between the paperclip and the microphone: for each account that has AIs in the tab, its workflow included, its family's
 mark (with the subscription's icon) and two thin meters, the 5-hour window over the week (an account without a 5-hour limit has the week only). The fill is
 what is used, the tick is the present moment within the window: a fill beyond the tick is spent faster than the time goes.
 Right of each is the time until it renews: `3d 4h`, `2h 15m`, `9m 5s`, `40s`. From 75% a meter is yellow, from 90% red. The
-mouse on it shows the percents and the time each window renews.
+mouse on it shows the percents and the time each window renews. The numbers come with the AIs' answers: what the account used
+elsewhere, or a limit the user reset before its time, shows after the next answer of one of its AIs; an autopause ends then too.
 
-**Model and effort**: the models by full name with the version (Claude: every known version of each family; ChatGPT: the
-models `codex debug models` lists; Gemini: those `agy models` lists) and the effort levels the chosen model supports. A pick is applied as soon as the AI is
-free and kept with the tab; Gemini starts again with it, in the same conversation. The user's Codex config is only read, never written.
+**Model and effort**: the models by full name with the version, as the AI's own program lists them for its account (Claude Code: what its
+own `/model` offers, asked again when the menu opens, so a new model shows without an update or a restart of Focus; ChatGPT: `codex debug
+models`; Gemini: `agy models`; Grok: `grok models`, its maker's own ones, since the others there are paid for apart from the plan), and the effort levels the chosen model supports. Claude's newest model of a family is picked by its alias
+(`opus`): the AI moves to the next one by itself when it comes out; an older version named in the menu stays as it is. A pick for a Claude is
+its `/model` and `/effort`: Claude Code also keeps it as the default of new sessions. A pick is applied as soon as the AI is
+free and kept with the tab; Gemini and Grok start again with it, in the same conversation. The user's own default model of Grok stays as it is. The user's Codex config is only read, never written.
 
 **Conversations.** Each AI goes on with its own conversation of the tab when it worked in it less than 24 hours ago;
 otherwise it starts fresh and first reads the tab's summary and the end of the chat (a long-closed conversation would cost
@@ -233,14 +295,32 @@ The one place to talk: everything the user writes goes there, everything the AIs
   themselves who does what.
 - Each message has a number and a time. Under an AI's message: copy, "Reply" (a quoted line above the box; Esc cancels),
   👍 / 👎 (that AI is told); under the user's own: copy. Copy takes the text only; every image has its own (the picture goes
-  to the clipboard).
-- The message box: Enter sends, Shift+Enter is a new line; the paperclip attaches files. The line above the box is dragged up for a
+  to the clipboard). A click on a picture opens it large; several that came together open as a row ("Several pictures" below). Scrolled up from the end, the chat shows a round arrow at the middle of its lower edge: a click takes to the latest messages.
+- **Several pictures** given together - in a message, in a parcel of a workflow, in its result - open as a row: the one that was clicked in the middle, the others at its sides. The mouse wheel, dragging and
+  the left and right arrows turn it, Home and End go to its ends, a click on the middle one shows it at its full size (there the wheel zooms, dragging moves it, a click goes back), Esc, × or a click past
+  the pictures closes it. Over the row stand the rounds of the parcel (up and down arrows too): the same picture as it was in each. Under it is what was said of the picture, when the text with them numbers them.
+  Where the user is to choose among them, "Choose" marks the one in the middle in their square; the buttons of the square decide.
+- **The right button on a picture** that is open large, or in the chat: "Copy the picture" puts the picture itself on the clipboard, "Copy a link to it" the path of its file. Such a link, pasted into the message box or into the chat of a workflow's square,
+  puts the picture under the message; one that lies in the tab's folder is shown from where it lies, no copy of it is made, and the AIs get that very file. One of another tab is copied when it is sent, for that tab may go.
+- **A 3D model** given in a workflow is one thing: its formats (glb, fbx, blend…) and its textures stand as one tile that shows the model; the folder on the tile shows the files, the picture beside it the textures.
+  A click opens it large over the page. The left button turns it, the right one leads the light around it (a small sun shows where the light is), the middle one shifts it, the wheel goes nearer to what is under
+  the mouse, a double click brings the first view back; the small mouse at the lower left tells the same by its colours. Below: with textures or in clay, and the mesh over either (a press on the one that is on leaves the mesh alone); how strong the light is and how warm; four
+  grounds; these stay for the next time. At the upper left stands what it is made of: triangles, vertices, meshes, materials, UV sets, then the channels of its surface with the size of their pictures, the free ones pale; a click on the first
+  line folds the list. The camera at the top puts a remark on it (see "Frame to chat"). Over it the rounds, as over pictures: from one to another the view and the light stay the same. Esc, × or a click past the window closes it. Sounds, texts and tables open over the page too.
+- The message box: Enter or the round arrow sends, Shift+Enter is a new line; the paperclip attaches files, the microphone takes speech ("Voice input" below). The line above the box is dragged up for a
   higher one (up to 60% of the window), a double click on the line gives the usual height back; the tab keeps it, new tabs take the last one. A message over 20 000 characters stands in
   the chat with its beginning, the whole of it is a file of the chat the message names. While an AI works, a small bubble in
   its colour at the end of the list says who is typing; its "Stop" interrupts that AI's turn at once. When an AI is free itself but its helpers are at work, a
-  bubble with a dashed frame and two people says so, with their number; "Stop" there stops them. The helpers of ChatGPT
-  and Gemini end only with their program: Focus starts it again at once with the same conversation (a few seconds; the commands it had running in
+  bubble with a dashed frame and two people says so, with their number; "Stop" there stops them. The helpers of ChatGPT,
+  Gemini and Grok end only with their program: Focus starts it again at once with the same conversation (a few seconds; the commands it had running in
   the background end too).
+- **Voice input**: the microphone beside the arrow (and in the text fields of the Workflow frame). A click records (a red frame, a wave and the time in the message box's lower right corner). The words appear at the
+  cursor while they are said, in grey among the text that is there, and may still change. The square stops: what was said becomes text there, as if it were typed, and can be edited (Ctrl+Z takes it back). Another click goes on, again at the cursor. The arrow or
+  Enter while it records stops, puts the text in and sends the message. The text is made on this computer, without the internet, by one of two
+  models, downloaded once: GigaAM v4 (Russian and English; 159 MB, 247 MB on the disk) or Parakeet v3 (25 European languages, good at
+  English; live Russian speech it understands badly, GigaAM is the one for it; 462 MB, 672 MB on the disk). The first click on the microphone offers them; a ring on it shows the download, which goes on after a
+  break. Both may be there: a click on one in Settings → "Voice input" (or in the list a right click on the microphone opens) chooses it, the bin deletes it. The
+  sound is never written to a file; the model stays in memory for 5 minutes after the last recording. A recording stops by itself after 15 minutes.
 - **Questions and permissions.** An AI waiting for the user in its console (a permission, a question with options,
   checkboxes, folder trust) shows a card in the chat: the question, what it is about and the options as buttons, as the
   console shows them. A click types into the console what the program expects; nothing is ever answered without the click.
@@ -248,6 +328,13 @@ The one place to talk: everything the user writes goes there, everything the AIs
   A "No" or "Type something" option has a text field; checkboxes are ticked in the card and sent with "Done". A wait Focus
   sees but cannot read shows a button that opens the console. While someone waits, YouTube is paused and the tab is marked;
   with Focus's window in the background there is one system notification.
+- **An AI waits for your answer.** A question an AI cannot go on without is marked in the chat ("waits for an answer", a yellow frame).
+  Once it is out of the view, a thin yellow bar over the message box says who waits and how the question begins: a click on
+  the bar shows the question; "Reply" puts the AI's name into the message box, and what is sent goes as a reply to that very question;
+  the cross takes this one question away without an answer (the AI is not told). Several questions come one at a time, the oldest
+  first: the bar slides down behind the message box and comes up again with the next one.
+  A question is answered by a message that names its AI, by a reply to it, or by a message that names nobody; a message to another
+  AI, or a text an alarm sends, answers nothing. The tab stays marked until then.
 - **Being called.** Ask an AI in the chat to call you ("call me when it is done", "ring me if a test fails"), and it does so once: a
   system notification with its name, the tab and a line about what happened, which stays on the screen until it is clicked or closed; a
   click brings Focus to the front at that tab. The tab is marked until then, YouTube is paused, the chat keeps a line about the call. When
@@ -260,10 +347,10 @@ The one place to talk: everything the user writes goes there, everything the AIs
   (the long side at most 1600 px, JPEG, or PNG with transparency), read-only: the chat's record of what was discussed.
 - **Audio and video**: an audio file up to 5 minutes or a video up to 2 minutes, up to 100 MB. Focus prepares the sound as WAV and
   a video's frames (one a second). ChatGPT hears the sound and sees the frames; Gemini opens the file itself, with its
-  sound; Claude sees the frames only.
+  sound; Claude and Grok see the frames only.
 - **Delivery.** Messages that come while an AI works wait and go in together when its turn is over; a message of the user goes
-  into a working AI at once. Claude gets one short line naming the new messages and reads them with `chat_history`; ChatGPT
-  and Gemini get the messages themselves. Nothing an AI has read is delivered again. An AI posts a message only for the record with
+  into a working AI at once. Claude gets one short line naming the new messages and reads them with `chat_history`; ChatGPT,
+  Gemini and Grok get the messages themselves. Nothing an AI has read is delivered again. An AI posts a message only for the record with
   `quiet`: it shows in the chat and wakes nobody.
 - Notes from Focus itself (someone joined or left, a jump, an autopause, a letter from another tab) are quiet lines.
 - **Summary**: the AIs keep `.duo/summary.md` of the tab (what the task is, what is done, decided and left): whoever starts
@@ -272,9 +359,8 @@ The one place to talk: everything the user writes goes there, everything the AIs
 ## The AIs' half: sets of frames
 
 The frames stand in ready sets. The AIs switch to the one that fits the work; what gives a frame its content brings a set with
-it (a branch - git, a drawn scheme - the map, `result_open` - the result). The user can ask for a set in the chat or pick it
-with the button in the tab bar: a menu of small schemes. A set the user picked stays: the AIs propose another one in the chat
-and switch only after a yes. "The AIs choose the frames" at the bottom of that menu gives the choice back to them.
+it (a branch - git, a drawn scheme - the map, `result_open` - the result). The user asks for
+a set in the chat ("show git", "open the board").
 
 | Set | Beside the chat |
 |---|---|
@@ -286,7 +372,13 @@ and switch only after a yes. "The AIs choose the frames" at the bottom of that m
 | Board (`board`) | the board |
 | Board and result (`board_result`) | the board, the result |
 | Map and board (`map_board`) | the map, the board |
+| Workflow (`workflow`) | the workflow's scheme and its run |
+| Workflow and result (`workflow_result`) | the scheme, the result |
 
+| Own arrangement | what the user asked for: any of the frames, side by side and under one another, as "git 25 \| workflow / board 30" says |
+
+- **An arrangement of one's own.** "Git at the left, the workflow in the middle, the board under them": the AI lays the frames out so. All its borders are dragged, the shares are kept with the
+  tab. A frame somebody opens that has no place in it comes beside the others.
 - **Git** — a narrow column at the edge away from the chat (see "Git panel"), of one width in all sets. A tab that is in no
   project has no git column beside the map.
 - **Map** — the change map and, when an AI has drawn there, the canvas (see "Change map", "Canvas"). **Board** — a whiteboard shared with the AIs.
@@ -331,7 +423,7 @@ go.
 
 ## Accounts
 
-Settings (`⚙`) → "Accounts". Note shown there: each project has its own account for everything; Focus writes access
+Settings (`⚙`) → "Git accounts": those on GitHub and Bitbucket; each project uses one of them, chosen in "Projects". Focus writes access
 only into the repository's own `.git/config`; global git settings, `~/.ssh/config` and the system credential manager are
 never changed.
 
@@ -379,7 +471,7 @@ repository comes from a Focus account: start Focus and try again." SSH access do
 - **The AIs are bound to nothing.** The change map, the git panel and the code tools look at one place at a time - the tab's
   folder, a branch's copy, a project's main folder - and an AI switches it with a tool call; all AIs of the tab go on with
   their conversations as they were, in the same answer. The others read in a note what was opened and where.
-- **Work copies folder**: Settings → General → "Work copies folder" ("Choose…"): where the tabs' folders live. Default: chosen
+- **Work copies folder**: Settings → Projects → "Work copies folder" ("Choose…"): where the tabs' folders live. Default: chosen
   in the installer (`FocusWork` on drive D: if the computer has one, otherwise `%LOCALAPPDATA%\Focus\work`). A change
   applies to new tabs only.
 - **Editing** is allowed everywhere from the start. In a project with git the AIs are asked to make a branch before
@@ -452,36 +544,73 @@ project's main folder. Use it when the branch must be in the main folder, for ex
 the main folder open. The user can also just ask in the chat (`jump_here`, or `open_branch` with `jump`). It works while the
 branch is in a copy; in the main folder already it is inactive.
 
-The jump starts at once and restarts nobody: the AIs keep their conversations and hear in the chat where the branch is now.
-1. Checks that change nothing: the project's git is not locked (a lock taken for a moment by Unity, an IDE or
-   SourceTree is waited for, about 10 s), no merge conflicts, git can put the work aside, the branch is not checked out
-   in another folder, the copies are in order. Any problem: "The jump did not start: …. Nothing was touched."
-2. Uncommitted work of the tab that was in the main folder is put aside, the main folder checks out the jumping branch
-   and gets that branch's uncommitted work from its copy.
-3. The tab that was in the main folder gets its branch and its uncommitted work in a copy; its AIs read a note about it in
-   their chat.
+The jump restarts nobody: the AIs keep their conversations and hear in the chat where the branch is now. It starts at once, unless somebody
+writes in the main folder at that very moment: then it waits and goes on by itself.
 
-When the main folder already has this branch checked out (switched outside Focus), the jump only moves the tab there: the
-main folder's changes stay, the copy lets the branch go and its uncommitted work comes along.
+What it waits for, whatever tab that is in:
+- a command or an edit of a Claude, a Gemini or a Grok (or of a helper of theirs) that names the main folder, in its text or as the folder it runs in, and may change
+  files: a build, tests, a script. Reading (`cat`, `rg`, `git log`, `git grep`…), thinking, a question to the user and commands in other folders do not
+  hold it up. A script that writes there without naming the folder, or a program left running in the background, is not seen;
+- a turn of a GPT whose work lies in the main folder or in the copy the jumping tab leaves (Focus cannot hold its edits back);
+- a program that a step of a workflow runs in the main folder.
+The jumping tab shows it over the chat: "The switch to branch X waits: in the tab “Doors” a build is running (bash build.sh, 2 min)", with
+**Interrupt and switch** (stops that AI's turn, as Stop does; not there for a program of a workflow) and **Cancel**. Everybody works on meanwhile. An AI that asked for the jump is answered at once that it waits and
+for what; what came of it is a line in the chat. The wait ends without a jump when the user cancels it, when the tab opens another branch or project or is closed, when another jump is asked for in the
+project (that one takes its place), and when Focus is closed.
 
-Changes in the main folder that belong to no open tab (often files a game editor rewrote by itself): no question — they
-are set aside in `git stash` with the label "focus: set aside before jumping to <branch>, <time>"; nothing is lost. After the
-jump a bar says how many files and under what name, with **Take into this tab** (applied in the main folder and removed from
-the stash; if they do not apply, they stay in the stash), **Discard** (asks "Discard for good?" on itself) and "×" (hides
-the notice; the changes stay in git stash).
+How it goes:
+1. Checks that change nothing: no merge, rebase, cherry-pick or revert unfinished, the
+   project's git is not locked (a lock taken for a moment by Unity, an IDE or SourceTree is waited for, about 10 s), the branch
+   is not checked out in a folder of the user's own, the uncommitted work of its copy goes together with the commits made on
+   the branch elsewhere. Any problem: "The jump did not start: …. Nothing was touched."
+2. The uncommitted work of both folders is written into the project's git first. Then the main folder's files that differ are
+   replaced by those of the jumping branch with its uncommitted work: what was staged stays staged, new files come along.
+3. The tab whose branch was in the main folder gets it with its uncommitted work in a copy; its AIs read a note about it in
+   their chat. When no tab has that branch, but a run of a workflow works in it in a tab without a branch of its own, that tab gets it in
+   the same way and the run goes on in the copy. The AIs of any other tab that looks at the main folder without a branch read that other
+   files lie there now. A run works on in the branch it began with, in whatever folder that lies; when it lies in another tab's copy or in
+   no folder, the participants are told to touch nothing of the project, and a step done by a program stands and says why. The one who
+   leads answers such a step with the name of the branch that lies in the main folder now, and the run goes on in that one.
 
-Safety: all moves go through stash commits that are dropped only after success. A folder with an unfinished merge, rebase,
-cherry-pick or revert does not jump. If anything fails, every step is undone and the hashes of stash commits that still hold work
-are shown; git's words are under "Details". When a step cannot be undone, the window says that too. Files git ignores are never
-touched. Focus does not close in the middle of a jump; one cut short by the computer is named in the chat of the project's next
-tab, with the stash entries that hold the work. A tab that works in the main folder without a branch hears that a branch took it.
-Every jump that does not happen says why.
-Git LFS: the main folder always gets real LFS content (only copies skip it). After a jump, and when a tab first works in
-the main folder, Focus looks for LFS files left there as bare pointers and fills them from the local LFS store
-(`git lfs checkout`, `git lfs pull` for objects not on this computer); pointers that stay are shown on the tab.
-No jump if the main folder is in detached HEAD, and none if it was switched outside Focus away from the branch of its own
-tab: "The main folder is on branch <X>, not on <Y> of tab "<tab>" — it was switched outside Focus. Switch it back to <Y>
-(or close that tab) and jump again."
+A jump takes a few seconds, more on a big project, a slow disk or a computer short of memory, and as long as the download lasts
+when the branch has large files that are not on this computer. All that time it is shown in every tab of the project: "Switching to
+branch X" over the top of the chat and in the head of the git panel, with what is being done now (also what holds it for a moment: the end of the jump before it, git held by another program, origin, a file another
+program holds) and the seconds; in the tabs whose folder changes the panel's lists and the jump button cannot be clicked meanwhile. A
+message to an idle AI of the project waits and reaches it right after the jump. An edit or a command that a Claude, a Gemini or a Grok begins at that
+moment in a folder that changes waits for the end of the jump too: it goes on if the folder is the same, else it is not done and
+the AI is told the tab's new folder. An AI that asks for the main folder meanwhile hears, within some eight seconds, that its own
+request was not started, and which branch the folder is on now, or what the jump is still busy with. At the end a tick stands there for two seconds: "Branch X is in the
+main folder". A branch opened in a copy of its own is shown the same way, only in its own tab, and nobody waits for it.
+
+The main folder may have been switched to another branch outside Focus; the jump works all the same. The tab whose branch was
+there gets a copy of it and a note in the chat. If the main folder is on the jumping branch already, its changes stay and the
+work of the copy joins them; a file changed differently in both keeps the copy's version, the main folder's goes to `git stash`, and the AIs of the tab are told to compare them.
+Commits the main folder has on no branch are kept in a new branch `kept-…`, named in the chat.
+
+Changes in the main folder made while a branch without a tab was there (often files a game editor rewrote by itself): the user is not asked about them, for they cannot
+know. They stay with their branch: Focus keeps them in `git stash` ("focus: left on <branch>, <time>") and lays them back by itself when that branch is in the
+main folder again through Focus. If the branch went on meanwhile and they do not go together with it, they stay in the stash whole, and the AIs of the tab are told to
+look at them. New files that git does not have (a server's database) are not moved at all: they stay in the main folder with whatever branch, as with git itself.
+The AIs of the tab read of all this in the chat, so the user can ask them where something went. Nothing is deleted.
+
+Safety: if anything fails before the main folder has its new branch, everything is put back as it was. A file another program
+holds is tried again for some seconds; still held, the jump is undone and the file is named under "Details". Only a new file that git does not
+have in either branch (a server's database) does not stop the jump: it stays in the main folder, is not put into the copy, and the chat names it. Work that did not
+get to its place is in git stash, and the message says so. A file that belongs to neither branch (git ignores it, or a program
+wrote it at that very moment) and lies where the branch has one of its own is moved to `.git/focus-kept` and named in the
+chat; Focus never deletes anything there. Focus does not close in the middle of a jump; one cut short by the computer is undone
+at the next start, or brought to its end if the main folder had the new branch already; the project's next tab says so in its
+chat. Another program holds a file then: the chat names it, Focus tries again when a tab of the project opens and at the next
+jump, and until it succeeds there is no jump in that project. A tab that
+works in the main folder without a branch hears that a branch took it. Every jump that does not happen says why.
+Submodules: those of the branch are filled after the jump, those it does not have leave the folder (with the files git ignores
+there, to `.git/focus-out`) and come back with a branch that has them; work not committed in a submodule, and the branch or
+commit it stood on, wait in the submodule's own repository and are back when the project's branch is in the main folder again
+(a copy does not get them: the chat says so).
+Git LFS: the main folder always gets real LFS content (only copies skip it); what is not on this computer is downloaded before
+the jump. After it, and when a tab first works in the main folder, Focus looks for LFS files left there as bare pointers and
+fills them from the local LFS store (`git lfs checkout`, `git lfs pull` for objects not on this computer); pointers that stay
+are shown on the tab.
 
 ## Git panel
 
@@ -518,6 +647,7 @@ right after its file, a folder's `.meta` before the first listed file of that fo
 
 File status letters: `M` modified, `A` added, `D` deleted (red), `R` renamed, `+` new untracked file (green).
 Revert is a real revert and asks first ("Revert the changes in the file?"); new files are deleted.
+A click that had to wait for a jump does nothing if another branch is in the folder after it, and says so.
 Clicking a file shows it on the change map (opens its card); a file of the second part that is not on the map opens in
 the diff window with the diff of the picked commit or range.
 Resting the mouse on a text file row for about a second (in any of the three file parts and in the revert
@@ -740,12 +870,20 @@ on it as in Excalidraw; the AIs put plans, flows, block diagrams, stories, refer
   selection, or the frame - into the message box: `[board: image «cat.png» #i7]` (`[доска: картинка «cat.png» #i7]` with the
   Russian interface). The AIs look at those items with `board_shot(ids)` or `board_get` instead of asking for the picture.
   In the chat a reference is a chip: a click brings the items into view; a chip whose items are gone is dimmed.
+- **References in a workflow**: the AIs at work in a workflow do not see the board. A reference in the task, in what is said to a run or in an answer at the
+  user's square brings them that very item as a file, as it is at that moment: a picture as it is, a text or a table as text, a frame, shapes or arrows as a
+  picture with their words. Later changes on the board do not reach the run; what else lies on the board they do not get.
 - **The view is the user's**: the AIs' changes never move it; an AI moves it on purpose with `board_view` (to show a place).
   At the right end of the board's header there is an icon per AI, bright while it changes the board; a click follows that
   AI (the view goes to each of its changes) until a second click, moving the board by hand or a click on a reference. A move
   due while the user is drawing or typing waits.
 - It is saved a moment after each change (`.duo/board.excalidraw`, pictures as files in `.duo/board/`) and comes back with
   the tab.
+- **Memory**: a board loads when it is first looked at or an AI calls it. One that nobody has looked at or called for 30 minutes is
+  let go from memory: one board every 10 minutes, the one with the most pictures first. It comes back by itself, at the same
+  place; only Ctrl+Z starts anew. The board on the screen is never let go.
+- **Pictures taken off the board** keep their files while Ctrl+Z may bring them back; the files are deleted when the board loads
+  anew or a minute after Focus starts.
 
 ## Result
 
@@ -769,13 +907,186 @@ data work; each tab's page has its own storage).
   what goes ("Full size", 1/2, 1/3, 1/4 of the side). Each click on the picture puts a red numbered ring, a rectangle dragged over it is a
   numbered mark too; a note goes under it. The picture with the marks goes to the chat as the user's message.
   Faster: hold **Alt** and click the result - the same window opens with mark 1 at that spot, the caret in the note; with Alt held and
-  the mouse dragged mark 1 is a rectangle. While Alt is held the result has a frame around it and its page gets no clicks. The key: Settings → "Hotkeys".
+  the mouse dragged mark 1 is a rectangle. While Alt is held the result has a frame around it and its page gets no clicks. The key: Settings → "Shortcuts".
+- **A remark right on a model, a picture, a clip or a text.** The same Alt and the same 📷 work in the window of a model, over pictures and clips that are looked at large, over texts, and on the model that is turned
+  in the user's square of a workflow. When a square that takes words waits for the user and what is seen belongs to it, the button is called after that square, "To "…"": the picture with the marks is
+  laid beside the words of its field, the note is added there as a line ("Model, round 2: 1 — a gap here"). Nothing is sent yet: more remarks may follow, the marks are numbered on from picture to
+  picture, the number of remarks stands at the top, and a button of the square sends all of them. The view and the light stay as they were. The small arrow at the button chooses another square that waits, or the chat.
+  The same in the Result frame, when "Side by side" or "By rounds" opened it from the workflow. Without such a square the remark goes to the chat.
 - **Versions** (off by default; Settings → General): the tab's folder becomes a git repository of its own on this computer (no
   remote, never pushed), and the AIs save a version with `duo_version` before each "done" of a stage. "Versions ▾" lists
   them: "Show" opens an old one read-only with a banner "Version <time> - view only · Back to the current"; "Return" asks
   first, saves what the folder has as a version "Auto: before a rollback" and makes the folder's files the version's -
   history is never rewritten. Without git installed the button is greyed.
 - **Cover**: `duo_version` and `duo_summary` save `.duo/cover.jpg`, the tab's picture in the list of earlier tabs.
+- **Several windows** (ask an AI: "show all the stages side by side", "show before and after"): up to nine pages or files at once. What the user does with the
+  mouse, the wheel and the keys in one window happens in all: one thing in five stages turns as one, two scenes are flown through together, pictures are scaled at the same
+  place, videos and sounds go on from the same moment and one of them is heard (the one clicked). In a table and in code what is new against the window before is marked.
+  - 3D models (glb, gltf, fbx, obj, stl): drag to turn, the right button to lead the light around, the middle one to shift, the wheel to come nearer to what is under the mouse, a double
+    click to turn around that point; `W A S D`, `Q E` and Shift to fly. A small mouse in the corner tells what each button does. Under the mouse: with textures or clay, the mesh over either, the view as at first.
+  - The bar above: "Side by side", "Curtain" (two windows one under the other, drag the line), the windows by their numbers, "Together" (off: each by itself), "Sharpness" (less is easier
+    on the graphics card). The sign in a window's corner shows it alone.
+  - In the Workflow frame "Side by side" and "By rounds" under what was given open here.
+
+## Templates
+
+A template is what a tab begins with: which frames stand where and at which side the chat, a workflow, the AIs with their models, and words to them about what is made there. It does not hold the
+project, the chat and the files of the work.
+
+- **Opening one**: `+` → "Templates" → its name. With Focus come "Sketches", "Bug fix", "Picture series", "Long text": each a workflow (see "Workflow") with its frames. When a template names no AIs
+  the tab gets the one that was last taken alone.
+- **Making one**: `+` → "Templates" → "New template…": an empty tab, nothing stands in it and nobody. Add an AI with the `+` above the chat, tell it which frames are to stand where and which workflow you
+  need, try it out, then ask it to save the template. "Save this tab as a template" works in any other tab too.
+- **Changing one**: open it, change what you want with the AI, ask to save it under the same name. A tab works on a copy of the workflow, so the template stays as it was until then.
+- Each is a folder with `template.json` and the file of its workflow (with the folder of its name, if it has one) in `%APPDATA%\Focus\plugins\template\` (macOS: `~/Library/Application Support/Focus/plugins/template/`), found without a restart; updates never touch
+  them. A workflow of the user's own that is in no template (`plugins\workflow\`) stands in the menu among them.
+
+## Workflow
+
+A workflow is a scheme by which AIs and the user hand work to each other: for example one AI draws sketches, another compares them
+with the task and returns the poor ones, the user picks. Nobody has to pass anything on by hand. The user tells an AI of the chat what
+they need; it opens or writes the scheme, starts the run and says when it is over. "Square", "parcel" and "valve" below are words of this guide: to the user say a step, what is handed over (the sketches, the remarks), at most so many rounds.
+
+- **The scheme** is read from the top down. A card is a square, one thing somebody does; the round sign at its left says who: an AI made for this work alone, in the colour of its kind, the user (a little person), or Focus's program. Its name stands under
+  what is done, with the round. A square that has nothing to show yet is small; it grows when there is work in it and for what was made. Small round signs over the first square, or beside the name of a stage, are the participants that live there. The small picture at the edge of a round sign is the AI's account. Coloured lines lead from who gives to who takes, and the name on a line is the parcel
+  (a text, pictures, a choice): under the mouse the name and its lines are lit, a click opens what was given. A thin pale line only brings something along. What comes back is a dotted line until something has gone there, then a full one;
+  the dots beside its name are the rounds of a valve: how many times the work may go back before it goes on anyway, to whoever looks at it next. Each of several checkers has rounds of its own. Where more than three lines meet at a side they share one trunk. A scheme wider than the frame is drawn smaller, then it scrolls: the middle mouse button held takes it along in any direction, wherever it was pressed; Shift and the wheel go sideways.
+- **Several schemes in one tab.** When the tab's workflow folder holds more than one, their names stand side by side in the frame's head beside "Workflow" (of many the first ones, the others under "+N"): a click opens that one. While a run is at work the tab stays with its scheme, the other names are dimmed until it is over.
+- **Scheme or Code.** The two buttons in the frame's head show the same scheme as squares or written as C# code, to be read, not edited: who works, what happens step by step, the round of checks that repeats written once, under "Common methods" what stands behind `Checked`, `Judge` or `Accept`. The code is English
+  in every language of Focus, the names are those of the scheme. While a run goes on, the yellow line is where the work is; beside each line stand its round, its answer and how long it took. A click on a line opens the card of its square at the right, with its chat and, where the user decides, the same field and buttons as on the scheme; a click on
+  the name of a method, a stage, an AI or a result goes to where it is written, "Back" or Alt+← returns; a name in a remark opens what was given. The choice is kept for the tab.
+- **Done together.** A square with several names in it is done by a team: they solve one task together, each of them all of it, talk it over in a chat of their own and hand over one common result. Only they hear each other. There may be several teams
+  in a scheme. A work that is to be cut into parts needs a square for each part: tell the AI that writes the scheme so.
+- **The chat of a square.** While AIs are at work in a square its last three messages stand in it, a line each. A click on the square lets it grow: there the whole talk stands as in the chat, long messages in full, with what came along with them, to be scrolled, and a
+  field to write to those who work there, with the paperclip, the microphone and Send of the chat; a click past it, or Esc, makes it small again. An AI alone in its square has such a chat too. The user's words reach the AIs at once; written while the square
+  rests they come with its next call. After the run the talk can still be read.
+- **What was said goes with the work.** Words of the user at any square, or told to a run by the AI that leads it, are known to everybody who works on it later, together with the versions of the work and the remarks on it. A later word outweighs an earlier one and the task: "5000 triangles, a little more is fine"
+  holds for all who check from then on. A program only says what it measured, an AI judges it by the task and by those words; only a failing test and the like send the work back by themselves, and the user may let that be too, saying why.
+- **A small lock** at a name: this AI sees only what it is handed, not the task, the user's words to all or the other steps ("the broken telephone", a judge who is not told whose work it is). Words to all do not reach it, its own chat does.
+- **The case** (the button over the scheme): what holds now - the work, the open remarks with "Leave as is" and a reason, the words of the user - and under it all that happened, in its order; the arrow of an entry leads to its square. **"Tell them all"** beside it says something to everybody at work
+  in this run, or in all of them; before it is sent it shows who will hear it.
+- **Those who look on.** Some schemes check the work beside its way: the work goes on at once, and AIs that only look stand at the right of each step, on a dotted line: "looking…", "no remarks", or, in red with a raised hand, what they found in a few
+  words ("square steering wheel"). They hold nobody up and send nothing back. A click on a hand opens all of it, "details" the whole remark. In such a scheme the user's steps have the button "Go back…", and so has every hand: it lists the stages behind with the flags found
+  there and what the user said there. Write what is wrong, tick what is to be mended (the user's own words are ticked from the beginning), click a stage, "Redo from stage 5": from there on everything is made once more, what is not made anew yet stands grey. "Redo and forget
+  the later stages": what was made, said and remarked from there on is gone, and the AIs there begin with a clean memory. "I don't know where the mistake is": the AI that leads looks for the stage and goes back there. In the chat it may be told too, in any scheme with stages.
+- **The opinion of the AI that leads.** At some steps (which of three sketches) it thinks along: "the producer has an opinion" under the field shows it under the mouse, a click takes it over. When nobody touches the step for a minute after that, the opinion goes in the user's place and the
+  step says "the producer chose"; one movement of the mouse in the step stops that, then it waits for the user as long as it takes. The last step always waits.
+- **Stages.** A long scheme is divided into stages, one under another: folded, a stage is a card with its number, its name, the signs of those who work there and how it stands (how many squares, not started yet, at work, waits for you, done). They are folded until the user
+  opens them, and stay as the user left them while the run goes on; by itself a stage opens only when the user is needed in it. The folded stage where the work is stands out: larger, lit in the colour of who works there, with what is being done. What came out of a stage stands on its card, a picture, a file or the first words: a click
+  opens that, a click elsewhere on the card opens or folds the stage. "Earlier round": the work was returned to a stage above it. "Out of rounds": the work went on although the checks still refused it.
+  A stage may hold stages of its own, numbered "2.1", "2.2". An open stage lies on a ground of its own: in its upper left corner stand its number, its name and the signs of the AIs that live in it. A click anywhere on the ground's upper edge folds it, or on the round button at its right, which stays in view while the stage is scrolled.
+  With Alt held a click opens or folds the stage with all the stages that lie in it.
+- **Where an AI lives.** In the block its sign stands in: it works there and in all that lies inside, and remembers what it did. Its program runs while there is work in its block; when the work has left it, or the AI has had nothing to do for
+  five minutes, the program is closed and the sign dimmed. When the work comes back, it goes on in the same conversation. An AI whose console is open, or whom the user is writing to, is not closed. Where an AI is to live is told to the AI that writes the scheme.
+- **Squares without an AI** are signed with Focus's own mark and name, for Focus does them: the scheme's own calculation, a program, for example the tests, or one of the precise tools. The command, or the name
+  of the tool, is told under the mouse. "Not all was checked", in yellow, with the reason: a tool could not look at all it had to. A started workflow runs its programs and gives its AIs the rights it names (commands, the internet) without a question: whoever takes a workflow from somebody else looks into its file, or has an AI look, before starting it.
+- **"For each"** (a card with the sign of a stack): the same small scheme for every chapter, file or source, several side by side; above it stands how many are through. A click on one shows its course. In a series and
+  here only what you mark is made again, the rest stands.
+- **A run.** The step where the run stands now has a frame and a sign on its upper edge, "Now · 4 min" or, in yellow, "Waiting for you"; no other step has one. **Times**: the run's tab, each stage and
+  each step tell how long there was work; the time the user is waited for, Focus is closed or the computer sleeps is not in it. It is kept with the run, and a new run about the same (of the same title) that takes the place of an unfinished one goes on
+  counting. How long the user is waited for stands apart, at their step and on the run's tab, and goes into no sum. When it is out of sight, a button at the edge it lies behind names it and leads there. When
+  the work has gone back, the steps below are grey and say "earlier round" until it comes to them again, and only the lines of the present round are lit. Of more than two parcels on one line one name is seen, the one that went, with the number of the others; a
+  click lists them. The same given to several leaves a step as one line that parts on its way. One line on the card at work says what its AI does now (of several each a word, with a dot in the colour of its sign; all of it under the mouse). What it gave appears on it, and a click opens a picture large. A text over 4000 characters reaches a participant as a file it is told to read whole. The rounds stay:
+  every version of a parcel can be looked at. Several pictures given together open as a row (see "Several pictures"). When the work comes to the user's square, the tab calls them (yellow "!") and the square opens, first and large
+  what is to be decided upon: the pictures, up to three side by side, each with a line under it for a remark on that very picture and, where one of them is to be chosen, with its own buttons (take this one, more like it); or a model that is turned right there (Ctrl and
+  the wheel bring it nearer, a click opens it large) with the first lines of what its maker says. Right after it stand a field for words on all of them and a button for each decision, with pictures in the free place of their last row. The
+  remarks go with any button, each under the number or the name of its picture; what is sent to be made again are the pictures with a remark, or all of them when something is written to all: a line over the button names them. When one is taken
+  while a remark lies there, Focus asks for a second press, for nobody will mend it. Circles to mark pictures are there only where several are chosen together. A button that takes a file of the user's own comes once one is added. Everything
+  else, the open remarks of the checkers too when there are many, lies in rows below that a click opens. The field has the paperclip and the microphone too; while speech is recorded only Stop is in it, and a press on a decision stops it and sends what was said.
+  Files may be pasted into both fields or dropped on the square: the AIs get them with the words, a video with its frames and its sound.
+- The decision may also be told to an AI in the chat; it passes it on. How the run goes on is seen on the scheme, not in the chat: there stand only its end with the pictures it made, a square
+  for which time decided, and what went wrong with the run itself.
+- **Participants** do not write in the chat and are not among its AIs. A click on its round sign shows its model and how it does, with the button "Open the console". When one asks a permission, the card
+  comes to the chat as for the other AIs. When one cannot go on, the AI that leads the run is told and answers it.
+- **Result.** The scheme ends with the block "Result". Before the run is over it says what is to come. Then it shows the main thing large: a model is turned with the mouse, a clip or a sound is played, a text is read there;
+  a row under it holds the other things, a click shows one large. At the side: how the work got here, stage by stage, with the choices and corrections of the user, and the last word of the checkers (a click shows
+  it whole). Under it: "Open large" (over the page), "Beside: …" (next to the chosen picture, in the Result frame), "Textures" of a model, "Show in its folder".
+- **Stop** in the frame's head ends the run at once; what is made stays in the tab's folder, `workflow/runs/<number>/`. The files that were given there are read-only: every version stays as it was; to work on one, save it under another name or take a copy
+  (and take the read-only mark off the copy). The same file in many versions takes its room on the disk once; the tabs' list and the export count it so, while Explorer adds it up for each folder.
+  Every version that was given stays, sketches and shots of all rounds too. What the AIs leave beside them and a program can make again (tries, renders, caches) goes by itself: when the same step has done its next call, the last
+  of it at the end of the run; of many tries of one thing (one name in several folders) only the two newest stay even in the last folder; scripts, the newest working files, painted pictures and what is spoken of in a text or a chat stay. Runs begun with a Focus that did not do so are left as they are. When Focus
+  is closed and opened again, its runs stand as they stood: what waited for the user waits on, the participants that were at work take their work up again by themselves, a few seconds after the start. When a closed tab is opened again, a run that waited for the user waits on; one whose participants were at work is interrupted:
+  its results are there and "Go on" in the frame's head (or the user's word to the AI) goes on with it. The same button stands at a run that could not go on by itself; the reason is written above the scheme:
+  a program is missing, its files were changed, Focus ended abnormally within two minutes after its participants had gone on. The time Focus is closed or the computer sleeps is not counted.
+- **Several at once.** One scheme may work on several tasks side by side: "make the lamp, the chair and the table" starts a copy of it for each. Above the scheme stands a row of tabs: first the scheme itself,
+  without a run, then the copies with their numbers and what each is about. A copy has AIs of its own, called by its number (Elsa-1, Elsa-2), its own files and its own chats. The sign in a tab's corner tells how it stands: a blinking "!" - it waits for
+  the user, a turning ring - at work, a tick - done, a clock - it waits until an AI is free, a plain "!" - something in it stands, two bars - stopped or interrupted. Stop and "Go on" belong to the copy that is open. When the user has decided in one copy and another waits for them, that one comes into view. A
+  finished or stopped one goes off the row by the × that appears over its tab, or at a word to the AI ("close the lamp and the chair"), its files stay. Copies know nothing of each other: what is common to them (a sample, a style) has to be in the task of each.
+- **How many AIs work at once.** All copies begin together, but only so many AIs of each program work at the same time in the tab: 3 ChatGPT, 3 Claude, 3 Gemini, 3 Grok, and 2 programs the scheme runs itself (a render, a build). The signs in the frame's
+  head show it, "2/3": two at work, three at most, coloured when somebody waits. A click on them opens the numbers, − and + change them; or tell the AI that leads ("let three lamps go in parallel": it works out the numbers, and says so when
+  that is a lot). A step says "waits until ChatGPT is free" and goes on by itself, whoever asked first goes first. What waits for the user holds nobody up. Below what one run needs at its peak the number does not go, the card says who is needed at the
+  same time: an AI lives in its block and in all that lies inside of it, so those of the blocks around count too.
+- A run spends the limits of the subscriptions its AIs work under: they stand under the message box beside those of the chat's AIs, grey while the
+  participant is not started. When limits run low, a participant is paused as any other AI.
+- **Files.** A workflow is a plugin of Focus, a TypeScript file `<name>.ts`: one block with its AIs (kind, name, prompt), parcels, squares and
+  arrows. Focus looks for it in three folders, anew each time, so that a file put there is found without a restart: `workflow/` of the tab's
+  folder (for this tab alone), the user's own `%APPDATA%\Focus\plugins\workflow\` (macOS: `~/Library/Application Support/Focus/plugins/workflow/`;
+  updates never touch it), and `resources\plugins\workflow\` next to `Focus.exe` (macOS: `Focus.app/Contents/Resources/plugins/workflow/`) with
+  those that come with Focus: "Sketches", "Bug fix", "Picture series", "Long text". What a scheme brings along (scripts, samples) lies beside it in a folder of its name and goes with it, into a template too; a run works with a copy of that folder as it was at its beginning. The AIs write new ones at
+  the user's word: "save this workflow" puts it into the user's folder. An edit during a run counts from the next start. A scheme's code runs apart from Focus: it reads the tab's folder, writes nothing
+  and has no network. Before writing or changing one read `WORKFLOW.md`, the whole API, in the folder of those that come with Focus.
+- **Starting one**: `+` → "Templates" → its name: a new tab with the scheme and an AI in the chat, tell it what is to be made. A new one is written by an AI at your word: in a new template or in any other
+  tab.
+
+## Microskills
+
+Short instructions in a craft that come with Focus: how one kind of work is done well. An AI that gets a task looks whether there is one for leading such work (`microskill_help`), and gives the others to the participants of a workflow.
+
+- **On the scheme** each square of an AI has a row for them under the names: a plate with the microskill's name, a click opens its text; an empty dashed place when it has none. To have one given to a step, or taken away, the user says so in the chat.
+- **A participant gets the whole text with every call** of such a square; the prompt of the step, the task and the user's word count for more than it does. A run works with the texts as they were when it began.
+- **The user's own** lie in `%APPDATA%\Focus\plugins\microskill\` (macOS: `~/Library/Application Support/Focus/plugins/microskill/`), a folder for each with `MICROSKILL.md` in it; those of one scheme in `microskills/` of the scheme's folder. One of the same name goes
+  before that of Focus. A template takes along those its workflow uses. How they are written: "Microskills" in `WORKFLOW.md`.
+
+## Experts
+
+Strong AIs that give advice. An AI of the chat asks an expert at a fork that matters (a plan before it is built, a choice that is dear to undo, a problem that does not give in), or when the user tells it to; the expert's AIs read, think and give one
+answer. They change nothing.
+
+- **The Tech Review** (`tech-review`) comes with Focus, for technical decisions: the strongest Claude, ChatGPT and Gemini. Each thinks alone first and does not see the others; then Focus gives each the words of the others and they answer them, one round, or two while they do not all agree; the first
+  one writes the answer: the decision, why, what breaks, the first step, where they did not agree, what nobody checked. An expert may also be a single AI: it answers at once.
+- **What they may do**: read the tab's folder, the project it works in and the folders of the files named in the question, and the web. `ask_expert` answers with these folders: what matters elsewhere has to be named in `files`. A whole disk, the user's whole folder and the folders in which programs keep sign-ins (`.ssh`, `AppData`) are not opened. Claude, Gemini and Grok are held within them; ChatGPT is told of them
+  but not held there, only writing is closed to it: it could read other files of the computer. They have no terminal, no tools of Focus, none of the user's MCP servers and nothing to write with; nobody is ever asked for a permission,
+  what is not allowed is refused at once. Their programs run out of sight and end after each turn.
+- **git, to look only**: they look into the repositories of the folders open to them by themselves (log, show, diff, blame, grep, status and the like, the whole history). Focus runs the command; whatever writes, fetches or starts another program is refused.
+- **Review of a branch or a pull request**: Tech Review has the microskill `code-review` for it. The question names the branch or the commits; what is not on this computer yet has to be fetched before.
+- **It costs** several turns of several strong AIs from the user's usual limits, and minutes: a turn takes 10 at most, the whole 25. The one who asks may set a shorter term, from 2 minutes; every turn gets its part of it. Up to 5 minutes there is no discussion: the first thoughts, then the answer.
+  Each is told how long it has; one who is late is not waited for, and the answer names it. One consultation goes on in a tab at a time, two in the whole Focus, the others wait.
+- **When one cannot come** (its program is not installed or signed in, its limit is past the line of the autopause, its model is not offered, no answer in time) it goes on without it: one who can think
+  is enough. The AI that asks hears at once that the expert has begun but not in full, who is missing and why, and the answer names them too. When nobody can come it hears that at once instead.
+- **When all drop out before the one answer is written** but some have said what they think, the one who asked gets those thoughts as they are, under the plain words that there is no common answer, with who dropped out and why.
+- **The answer** goes only to the AI that asked: a line in its terminal wakes it. In the chat the user sees a line that it was answered, stopped or came to nothing.
+- **They remember** what the same AI asked them before, until it lets them go, begins a new conversation or leaves, or the tab is closed. Every AI that asks has a set of its own.
+- **After a restart of Focus** a consultation that was at work is over and does not begin again by itself; an answer that was ready is still handed over.
+- **The user's own** lie in `%APPDATA%\Focus\plugins\expert\` (macOS: `~/Library/Application Support/Focus/plugins/expert/`), a folder for each: `expert.json` (`{"id": "<the folder's name>", "v": 1, "microskills": ["advise"], "members":
+  [{"kind": "claude", "model": "strongest", "effort": "xhigh"}]}`; `kind`: claude, codex, gemini or grok; up to five members), `EXPERT.md` (its instructions) and `texts.json` (`{"en": {"name": "…", "about": "…"}}`;
+  by `about` the AIs choose whom to ask). One that comes with Focus can be switched off, not changed.
+- **AIs outside of Focus** (one in a terminal, in another program) can ask them by a command, once the user has turned that on: Settings → Experts, "Access for external AIs"; it is off by default. "Copy the help for the AI" there gives the text for such an AI.
+  The command is `%APPDATA%\Focus\experts\focus-experts.cmd` (macOS: `~/Library/Application Support/Focus/experts/focus-experts`), it works while Focus is open: `list`, `ask tech-review --as "<name>" --question-file q.md [--file …] [--dir …] [--minutes 5] [--wait]`,
+  `answer <number> [--wait]`, `stop <number>`, `release <expert>`; `--help` tells the rest. The experts are given only the folders named with `--dir` and those of the files named with `--file` (ChatGPT is not held within them, see above). Each `--as` has a memory of its own and gets only its own answers.
+  Such a question belongs to no tab: while it goes on a sign stands at the top right of the window, a click opens the consultation with "Stop"; the latest ones are listed in the settings under the switch. One goes on at a time. They are kept in `experts/outside` of Focus's data folder.
+- What was asked and said in a tab is kept in `.duo/experts` of the tab's folder, the last 50 questions.
+- **In a workflow** an expert does a step of its own (golden, with the discs of its AIs: it is handed what came and gives one parcel of words, or decides which way the work goes), or stands at the side of participants that ask it: a solid line - in every call it
+  has to ask and to read the answer before its parcel is taken, a dotted one - it may. While they are at it the card says for how long, a click on it shows the consultation, where it can be stopped. A participant that waits for an answer holds no place among those
+  at work. No answer at all: the participant goes on without it and its parcel says "Without advice"; a step stands until the producer has it asked again. A run that is stopped stops its consultations.
+- **An expert a scheme needs and that is not here** (none by this name, switched off, none of its programs on this computer) is red in the scheme with the reason, and no run begins. "Add" shows the card that came with the scheme - its instructions are somebody else's
+  words, so they are read first - and makes it the user's own (files that changed since the card was opened are not taken: open it once more); "Switch on"; "Replace…" puts another expert in its place for this scheme, the scheme's file is not changed. A template and an exported tab take along the user's own experts their workflows name.
+
+## Precise tools
+
+Tools that come with Focus and measure what neither an AI nor the user sees surely, or make what has to come out the same every time. An AI calls them by name (`tool_help`, `tool_run`), a workflow in a square
+without an AI. The user sees them only through what the AIs do with them: there is no window for them.
+
+- **The answer** is one for all of them: *faults* (to be mended), *to be looked at*, *not checked* (and why: "nothing found" and "could not look" are told apart), *measured*, or *clean*; each thing with its place, its number, the
+  limit, and a picture where one helps. `report.json` in the folder of the answer holds all of it.
+- **Every check can be turned off, made softer or set**: `set: {"holes": false}`, `{"only": ["holes"]}`, `{"stretch": {"as": "look", "most": 2}}`, `{"preset": "strict"}`. The answer says what was off.
+  A word the tool does not know is refused, so that nobody takes a check for made that was not.
+- **The numbers of a project** lie in `focus-tools.json` in its folder, by the tools' names: `{"palette": {"colors": ["#1c2333", "#e0a030"]}}`. Said once, they hold for every call.
+- **Blender**: Focus starts one at the first need, keeps it for the calls that follow, two at most side by side, and closes it three minutes after the last call and with Focus. It works in an empty file and touches
+  nothing of the user's own Blender. Blender has to be installed; the tools that need it say so when it is not.
+  The tools for models read `.blend` and `.fbx` through it too, scripts inside such a file are not run.
+- **To show and to hold side by side**: `sheet` puts a model on one numbered sheet for the user: the sketch first, its sides at one scale, then as the one who uses it sees it, with the mesh when asked. `closeup` shows one and the same
+  place large on several pictures and on a model from all its sides. `kept` holds a picture that was drawn anew against the accepted one and marks what else has changed.
+- `blender` runs a script of the caller's in it. An AI may call it by itself only as a participant to whom the scheme gave `allow: ["blender"]`; in a square of a workflow it goes like any command.
 
 ## YouTube
 
@@ -845,10 +1156,11 @@ Git and the place the tools look at:
   by origin, as with "Add from disk" in Settings → "Projects").
 - `open_branch(branch, create?, base?, jump?)` — the tab works on this branch from now on; `create` makes a new one from
   `base` (default: the project's main branch) first. `jump` (the user wants the branch in the main folder): the main folder
-  switches to it at once, as the Jump does. The answer gives the folder the branch is in; nothing restarts and the same
+  switches to it, as the Jump does (it may have to wait, see `jump_here`). The answer gives the folder the branch is in; nothing restarts and the same
   answer goes on there.
 - `jump_here()` — the Jump of this tab, when the user asks for the branch in the main folder (to run or debug it in an IDE).
-  Done at once; the answer says where the branch is now, or why the jump cannot happen.
+  The answer says where the branch is now, why the jump cannot happen, or that it waits because somebody writes in the main folder: nothing has moved
+  then, it goes on by itself, and a line in the chat says so. Do not ask again; tell the user what it waits for.
 - `review_branch(branch, base?)` — the tab's map shows the branch's changes against the base (default: merge-base with the
   main branch); no folder is touched. Returns the ref, the base, the merge-base, a summary (code / asset / .meta / other
   files, the top 5 folders by changed files), how to review and the project's review instructions.
@@ -861,13 +1173,45 @@ Git and the place the tools look at:
 - `set_tab_topic(word)` — one word about what the work in this tab is about; shown on the tab.
 
 Frames of the AIs' half:
-- `frames_set(set, user_agreed?)` — the set of frames beside the chat: none, git, code, code_result, result, board,
-  board_result, map_board. A set the user picked is replaced only with `user_agreed=true`, after their yes in the chat.
+- `frames_set(set)` — the set of frames beside the chat: none, git, code, code_result, result, board,
+  board_result, map_board, workflow, workflow_result; or an arrangement of one's own, "git 25 | workflow / board 30": `|` side by side, `/` under it, brackets for a
+  group, numbers for percents.
 - `frames_get()` — the set that is there and who chose it.
 - `youtube_open(url?)`, `youtube_pause()`, `youtube_play()`, `youtube_fold()`.
 
+Templates (see "Templates"):
+- `template_save(name, about?, words?)` — keeps the tab as a template of the user's own: its frames, the open workflow, the AIs, the words to them.
+
+Workflow (see "Workflow"):
+- `workflow_open(name?)` — open a scheme of the tab, of the user or one that comes with Focus: draws it and answers with it in words or
+  with all its errors. Without a name: which there are, their folders, where the help is.
+- `workflow_try(name?)` — play it through without AIs.
+- `workflow_start(name?, text?, files?, again?, max_calls?, title?)` — start a run with its task (a reference to the board in `text` takes that item along); the caller leads it and is woken when it ends or is stuck. Several starts: copies side by side.
+- `workflow_places(chatgpt?, claude?, gemini?, grok?, programs?)` — how many AIs of each program work at the same time, over all runs of the tab; without numbers: how it stands, what one run needs at its peak. Fewer than that is refused, with the reason.
+- `workflow_state(run?)`, `workflow_stop(run?)`, `workflow_resume(run?)` (goes on with an interrupted run; after a restart of Focus runs go on by themselves), `workflow_close(runs)` (runs that are over leave the row of tabs, their files stay).
+- `workflow_answer(call, message?, parcel?, text?, pick?, files?, without?)` — pass on the user's decision told in the chat (`message` — the
+  number of their message), or words for a stuck participant; `without` — a team goes on without those of its own who cannot work.
+- `workflow_back(to, message?, text?, must?, forget?, run?)` — back to an earlier stage at the user's word: from there on everything is made once more; `must` — the flags of those who look on that have to be mended, `forget` — all that was made and said from there on is gone.
+- `workflow_suggest(call, parcel, text?, pick?)` — the opinion of the one who leads at a square of the user that asks for it; it goes in the user's place when nobody comes.
+- `workflow_tell(runs?, quote?, text?, files?, item?, remark?)` — tell runs what the user says about the work while they go on: those at work read it at once, the others with their next call. `quote` — the
+  user's own words from this chat, word for word: they weigh as much as the task; `text` alone guides, it allows nothing.
+- `workflow_give(…)` and `workflow_say(call, text?, agree?)` — the two tools of a run's participant: gives its parcel, with remarks on the work (`points`) if there are any; speaks in the chat of its square, without a text reads it.
+
+Precise tools (see "Precise tools"), for the AIs of the chat and the participants of a workflow alike:
+- `tool_help(name?)` — which there are; with a name: when to take it, which files it wants, every check and number that can be set.
+- `tool_run(name, files, set?, out?)` — run one: faults, what somebody has to look at, what could not be checked, or clean. What takes longer than 45 seconds answers with the
+  number of its job; `tool_run(job)` waits for it. Files are taken from the tab's folder, the project, what an AI of the chat drew, and what the user named in the chat with its path; anything else the AI copies into the tab first.
+
+Microskills (see "Microskills"), for the AIs of the chat:
+- `microskill_help(name?)` — which there are, a line each, those for the one who leads first; with a name: its text.
+
+Experts (see "Experts"), for the AIs of the chat, and for a participant of a workflow at a step that names experts (those alone):
+- `expert_help(name?)` — who can be asked now, who cannot and why; with a name: who thinks in it, its instructions.
+- `ask_expert(expert, question, files?, minutes?)` — ask one, minutes: the term, 2 to 25; answers at once with the number of the question, a line in the terminal wakes the caller when it is over.
+- `expert_answer(number)` — the answer, for the one who asked only. `release_expert(expert)` — let it go: it forgets, a question it is at is stopped.
+
 Other tabs:
-- `add_ai(kinds, request)` — AIs join this tab: `kinds` — one entry for each (`claude`, `codex`, `gemini`), `request` — the user's
+- `add_ai(kinds, request)` — AIs join this tab: `kinds` — one entry for each (`claude`, `codex`, `gemini`, `grok`), `request` — the user's
   words that ask for it or agree. Only at the user's word (also passed on by another AI, tab or session). Returns their names.
 - `open_chat(message, title?, kinds?)` — open a new tab in the background (the current tab stays on screen) with an AI like the
   caller, or with those in `kinds` (up to six); its chat starts with `message`. The message says what to do and whether and how to report back. Returns the new tab's id.
@@ -892,11 +1236,14 @@ The chat, the board, the result:
   unread ones before them (the answer's "New in chat" line names them).
 - `chat_media(n, start?)` — the images and the audio or video clips of message #n as content the model takes in: the
   images as pictures, a video's frames as images (in order, one a second) and, for ChatGPT, the sound as audio (WAV).
-  Claude and Gemini get the frames 12 at a time (`start` = the first frame of the next page, as the answer says) and a note that
+  Claude, Gemini and Grok get the frames 12 at a time (`start` = the first frame of the next page, as the answer says) and a note that
   it cannot hear the sound (Gemini: that `read_file` opens the clip itself).
 - A tool's answer ends with `New in chat: N (#33 the user, #34 GPT Colin)` when messages came for the agent, and
   the user's messages among them in full (those count as read). A call by an AI's own helper (a subagent) gets no
   such line and marks nothing as read: the chat is its AI's.
+- `set_alarm(minutes?, text?, cancel?)` — the agent's alarm for itself: in so many minutes (1 to 142 560, that is 99 days) the text (up to 500 characters)
+  comes to it as a message in the chat and wakes it, and those the text names. Without arguments: its alarms with their ids; `cancel` = the id of one to
+  take off. At most 5 at a time for an AI; the user sees them and may take them off (the AI is told).
 - `duo_title(text)` — names the task (a few words): the tab and the list of earlier tabs show it.
 - `duo_summary(text)` — replaces the tab's summary `.duo/summary.md` with this Markdown: what the task is, what is done,
   the decisions, what is left, where things are. The rules ask to update it after each stage and before limits run
@@ -930,7 +1277,7 @@ The chat, the board, the result:
   line per step. Like every agent change it does not move the user's view, except while the user follows that agent:
   then the view goes once to all the batch changed.
 - `board_remove(ids)` — removes items (a frame with what it holds, attached arrows with their items); Ctrl+Z on the
-  board brings them back.
+  board brings them back, as long as the board stays loaded (see "Board").
 - `board_explain(text?, id?, width?, frame?, x?, y?)` — a clear picture that explains something, made from a short text
   without coordinates: `steps` (what lies where after each step), `lanes` (who does what, who sends what to whom),
   `stairs` (thresholds), `compare` (before and after), `time` (how long each thing takes, what overlaps), `table`
@@ -961,6 +1308,9 @@ The chat, the board, the result:
   `http://localhost:<port>/` address (the user's frame loads it when it is first seen); `device` = phone, phone-landscape or desktop, the size the page is made for, for everyone. Opening the same
   page again reloads only the calling agent's copy. `clean` gives that agent's copy new empty storage (localStorage,
   IndexedDB) of its own; the user's pane and the other AIs' copies keep their saves.
+- `result_windows(files, labels?)` — 1 to 9 pages or files side by side in the Result pane, for the user and in every AI's copy: `.html` pages, 3D models
+  (glb, gltf, fbx, obj, stl), pictures, videos, sounds, texts, tables (csv), code. The mouse, the wheel and the keys go to all of them (see "Result"). A page that
+  wants to be led exactly says where its camera is: `window.focusView = { get: () => ({…}), set: (state) => {…} }`, plain data.
 - `result_device(device)` — the size of the calling agent's copy, kept until changed (`shared` follows the user's pane
   again); never changes the user's pane or the other AIs' copies.
 - `result_pin(on?)` — pins the agent's copy: edits of the page's files no longer reload it, and the answers of the
@@ -1022,7 +1372,7 @@ Problems of Focus itself:
   previous run ended without a normal exit: then the error lines of Focus's own log), it sends the error, its call stack and the versions to the Focus developers
   on its own, cleaned the same way, without screenshots or dumps; a line in focus.log says so. The same crash goes once
   per Focus version, at most 5 a day; offline ones wait for the next start. Settings → General → "Send Focus crash
-  details automatically" (on by default) turns it off.
+  reports to the developers automatically" (on by default) turns it off.
 
 So the user can simply ask Claude in a tab: "show me where this is called", "show what you plan to change before
 changing it", "show the last commit on the map", "draw how these classes are linked", "prepare a commit message",
@@ -1058,36 +1408,52 @@ and variable. The easiest start is a copy of a built-in skin folder from there i
 
 ## Settings (`⚙`)
 
-- **General**:
-  - "Interface language": "As in the system" (English when the system's is neither of the two), "English", "Русский". Applies after restart ("Restart" button); tabs and
-    conversations are kept.
-  - "Work copies folder" — where the tabs' folders and the branches' copies live.
-  - "Autopause" — pauses the AIs of an account whose usage limit runs low (see "The AIs of a tab").
-  - "Trust the tabs' folders" — Claude Code, Codex and the Antigravity CLI do not ask about each new tab's folder (see "Folder trust").
-  - "GPT asks me for permission" (off by default) — what ChatGPT needs beyond its folders it asks the user, not OpenAI's automatic
-    reviewer (see "What ChatGPT may do without asking").
-  - "Focus guide for Claude Code": on — Focus puts this guide as the skill `focus` into `~/.claude/skills/focus`, so any
-    Claude Code on the computer can tell what Focus is and how to use it; off — the folder is removed.
-  - "Updates": "Check for updates automatically", "Check now", "Download and install", current version; when a
-    version is available, "What's new" lists the changes of every release between the installed version and it.
-- **Projects** — the projects Focus knows and their settings (see "Projects").
+- **General** — Focus itself:
+  - The first line: the version, how it stands with updates, "Check for updates" (or "Update", or "Download and install").
+    "Update automatically" (on by default) — see "Updates". When a version is available, "What's new" at the end of the page
+    lists the changes of every release between the installed version and it.
+  - "Interface language": "As in the system" (English when the system's is neither of the two), "English", "Русский". The window
+    changes to it at once; the tabs stay and the AIs go on with their work.
+  - "Versions of the tab's folder" (off by default) — see "Result".
+  - "Send Focus crash reports to the developers automatically" (on by default) — "What is sent" there says what.
+- **Working with AI**:
+  - "Trust the folders of new tabs" (on by default) — Claude Code, Codex, the Antigravity CLI and Grok Build do not ask about each new tab's
+    folder (see "Folder trust").
+  - "GPT asks me for permission in the chat" (off by default) — what ChatGPT needs beyond its folders it asks the user, not OpenAI's
+    automatic reviewer (see "What ChatGPT may do without asking").
+  - "Install the Focus guide for Claude Code" (on by default): on — Focus puts this guide as the skill `focus` into
+    `~/.claude/skills/focus`, so any Claude Code on the computer can tell what Focus is and how to use it; off — the folder is removed.
 - **AI subscriptions** — a second Claude or ChatGPT beside the computer's own login (see "Subscriptions" in "The AIs of a tab").
-- **Accounts** — the hosting accounts, see above.
-- **Hotkeys** — "Frame to chat": the key held over the result (Alt, Ctrl or off; see "Result").
+- **AI limits** — at which percent of the 5-hour and the weekly limit AIs are paused, stopped and switched off (see "Autopause" in "The AIs of a tab").
+- **Voice input** — the models that turn speech into text: download, choose, delete (see "Voice input" in "The chat").
+- **Shortcuts** — "Frame to chat": the key held over the result (Alt, Ctrl or off) with the left mouse button (see "Result").
+- **Projects** — the "Work copies folder", where the tabs' folders and the branches' copies live; the projects Focus knows and their
+  settings (see "Projects").
+- **Git accounts** — the accounts on GitHub and Bitbucket (see "Accounts").
 
 ## Updates
 
-The installed Windows app checks for updates about 10 seconds after start and every 6 hours (can be turned off in
-Settings). When a version is found, the tab bar shows "Version X is available" and the button "Download and install";
-nothing is downloaded before the click (several releases in a row are not downloaded one by one). The click goes
-inactive at once ("Checking for updates…", with a spinner; the same button in Settings → Updates dims too) and asks the
-server again: if another version is there now (or none), only the strip changes ("Version Y is available") and the
-next click is awaited. The same version: download progress ("Version X: downloading N%"; the tabs keep working), then
-"Closing the tabs and installing the update…" (closing the AIs and servers takes a few seconds); tabs are saved,
-the update installs silently, Focus starts again and tabs and conversations come back. If there was no answer, the
-download broke or the installer could not be started, the strip says "The update did not start — try again" and the
-button works again. "Check now" checks immediately. A build that was not installed with the installer (unpacked folder, run from
-sources, macOS) does not update itself ("This build does not update itself: install Focus with the installer").
+The installed Windows app checks for updates about 10 seconds after start and every 6 hours. "Check for updates" in
+Settings → General checks at once.
+
+- **"Update automatically" is on** (Settings → General, the default): a new version is downloaded in the background,
+  without a word. When it is there, the tab bar says "Focus X is ready" and the button "Update" pulses. The version is
+  installed when Focus is started the next time, or at once by the button.
+- **Off**: the tab bar shows "Version X is available" and the button "Download and install"; nothing is downloaded before
+  the click. The click asks the server again: if another version is there now (or none), only the words change and the
+  next click is awaited. The same version is downloaded ("Version X: downloading N%"; the tabs keep working) and
+  installed.
+
+If AIs are working at the click, Focus first asks "Update Focus now?" and names them with their tabs: an update cuts them off
+in the middle. Nobody works: no question. Then the tabs are saved and closed (a few seconds), and a small window in the
+middle of the screen shows what's new and the progress of the installation. Focus starts by itself, tabs and
+conversations come back. The same window appears when a downloaded version is installed at the start of Focus; that does not happen
+while another Focus is running, or after two installations of the same version that failed (the button still works).
+
+If there was no answer or the download broke, the strip says "The update did not start — try again" and the button works
+again. If the installer could not replace the program, the installed version starts again. A build that was not installed with the
+installer (unpacked folder, run from sources, macOS) does not update itself ("This build does not update itself: install
+Focus with the installer").
 
 ## Installation and data
 
@@ -1100,7 +1466,9 @@ sources, macOS) does not update itself ("This build does not update itself: inst
     `projects.json.bak` = the list before the last save, used when the file is missing, empty or broken -
     a broken one is kept as `projects.json.broken-<time>`), `accounts.json` (accounts; tokens encrypted by the OS),
   - `ai-accounts/<id>/` (the added AI subscriptions: the login, settings, memory and conversations their programs keep),
+  - `codex-index/` (the list of the tabs' ChatGPT conversations; the conversations themselves are in Codex's own folder),
   - `teams.json` (the AIs that worked together in the last 50 tabs that had several kinds),
+  - `voice/` (the downloaded voice models; uninstalling Focus deletes them),
   - `marks.json` (marks list),
   - `projects/<folder>-<hash>/` (code index cache and saved map sheets per folder),
   - `paste/` (pasted images), the git credential helper files.
@@ -1117,21 +1485,24 @@ sources, macOS) does not update itself ("This build does not update itself: inst
   (and its other copies) into each tab's settings; with no decision yet the question comes once, in the folder where it
   is answered.
 - **"Do you trust this folder?" when a tab opens.** This is the AI program's own safety question. Focus never
-  answers it by itself; it stands in the chat as a card. "Yes, and in all Focus tabs" there ends it for every tab.
+  answers it for a tab unpacked from an archive; for the others it comes only when "Trust the folders of new tabs" is off in Settings →
+  Working with AI. It stands in the chat as a card; "Yes, and in all Focus tabs" there ends it for every tab.
 - **ChatGPT asks for every change.** Its folder is not one it may write in: add the project to Focus (Settings → "Projects"), or its own
-  config says `sandbox_mode = "read-only"`. If it asks only about the network, other folders and commits, "GPT asks me for permission"
-  is on in Settings → General, or its config says `approvals_reviewer = "user"`. What it may do is in "What ChatGPT may do without asking".
-- **Gemini waits for a sign-in or shows its first questions.** Open its console (the card's button, or right click on its name) and go
+  config says `sandbox_mode = "read-only"`. If it asks only about the network, other folders and commits, "GPT asks me for permission
+  in the chat" is on in Settings → Working with AI, or its config says `approvals_reviewer = "user"`. What it may do is in "What ChatGPT may do without asking".
+- **Gemini or Grok waits for a sign-in or shows its first questions.** Open its console (the card's button, or right click on its name) and go
   through them there: Google's sign-in opens in the browser.
 - **Push/pull fails with "Focus is not running…".** The project uses an HTTPS account; git takes the token from the
   running Focus. Start Focus and repeat the command (or switch the account to SSH).
 - **New computer: the account list is empty / "Add from disk" finds no account.** Choose "Create an account for this
   project" (or "+ New account" next to the project): the form is filled from the repository; add the token, "Check",
   "Save". Accounts are not synced between computers.
-- **"No account with a token" when creating or cloning.** Add a token to an account in ⚙ → Accounts.
-- **"No GitHub/Bitbucket account: ⚙ → Accounts" on a pull request.** Create an account for that hosting.
+- **"No account with a token" when creating or cloning.** Add a token to an account in ⚙ → Git accounts.
+- **"No GitHub/Bitbucket account: ⚙ → Git accounts" on a pull request.** Create an account for that hosting.
 - **"Account "…" has no token" / "has no email".** Edit the account: add the token; for Bitbucket also the Atlassian
   email.
+- **"No access to the microphone".** Windows: Settings → Privacy & security → Microphone: "Microphone access" and "Let desktop apps access your
+  microphone" are on. macOS: System Settings → Privacy & Security → Microphone. "Nothing was heard": the system's default microphone is another one, or it is muted.
 - **"Unknown hosting for origin".** Pull requests and accounts support GitHub and Bitbucket only.
 - **"This repository's account was deleted in Focus".** Choose another account for the project in Settings → "Projects".
 - **"Branch X is already open in "…""**. Another tab works on it; use that tab.
@@ -1150,7 +1521,6 @@ sources, macOS) does not update itself ("This build does not update itself: inst
 - **The map is empty.** It fills when Claude edits files or there is uncommitted work; ask Claude to show code, a commit
   or git changes on the map. A new task may have started a new sheet.
 - **find_links says the index is not ready.** Indexing is still running; wait and ask again.
-- **Language did not change.** Press "Restart" in Settings → General.
 - **Closing a tab asked about keeping the copy.** The branch has uncommitted changes or unpushed commits in its copy;
   "Keep the copy" leaves it on disk for next time.
 - **"index.lock: File exists" / the jump says git is busy.** Another program holds git's lock file of the project.
@@ -1166,8 +1536,7 @@ sources, macOS) does not update itself ("This build does not update itself: inst
   "version https://git-lfs.github.com/spec/v1".** They are Git LFS pointers instead of content (`git status` shows them
   clean). In the main folder run `git lfs checkout`, then `git lfs pull` if some stay pointers. Focus does this itself
   after a jump and when a tab first opens the main folder.
-- **Where did "Set aside" changes go?** Into `git stash` of the project, labeled "focus: set aside before jumping to …";
-  the notice after the jump has "Take into this tab" and "Discard" for them.
+- **Where are the changes that lay in the main folder before a jump?** Of a branch with a tab: in that branch's copy. Of a branch without one: in `git stash` of the project, "focus: left on <branch>, <time>"; they come back by themselves with the branch. New files that git does not have never left the folder.
 - **"Focus server failed: …".** The C# helper server did not start for that folder; the map and code
   tools will not work in that tab until it starts (restart the tab or Focus).
 - **An AI cannot use Focus tools.** Only AIs started inside Focus tabs have them.
@@ -1180,12 +1549,12 @@ sources, macOS) does not update itself ("This build does not update itself: inst
 - Tabs: click — switch; double-click title — rename; middle click or `×` — close after a 5 s red wave (click the tab to keep it); drag along the bar — another place. Jump — the button in the git panel head.
 - The whole window: Ctrl+plus / Ctrl+minus / Ctrl+0 — its size; F11 — full screen. No key closes or reloads it.
 - Message box: Enter — send; Shift+Enter — new line; Esc — cancel the reply; drag the line above it — its height (double-click — the usual one). "Stop" on the typing bubble — interrupt that AI.
-- AIs above the chat: mouse on it — what it does in words; click — address it; right click — its menu (console, stop, pause, model…); `+` — add an AI.
-- Result: hold Alt and click or drag a rectangle — "Frame to chat" with the first mark there.
+- AIs above the chat: mouse on it — what it does in words; click — address it; right click — its menu (console, stop, pause, model…); `+` — add an AI; the clock at the right — the alarms.
+- Result, a model, a picture looked at large: hold Alt and click or drag a rectangle — "Frame to chat" with the first mark there.
 - Git panel: click a part — enlarge it; Esc or its header again — back; click a file — show it on the map.
 - Change map: drag empty space — move; drag a card — place it (double-click its header — put back); wheel — zoom
   (scroll over open code); click card — open; Ctrl+click — open one more; click empty — close all; double-click empty —
   show all; click asset — diff window; click a group plate — expand, "−" by a group title — collapse; "?" on a card —
   ask Claude about it.
 - Canvas 3D: drag — rotate; right button or Shift — pan; wheel — zoom.
-- Dividers: drag between the chat and the AIs' half, at git, between two big frames, between git and YouTube; the corner of the floating YouTube; double click — the usual size. `⇄` in the tab bar moves the chat to the other side; the button beside it — the sets of frames.
+- Dividers: drag between the chat and the AIs' half, at git, between two big frames, between git and YouTube; the corner of the floating YouTube; double click — the usual size. `⇄` in the tab bar moves the chat to the other side.

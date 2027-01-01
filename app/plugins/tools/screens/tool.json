@@ -1,0 +1,31 @@
+{
+  "id":"screens","v":1,"env":"page","code":"main.js","timeout":120,
+  "takes":[{"role":"page","ext":[".html",".htm"],"count":[0,1]}],
+  "checks":{
+    "clip":{"as":"fault","set":{"slack":{"value":2,"unit":"px","min":0,"max":100}}},
+    "truncate":{"as":"look","set":{"visible":{"value":50,"unit":"%","min":0,"max":100}}},
+    "overlap":{"as":"look","set":{"share":{"value":20,"unit":"%","min":0,"max":100}}},
+    "scroll":{"as":"fault","set":{"slack":{"value":1,"unit":"px","min":0,"max":100}}},
+    "contrast":{"as":"look","set":{"text":{"value":4.5,"min":1,"max":21},"large":{"value":3,"min":1,"max":21}}},
+    "small":{"as":"look","set":{"least":{"value":24,"unit":"px","min":1,"max":128}}},
+    "errors":{"as":"fault"},
+    "blank":{"as":"look","set":{"fill":{"value":0.1,"unit":"%","min":0,"max":100}}},
+    "external":{"as":"look"}
+  },
+  "set":{
+    "url":{"value":""},
+    "sizes":{"value":[[360,740],[768,960],[1366,800]]},
+    "themes":{"value":["light","dark"],"of":["light","dark"]},
+    "languages":{"value":["en"]},
+    "grow":{"value":0,"unit":"%","min":0,"max":100},
+    "wait":{"value":50,"unit":"ms","min":0,"max":1500},
+    "ignore":{"value":[]},
+    "unneeded":{"value":[]},
+    "full":{"value":true}
+  },
+  "presets":{
+    "quick":{"sizes":[[375,740]],"themes":["light"]},
+    "long":{"grow":33},
+    "touch":{"small":{"least":44}}
+  }
+}

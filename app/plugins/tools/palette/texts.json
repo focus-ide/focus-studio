@@ -1,0 +1,36 @@
+{
+  "en": {
+    "name": "Palette",
+    "about": "are the colours of a picture those of the project's palette, and where they are not",
+    "take.picture": "each is looked at by itself",
+    "foreign": "Colours that are not of the palette",
+    "foreign.about": "parts of the picture whose colour is far from every colour of the palette, as an eye sees it",
+    "foreign.far": "so far a colour may be from the nearest one of the palette: 2 is hardly seen, 10 is another shade, 30 another colour",
+    "foreign.share": "so much of the picture may be so",
+    "foreign.say": "{file}: mostly {colors}",
+    "unused": "Colours of the palette that are not in it",
+    "unused.say": "{file}: {colors}",
+    "set.colors": "the palette, [\"#1c2333\", \"#e0a030\"]",
+    "set.clear": "a point less opaque than this counts as empty",
+    "no-palette": "no colours are set: set.colors, or the sheet of the project",
+    "main": "{file}, its main colours: {colors}",
+    "preset.strict": "for drawings that are made of these colours alone"
+  },
+  "ru": {
+    "name": "Палитра",
+    "about": "те ли у картинки цвета, что в палитре проекта, и где не те",
+    "take.picture": "каждая смотрится сама по себе",
+    "foreign": "Цвета не из палитры",
+    "foreign.about": "места, чей цвет далёк на глаз от любого цвета палитры",
+    "foreign.far": "насколько далеко цвет может отстоять от ближайшего в палитре: 2 почти не видно, 10 другой оттенок, 30 другой цвет",
+    "foreign.share": "какая часть картинки может быть такой",
+    "foreign.say": "{file}: в основном {colors}",
+    "unused": "Цвета палитры, которых в картинке нет",
+    "unused.say": "{file}: {colors}",
+    "set.colors": "палитра, [\"#1c2333\", \"#e0a030\"]",
+    "set.clear": "точка прозрачнее этого считается пустой",
+    "no-palette": "цвета не названы: set.colors или лист проекта",
+    "main": "{file}, главные цвета: {colors}",
+    "preset.strict": "для рисунков только из этих цветов"
+  }
+}

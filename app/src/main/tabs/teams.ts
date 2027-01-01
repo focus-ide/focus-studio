@@ -19,7 +19,7 @@ export interface Team { dir: string; kinds: string[]; at: number }
 const KEEP = 50;
 /** While the AIs only go on talking, the file is written no more often than this (ms). */
 const SAVE_EVERY = 5000;
-const ORDER: MemberKind[] = ["claude", "codex", "gemini"];
+const ORDER: MemberKind[] = ["claude", "codex", "gemini", "grok"];
 const file = () => path.join(app.getPath("userData"), "teams.json");
 
 /** An AI by its key (aiKey); undefined: not one. */

@@ -50,11 +50,11 @@ export async function resolveReview(repo: string, name: string, base?: string): 
  * look at the project's main folder, whose files are not touched. The answer has the steps of a review and the project's own
  * review instructions as they are now.
  */
-async function reviewBranch(id: string, name: string, base?: string): Promise<MoveAnswer & { branch?: string; ref?: string; base?: string; title?: string }> {
+async function reviewBranch(id: string, name: string, base?: string, by?: string): Promise<MoveAnswer & { branch?: string; ref?: string; base?: string; title?: string }> {
   const x = tabs.get(id);
   if (!x) return { text: TAB_GONE };
   await settled(x);
-  const repo = x.repo, by = x.mover;
+  const repo = x.repo;
   if (!repo) return { text: "This tab is not in a project yet: call use_project(project) first (focus_projects lists them), then review_branch again." };
   const r = await resolveReview(repo, name, base);
   if (typeof r === "string") return { text: r };
@@ -76,7 +76,8 @@ function reviewNotesOf(repo: string | undefined): string {
 }
 
 export function registerBranchIpc() {
-  ipcMain.handle("open-branch", (_e, id: string, branch: string, create?: boolean, base?: string, jump?: boolean) =>
-    openBranch(String(id), String(branch ?? ""), create === true, base ? String(base) : undefined, jump === true));
-  ipcMain.handle("review-branch", (_e, id: string, branch: string, base?: string) => reviewBranch(String(id), String(branch ?? ""), base ? String(base) : undefined));
+  ipcMain.handle("open-branch", (_e, id: string, branch: string, create?: boolean, base?: string, jump?: boolean, by?: string) =>
+    openBranch(String(id), String(branch ?? ""), create === true, base ? String(base) : undefined, jump === true, by ? String(by) : undefined));
+  ipcMain.handle("review-branch", (_e, id: string, branch: string, base?: string, by?: string) =>
+    reviewBranch(String(id), String(branch ?? ""), base ? String(base) : undefined, by ? String(by) : undefined));
 }

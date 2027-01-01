@@ -1,0 +1,24 @@
+/* How many AIs work at once: the signs in the head of the Workflow frame and the card with the numbers (src/window/flow/flowSlots.ts). */
+.flow-places { position: relative; flex: 0 1 auto; min-width: 0; }
+.flow-places[hidden] { display: none; }
+.flow-pbtn { all: unset; box-sizing: border-box; max-width: 100%; overflow: hidden; display: flex; align-items: center; gap: 10px; padding: 3px 9px; border: 1px solid var(--card-border); border-radius: 12px; color: var(--text-dim); font-variant-numeric: tabular-nums; cursor: pointer; }
+.flow-pbtn:hover { border-color: color-mix(in srgb, var(--text-dim) 55%, transparent); color: var(--text-strong); }
+.flow-pbtn:focus-visible, .flow-pstep:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.flow-place { display: flex; align-items: center; gap: 5px; }
+.flow-place.full { color: var(--cl-wait, var(--warn)); }
+.flow-place .llm, .flow-cog { width: 14px; height: 14px; }
+.flow-cog { display: inline-block; }
+.flow-cog svg { display: block; width: 100%; height: 100%; }
+.flow-pcard { position: absolute; z-index: 8; top: calc(100% + 9px); right: 0; box-sizing: border-box; width: 330px; padding: 13px 15px 6px; border: 1px solid var(--pop-border); border-radius: 12px; background: var(--card-bg); box-shadow: 0 12px 34px rgb(0 0 0 / 38%); color: var(--text); font-size: 13px; }
+.flow-pcard > b { color: var(--text-strong); font-size: 14px; }
+.flow-pcard p { margin: 4px 0 0; color: var(--text-mute); font-size: 12px; line-height: 1.4; }
+.flow-prow { display: grid; grid-template-columns: 20px 1fr 28px 30px 28px; align-items: center; column-gap: 8px; margin-top: 9px; padding: 9px 0 8px; border-top: 1px solid var(--divider); }
+.flow-prow > .llm, .flow-prow > .flow-cog { width: 20px; height: 20px; }
+.flow-pwho span, .flow-pwho small { display: block; }
+.flow-pwho small { margin-top: 1px; color: var(--text-mute); font-size: 11.5px; }
+.flow-pno { color: var(--text-strong); font-size: 16px; font-variant-numeric: tabular-nums; text-align: center; }
+.flow-pstep { all: unset; box-sizing: border-box; width: 28px; height: 28px; border: 1px solid var(--card-border); border-radius: 8px; color: var(--text); font-size: 17px; line-height: 25px; text-align: center; cursor: pointer; }
+.flow-pstep:hover:enabled { background: color-mix(in srgb, var(--text-dim) 16%, transparent); }
+.flow-pstep:disabled { opacity: .32; cursor: default; }
+.flow-prow .flow-pwhy { grid-column: 2 / -1; }
+.flow-pwhy:empty { display: none; }

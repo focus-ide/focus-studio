@@ -6,10 +6,12 @@ import { postLastWords } from "../chat/chatMessages";
 import { saveMembers } from "../chat/chatState";
 import { projectKey } from "../core/folders";
 import { afterClaudeGit } from "../git/gitFetch";
-import { type Member, presentIn, tabs } from "../tabs/tabs";
+import { sleep } from "../core/processes";
+import { toMain } from "../git/holdWrites";
+import { everyoneIn, homeOf, type Member, presentIn, type Running, tabs } from "../tabs/tabs";
 import { memberMark } from "./agentRules";
 import { takeLimits } from "./limits";
-import { cut, doingOfCommand, doingOfFocusTool, setMemberState, showMember } from "./memberState";
+import { cut, doingOfCommand, doingOfFocusTool, helpersOf, setMemberState, showMember } from "./memberState";
 import { codexHome } from "./subscriptions";
 import { flush } from "./terminalInput";
 
@@ -70,14 +72,14 @@ function newRollouts(sub?: string): string[] {
 /** The session file of a Codex that started a new conversation: the one begun after it in the tab's folder whose rules
  *  carry its mark (several may run in one folder). */
 function findRollout(m: Member): string | undefined {
-  const taken = new Set([...tabs.values()].flatMap((t) => t.members).filter((x) => x !== m).map((x) => x.rollout));
-  const alone = presentIn(m.tab).filter((x) => x.kind === "codex" && x.sub === m.sub).length === 1;
+  const taken = new Set([...tabs.values()].flatMap((t) => [...t.members, ...(t.workers ?? [])]).filter((x) => x !== m).map((x) => x.rollout));
+  const alone = everyoneIn(m.tab).filter((x) => x.kind === "codex" && x.sub === m.sub).length === 1;
   let best: { p: string; at: number; id?: string } | undefined;
   for (const p of newRollouts(m.sub)) {
     if (taken.has(p)) continue;
     try { if (fs.statSync(p).mtimeMs < m.started - 2000) continue; } catch { continue; }
     const h = rolloutHead(p, memberMark(m));
-    if (!h?.cwd || h.root !== undefined || projectKey(h.cwd) !== projectKey(m.tab.home) || !(h.at >= m.started - 5000) || !(h.has || alone)) continue;
+    if (!h?.cwd || h.root !== undefined || projectKey(h.cwd) !== projectKey(homeOf(m)) || !(h.at >= m.started - 5000) || !(h.has || alone)) continue;
     if (!best || h.at < best.at) best = { p, at: h.at, id: h.id };
   }
   if (best?.id && best.id !== m.session) { m.session = best.id; saveMembers(m.tab); }
@@ -85,7 +87,7 @@ function findRollout(m: Member): string | undefined {
 }
 
 /** A call Codex makes, in a word: its calls go through one tool as a line of JS (tools.exec_command({cmd:"..."})). */
-function doingOfCodex(p: any): MemberDoing | undefined {
+function doingOfCodex(p: any): Running | undefined {
   const type = String(p?.type ?? "");
   if (type === "reasoning" || /_output$/.test(type)) return { k: "think" };
   if (type === "web_search_call") return { k: "web", what: cut(String(p?.action?.query ?? ""), 32) || undefined };
@@ -106,6 +108,36 @@ function doingOfCodex(p: any): MemberDoing | undefined {
   const own = /^mcp__focus__(\w+)$/.exec(call)?.[1];
   if (own) return doingOfFocusTool(own);
   return call && call !== "exec" ? { k: "tool", what: cut(call.replace(/^mcp__/, "").replace(/__/g, ": "), 32) } : undefined;
+}
+
+/** Its calls under way: each until its output comes. A script that goes on in the background answers with the number of its cell and
+ *  is asked for its end by "wait" calls. */
+function noteCall(m: Member, p: any) {
+  const id = String(p?.call_id ?? ""), all = (m.running ??= new Map<string, Running>()), input = String(p?.input ?? p?.arguments ?? "");
+  if (!id) return;
+  if (/_call$/.test(String(p.type))) {
+    const d: Running | undefined = p.name === "wait" ? { k: "think", what: /"cell_id"\s*:\s*"?([^",}\s]+)/.exec(input)?.[1] }
+      : MOVES.test(input) ? { k: "git" } : doingOfCodex(p);
+    if (d) all.set(id, { ...d, ...(p.name !== "wait" && toMain(m.tab, undefined, input) ? { main: true } : {}), at: Date.now() });
+    return;
+  }
+  const was = all.get(id), cell = /^Script running with cell ID (\S+)/.exec(typeof p.output === "string" ? p.output : String(p.output?.[0]?.text ?? ""))?.[1];
+  all.delete(id);
+  if (was?.k === "think") { if (!cell) all.delete(`cell ${was.what}`); } else if (was && cell) all.set(`cell ${cell}`, was);
+}
+const MOVES = /\bmcp__focus__(open_branch|use_project|jump_here|review_branch)\b/;
+/** The call that moves the tab came: whether a helper of its made it (its own session file has no such call then). What it does
+ *  besides is up to date after that. */
+export async function helperMoves(m: Member): Promise<boolean> {
+  for (let i = 0; m.rollout && i < 6; i++) {
+    if (i) await sleep(100);
+    readRollout(m);
+    if ([...(m.running?.values() ?? [])].some((d) => d.k === "git" && !d.what)) return false;
+  }
+  readHelpers(m);
+  if (helpersOf(m)) return true;
+  m.running = undefined; // its file is behind
+  return false;
 }
 
 /** What was added to a session file since it was last read, line by line; undefined: nothing. */
@@ -172,10 +204,10 @@ export function readRollout(m: Member) {
       changed = true;
       continue;
     }
-    if (j?.type === "response_item") { const d = doingOfCodex(p); if (d) { m.doing = d; changed = true; } continue; }
+    if (j?.type === "response_item") { noteCall(m, p); const d = doingOfCodex(p); if (d) { m.doing = d; changed = true; } continue; }
     if (j?.type !== "event_msg") continue;
     m.eventAt = Date.now();
-    if (p.type === "task_started") { m.busy = true; m.doing = { k: "think" }; changed = true; }
+    if (p.type === "task_started") { m.busy = true; m.turnAt = Date.now(); m.running = undefined; m.doing = { k: "think" }; changed = true; }
     else if (p.type === "task_complete" || p.type === "turn_aborted") { m.busy = false; ended = changed = true; words = p.last_agent_message; }
     else if (p.type === "token_count") {
       const used = p.info?.last_token_usage?.total_tokens, all = p.info?.model_context_window;
@@ -186,7 +218,8 @@ export function readRollout(m: Member) {
         if (min > 0 && typeof w.used_percent === "number")
           wins[min <= 24 * 60 ? "five" : "week"] = { pct: w.used_percent, resets: Number(w.resets_at) || Math.round(Date.now() / 1000) + min * 60, len: min * 60 };
       }
-      takeLimits(m, wins.five, wins.week);
+      const at = Math.min(Date.parse(j.timestamp) || Date.now(), Date.now()); // (the file of a resumed conversation is read from its start)
+      takeLimits(m, wins.five, wins.week, at, at);
       changed = true;
     }
   }

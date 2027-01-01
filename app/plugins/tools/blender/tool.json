@@ -1,0 +1,9 @@
+{
+  "id": "blender", "v": 1, "env": "blender", "makes": true, "code": "main.py", "timeout": 1200, "runs": "blender",
+  "takes": [
+    { "role": "script", "ext": [".py"], "count": [1, 1] },
+    { "role": "data", "ext": ["*"], "count": [0, 60] }
+  ],
+  "checks": { "ended": { "as": "fault" } },
+  "set": { "args": { "value": [] }, "said": { "value": 3000, "unit": "characters", "min": 0, "max": 20000 } }
+}

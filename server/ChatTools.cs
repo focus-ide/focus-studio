@@ -13,7 +13,7 @@ namespace Focus.Server;
 public sealed class ChatTools(TabContext ctx)
 {
     /// <summary>Gemini's program shows its AI only the tools marked so; the rest it looks up when it needs them.</summary>
-    private const string AlwaysLoad = "antigravity/alwaysLoad";
+    public const string AlwaysLoad = "antigravity/alwaysLoad";
 
     [McpServerTool(Name = "chat_post"), McpMeta(AlwaysLoad, true), Description(
         "Post a message to the tab's common chat: the user and every AI of the tab see it. This is the ONLY way to " +
@@ -24,7 +24,7 @@ public sealed class ChatTools(TabContext ctx)
         "shown in the chat; quiet=true for a message only for the record ('released files', 'put it on the board'): " +
         "shown, but it wakes nobody - the others get it with the next ordinary message; needs_user=true when you ask " +
         "the user something and cannot go on without the answer. Returns the new message's number.")]
-    public async Task<string> ChatPost(UiHub hub,
+    public async Task<string> ChatPost(
         [Description("The message text (may be empty when images are attached).")] string text,
         [Description("Optional number of the message this answers (#n).")] int? reply_to = null,
         [Description("Optional image file paths (png, jpg, gif, webp; absolute or relative to the tab's folder), or '#54/2' = the 2nd image of message #54; up to 6.")] string[]? images = null,
@@ -33,12 +33,11 @@ public sealed class ChatTools(TabContext ctx)
     {
         var list = new JsonArray();
         foreach (var p in images ?? []) list.Add(p);
-        var answer = await hub.RequestAsync(ctx.Tab, new JsonObject
+        return await ctx.ChatAsync(new JsonObject
         {
             ["action"] = "chat_post", ["agent"] = ctx.Agent, ["text"] = text, ["reply_to"] = reply_to, ["images"] = list,
             ["quiet"] = quiet, ["ask"] = needs_user, ["helper"] = ctx.Helper,
-        }, TimeSpan.FromSeconds(30));
-        return answer ?? hub.NoAnswer(ctx.Tab);
+        }) ?? "Focus did not answer: the message may be in the chat or not. Look with chat_history(last=5) before you post it again.";
     }
 
     [McpServerTool(Name = "chat_media"), Description(
@@ -47,17 +46,17 @@ public sealed class ChatTools(TabContext ctx)
         "A video comes as its frames (about one per second, in order) and, to an agent that can hear, its sound; audio " +
         "comes as sound. An agent that cannot hear gets the frames and a note instead; long videos come a page of " +
         "frames at a time (start = the first frame of the next page, as the answer says).")]
-    public async Task<CallToolResult> ChatMedia(UiHub hub,
+    public async Task<CallToolResult> ChatMedia(
         [Description("The message number (#n).")] int n,
         [Description("Optional: the first frame to return (0-based), for the next page of a long video.")] int start = 0)
     {
         var result = new CallToolResult { Content = [] };
         void Say(string text) => result.Content.Add(new TextContentBlock { Text = text });
-        var answer = await hub.RequestAsync(ctx.Tab, new JsonObject
+        var answer = await ctx.ChatAsync(new JsonObject
         {
             ["action"] = "chat_media", ["agent"] = ctx.Agent, ["n"] = n, ["start"] = start, ["helper"] = ctx.Helper,
-        }, TimeSpan.FromSeconds(30));
-        if (answer == null) { Say(hub.NoAnswer(ctx.Tab)); return result; }
+        });
+        if (answer == null) { Say(TabContext.NoChat); return result; }
         JsonObject? o = null;
         try { o = JsonNode.Parse(answer) as JsonObject; } catch (System.Text.Json.JsonException) { /* a plain answer */ }
         if (o == null) { Say(answer); return result; }
@@ -358,7 +357,7 @@ public sealed class ChatTools(TabContext ctx)
             try { result.Content.Add(ImageContentBlock.FromBytes(await File.ReadAllBytesAsync(image), "image/png")); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Say("The picture could not be read."); }
         }
-        await ChatNews.Append(hub, ctx, result);
+        await ChatNews.Append(ctx, result);
         return result;
     }
 
@@ -367,51 +366,52 @@ public sealed class ChatTools(TabContext ctx)
         "a message's further lines are indented). With no arguments: the messages you have not read yet - what it " +
         "returns counts as read and is never delivered to you again. after = the messages following #after; last = the " +
         "latest N (for context, e.g. when you resume); neither skips what you have not read.")]
-    public async Task<string> ChatHistory(UiHub hub,
+    public async Task<string> ChatHistory(
         [Description("Optional: show the messages after this message number.")] int? after = null,
-        [Description("Optional: show the latest N messages instead.")] int? last = null)
-    {
-        var answer = await hub.RequestAsync(ctx.Tab, new JsonObject
+        [Description("Optional: show the latest N messages instead.")] int? last = null) =>
+        await ctx.ChatAsync(new JsonObject
         {
             ["action"] = "chat_history", ["agent"] = ctx.Agent, ["after"] = after, ["last"] = last, ["helper"] = ctx.Helper,
-        }, TimeSpan.FromSeconds(20));
-        return answer ?? hub.NoAnswer(ctx.Tab);
-    }
+        }) ?? TabContext.NoChat;
+
+    [McpServerTool(Name = "set_alarm"), Description(
+        "Set an alarm for yourself: in so many minutes its text comes to you as a message in the chat and wakes you, so end your " +
+        "turn instead of waiting (a long build, a download, a limit of a service, 'look again in an hour'). Without arguments: your " +
+        "alarms with their ids. cancel takes one off. Up to 5 at a time; it rings once, only while Focus runs with this tab open. The " +
+        "user sees your alarms and may take them off.")]
+    public async Task<string> SetAlarm(
+        [Description("In how many minutes it rings, from 1 to 142560 (99 days).")] double? minutes = null,
+        [Description("What to do or check then, one line up to 500 characters, in the user's language. A name of another AI in it wakes that one too.")] string? text = null,
+        [Description("The id of your alarm to take off.")] string? cancel = null) =>
+        await ctx.ChatAsync(new JsonObject
+        {
+            ["action"] = "set_alarm", ["agent"] = ctx.Agent, ["minutes"] = minutes, ["text"] = text, ["cancel"] = cancel, ["helper"] = ctx.Helper,
+        }) ?? "Focus did not answer: the alarm may be set or not. Look with set_alarm() before you set it again.";
 }
 
 /// <summary>The "New in chat" line these tools' answers end with: how many messages came for this agent and whose,
 /// and each message of the user in full (so a working agent sees the user's word mid-turn). Focus makes the line; the
 /// chat tools get it from Focus with their answer, the others (board_*, result_*, panel_*) add it with
-/// <see cref="Append(UiHub, TabContext, string?)"/> or <see cref="Append(UiHub, TabContext, CallToolResult)"/>.</summary>
+/// <see cref="Append(UiHub, TabContext, string?)"/> or <see cref="Append(TabContext, CallToolResult)"/>.</summary>
 public static class ChatNews
 {
-    static readonly TimeSpan Wait = TimeSpan.FromSeconds(4);
-
-    /// <summary>The line, or "" when nothing is new for the agent (or the window is not there). A helper of the agent gets
+    /// <summary>The line, or "" when nothing is new for the agent (or Focus did not answer). A helper of the agent gets
     /// none: what it was told would count as read by the agent itself, which never saw it.</summary>
-    public static async Task<string> Line(UiHub hub, TabContext ctx)
-    {
-        if (ctx.Helper) return "";
-        try
-        {
-            var a = await hub.RequestAsync(ctx.Tab, new JsonObject { ["action"] = "chat_news", ["agent"] = ctx.Agent }, Wait);
-            return string.IsNullOrWhiteSpace(a) ? "" : a.Trim();
-        }
-        catch (Exception e) when (e is InvalidOperationException or System.Net.WebSockets.WebSocketException) { return ""; }
-    }
+    static async Task<string> Line(TabContext ctx) => ctx.Helper ? ""
+        : (await ctx.ChatAsync(new JsonObject { ["action"] = "chat_news", ["agent"] = ctx.Agent }))?.Trim() ?? "";
 
     /// <summary>A tool's answer with the line after it; no answer from the window stays as it was (no second wait).</summary>
     public static async Task<string> Append(UiHub hub, TabContext ctx, string? answer)
     {
         if (answer == null) return hub.NoAnswer(ctx.Tab);
-        var line = await Line(hub, ctx);
+        var line = await Line(ctx);
         return line.Length == 0 ? answer : $"{answer}\n\n{line}";
     }
 
     /// <summary>The line as the last text block of a tool's answer with pictures.</summary>
-    public static async Task Append(UiHub hub, TabContext ctx, CallToolResult result)
+    public static async Task Append(TabContext ctx, CallToolResult result)
     {
-        var line = await Line(hub, ctx);
+        var line = await Line(ctx);
         if (line.Length > 0) result.Content.Add(new TextContentBlock { Text = line });
     }
 }

@@ -7,10 +7,22 @@ import { log } from "../core/log";
 import { home, sleep } from "../core/processes";
 import { tr } from "../core/strings";
 import { projectName } from "../projects/projects";
+import { workRoot } from "../projects/workFolder";
+import { homeDirs } from "../tabs/tabFolders";
 import { titleOf } from "../tabs/tabTitle";
 import { type Tab, tabs } from "../tabs/tabs";
 import * as Versions from "./versions";
+import { wayStep } from "./branchWay";
 import * as G from "./git";
+import { commitAt, commonOf, gitDirAt, worktreesAt } from "./gitFiles";
+import { between, type Change, gitDirOf, giveUp, type HeldFolder, HeldFiles, type Kept, KEPT, layState, openPaths, putAway, readAgain, readState, showStaged, there, together, type WorkState } from "./workState";
+
+/** Focus made this copy: one of the person's own is not Focus's to empty or delete. (Those of a time before the mark lie in a
+ *  tab's folder or in Focus's work folder.) */
+export function ownCopy(dir: string): boolean {
+  try { const at = /^gitdir: (.+?)\s*$/m.exec(fs.readFileSync(path.join(dir, ".git"), "utf8"))?.[1]; if (at && fs.existsSync(path.join(path.resolve(dir, at), G.COPY_MARK))) return true; } catch { /* no copy */ }
+  return inFolder(workRoot(), dir) || homeDirs().some((h) => inFolder(h.dir, dir));
+}
 
 /** A copy's code index cache (projects/<name>-<hash>/) goes with the copy, or the caches pile up. */
 export function dropCopyData(dir: string) {
@@ -54,7 +66,7 @@ async function seedIndex(repo: string, copy: string, branch: string) {
 
 /** A project's worktrees: the main folder first, then the branches' copies ("" = detached, no branch). */
 export async function worktrees(repo: string): Promise<{ dir: string; branch: string }[]> {
-  return (await G.git(repo, ["worktree", "list", "--porcelain"])).out.split(/\r?\n\r?\n/).flatMap((b) => {
+  return worktreesAt(repo) ?? (await G.git(repo, ["worktree", "list", "--porcelain"])).out.split(/\r?\n\r?\n/).flatMap((b) => {
     const dir = /^worktree (.+)$/m.exec(b)?.[1];
     return dir ? [{ dir: path.resolve(dir), branch: /^branch refs\/heads\/(.+)$/m.exec(b)?.[1] ?? "" }] : [];
   });
@@ -64,20 +76,85 @@ export async function worktrees(repo: string): Promise<{ dir: string; branch: st
  * The copy of a branch: the one that holds it wherever it lies, else an idle copy it had before (detached, clean, no tab
  * looks there), else a new place inside the tab's own folder.
  */
-export async function copyDirFor(t: Tab, repo: string, branch: string): Promise<string> {
+export const copyDirFor = async (t: Tab, repo: string, branch: string) => (await findCopy(t, repo, branch)).dir;
+/** clean: it is there, and was looked at (thin: that, too). */
+export async function findCopy(t: Tab, repo: string, branch: string): Promise<{ dir: string; clean?: boolean; thin?: boolean }> {
   const base = `${G.sanitize(projectName(repo))}-${G.sanitize(branch)}`, low = base.toLowerCase();
   const list = (await worktrees(repo)).filter((w) => projectKey(w.dir) !== projectKey(repo) && fs.existsSync(w.dir));
   const held = list.find((w) => w.branch === branch);
-  if (held) return held.dir;
+  if (held) return { dir: held.dir };
   for (const w of list) {
-    if (w.branch || path.basename(w.dir).toLowerCase().replace(/~\d+$/, "") !== low) continue;
+    if (w.branch || path.basename(w.dir).toLowerCase().replace(/~\d+$/, "") !== low || !ownCopy(w.dir)) continue;
     if ([...tabs.values()].some((o) => o !== t && inFolder(w.dir, o.project))) continue;
-    if (!(await G.isDirty(w.dir))) return w.dir;
+    const [dirty, thin] = await Promise.all([G.isDirty(w.dir), G.isThinCopy(w.dir)]);
+    if (!dirty) return { dir: w.dir, clean: true, thin };
   }
   for (let i = 1; ; i++) {
     const d = path.join(t.home, i === 1 ? base : `${base}~${i}`);
-    if (!fs.existsSync(d)) return d;
+    if (!fs.existsSync(d)) return { dir: d };
   }
+}
+
+/** The copy a branch leaves (s: its work, which went with the branch): on no branch now, and clean. What was written there since
+ *  its work was read stays: those files are returned. look: the copy read once more, begun already. */
+export async function leaveCopy(f: HeldFolder, s: WorkState, branch: string, look: Promise<{ tree: string }> = readAgain(f, s.index, s.tree)): Promise<string[]> {
+  const { tree: now } = await look, late = (await between(f.dir, s.tree, now)).map((c) => c.p);
+  if (late.length) await f.ok(["read-tree", "-m", "-i", now, s.tree]);
+  const on = await G.currentBranch(f.dir);
+  if (on !== undefined && on !== branch) throw new Error(`it is on ${on} now`);
+  const off = on ? G.gitOk(f.dir, ["update-ref", "--no-deref", "HEAD", s.head]) : undefined;
+  const differ = await between(f.dir, s.tree, s.base), gone = new Set(late);
+  for (const c of differ) if (c.was && !gone.has(c.p) && !there(path.join(f.dir, c.p))) { gone.add(c.p); late.push(c.p); } // deleted since that look
+  const [r] = await together([layState(f, s.tree, s.base, { leave: gone, stay: true, differ }), off]);
+  if (r.held.length) log(`the former copy ${f.dir}: files in use stay: ${r.held.join(", ")}`);
+  await f.swap();
+  return [...late, ...r.strays];
+}
+/** The same after a move cut short, when the copy may have been left already, or have got something of its own since: then it stays
+ *  as it is. */
+export async function leaveAgain(f: HeldFolder, s: WorkState, branch: string) {
+  const on = await G.currentBranch(f.dir), now = await readState(f);
+  if ((on === undefined ? now.head !== s.head : on !== branch) || (now.index !== s.index && now.index !== s.base)) throw new Error("something else is there by now");
+  await leaveCopy(f, s, branch, Promise.resolve(now));
+}
+/** A clean copy at the commit of the branch that is to leave the main folder gets ready for the files of a work: they. */
+export async function openCopy(f: HeldFolder, s: WorkState): Promise<Change[]> {
+  const [differ] = await together([between(f.dir, s.base, s.tree), f.fresh()]);
+  await openPaths(f, differ.map((c) => c.p));
+  return differ;
+}
+/** And it gets them (opened: ready for that very work). kept: files of nobody's that lay in their way (moved: one more of them).
+ *  takeCopy() ends it. */
+export async function fillCopy(f: HeldFolder, s: WorkState, kept: Kept[], opened?: Change[], mixed = false, moved?: () => void) {
+  const differ = opened ?? (await openCopy(f, s));
+  const r = await layState(f, s.base, s.tree, { kept, mixed, differ, moved });
+  if (r.held.length) { await giveUp(f, s.base, s.tree, [], kept); throw new HeldFiles(f.dir, r.held); }
+  await showStaged(f, s.tree, s.index);
+}
+/** The main folder let the branch go: its copy, filled, takes it. */
+export async function takeCopy(f: HeldFolder, branch: string, filled = true) {
+  if (filled) await f.swap();
+  await G.gitOk(f.dir, ["symbolic-ref", "HEAD", `refs/heads/${branch}`]); // last: with it the copy has everything
+}
+/** Both, of a move cut short: the copy may have some of the work already, or all of it. */
+export async function fillAgain(f: HeldFolder, s: WorkState, branch: string, kept: Kept[]) {
+  const [now, tip] = await together([readState(f), G.gitOk(f.dir, ["rev-parse", `refs/heads/${branch}`])]);
+  if (now.head !== s.head || tip.trim() !== s.head || (now.index !== s.base && now.index !== s.index)) throw new Error(`${f.dir} is something else by now`);
+  const all = now.tree === s.tree && now.index === s.index;
+  if (!all) {
+    const differ = await openCopy(f, s);
+    if (now.index !== s.base) await f.ok(["read-tree", "-m", "-i", now.index, s.base]);
+    await fillCopy(f, s, kept, differ, true);
+  }
+  await takeCopy(f, branch, !all);
+}
+/** The move is undone: the copy it had begun to fill is clean again, with the files that had lain there (one that is something
+ *  else by now stays). */
+export async function unfillCopy(f: HeldFolder, s: WorkState, kept: Kept[] = []) {
+  const gd = gitDirAt(f.dir);
+  if ((await G.currentBranch(f.dir)) !== undefined || (gd && commitAt(gd, "HEAD") !== s.head)) return;
+  const left = await giveUp(f, s.base, s.tree, [], kept, true);
+  if (left.length) log(`the copy ${f.dir} is not clean again: ${left.join(", ")}`);
 }
 
 /** A copy left behind by commits made in another folder gets back to its branch (see G.healStaleIndex). */
@@ -96,7 +173,7 @@ export async function healCopy(dir: string, branch: string) {
 export async function releaseCopyBranch(repo: string, branch: string) {
   try {
     const dir = (await worktrees(repo)).find((w) => w.branch === branch && projectKey(w.dir) !== projectKey(repo) && fs.existsSync(w.dir))?.dir;
-    if (!dir) return;
+    if (!dir || !ownCopy(dir)) return;
     await healCopy(dir, branch);
     if (await G.isDirty(dir)) { log(`thin copy ${dir} holds ${branch} with its own work: left`); return; }
     await G.gitOk(dir, ["checkout", "-q", "--detach"], { GIT_LFS_SKIP_SMUDGE: "1" });
@@ -117,6 +194,7 @@ export async function placeBranch(t: Tab, repo: string, branch: string): Promise
     return { folder: repo, thin: false };
   }
   const dir = await copyDirFor(t, repo, branch), fresh = !fs.existsSync(dir);
+  if (fresh) wayStep(t.id, "copy");
   await restoreThinCopy(repo, branch, dir);
   if (fresh) { await seedIndex(repo, dir, branch); Versions.hideCopies(t.home); }
   await healCopy(dir, branch);
@@ -152,28 +230,78 @@ export async function restoreThinCopy(repo: string, branch: string, dir: string)
     // A copy detached by a jump holds nothing of its own (its work was stashed): take the branch back.
     if (!(await G.isDirty(dir))) {
       await keepLoose(dir, branch);
-      await G.gitOk(dir, ["checkout", "-q", "-f", branch], { GIT_LFS_SKIP_SMUDGE: "1" });
+      await turnTo(dir, branch);
       return;
     }
     throw new Error(tr("main.copyDirty", { dir }));
   }
+  await clearPlace(repo, dir);
+  await G.createThinCopy(repo, branch, dir);
+}
+async function clearPlace(repo: string, dir: string) {
   if (fs.existsSync(dir)) {
     try { fs.rmdirSync(dir); } // empty
     catch { const old = `${dir}.old-${Date.now().toString(36)}`; fs.renameSync(dir, old); log(`${dir} is no copy of git's any more: kept as ${old}`); }
   }
   await G.git(repo, ["worktree", "prune"]);
-  await G.createThinCopy(repo, branch, dir);
 }
 
-/** Commits made in a detached copy that no branch has get a branch of their own before the copy moves on. */
-async function keepLoose(dir: string, branch: string) {
-  if (await G.currentBranch(dir)) return;
-  const held = await G.git(dir, ["for-each-ref", "--contains", "HEAD", "--count=1", "--format=%(refname)", "refs/heads", "refs/remotes"]);
-  if (held.code !== 0 || held.out.trim()) return;
+/** A copy that was clean a moment ago goes to another commit. Git itself does not write over what has come there since; ignored files
+ *  that lie where the commit has its own are moved out of the way (KEPT). */
+async function turnTo(dir: string, ...to: string[]) {
+  const go = () => G.git(dir, ["checkout", "-q", "--no-overwrite-ignore", ...to], { GIT_LFS_SKIP_SMUDGE: "1" }), r = await go();
+  if (r.code === 0) return;
+  log(`${dir}: ${r.err.trim().slice(0, 300)}`);
+  if (await G.isDirty(dir)) throw new Error(tr("main.copyDirty", { dir }));
+  const at = (p: string) => { try { return fs.lstatSync(path.join(dir, p)); } catch { return undefined; } };
+  const up = (p: string): string[] => { const d = path.posix.dirname(p); return d === "." ? [] : [...up(d), d]; };
+  const into = path.join(commonOf(await gitDirOf(dir)), KEPT);
+  for (const c of await between(dir, "HEAD", `${to.at(-1)}^{commit}`)) {
+    if (c.was || c.now?.mode === "160000") continue;
+    const p = up(c.p).find((d) => at(d)?.isDirectory() === false) ?? (at(c.p) ? c.p : undefined), now = p && putAway({ dir }, p, into);
+    if (now) log(`${dir}: ${p} lay in the way, it is ${now} now`);
+  }
+  const again = await go();
+  if (again.code !== 0) throw new Error(again.err.trim());
+}
+
+/** A copy at the commit the main folder stands at (at), on no branch: the branch that leaves the folder comes to it with its
+ *  work (mainMove.ts). */
+export async function copyOfMain(t: Tab, repo: string, { dir, clean }: { dir: string; clean?: boolean }, at: string) {
+  const gd = gitDirAt(dir);
+  if (gd || (fs.existsSync(path.join(dir, ".git")) && (await G.isRepo(dir)))) {
+    if (!clean && (await G.isDirty(dir))) throw new Error(tr("main.copyDirty", { dir }));
+    if (gd && commitAt(gd, "HEAD") === at && !(await G.currentBranch(dir))) return;
+    await keepLoose(dir, path.basename(dir));
+    await turnTo(dir, "--detach", at);
+    return;
+  }
+  await clearPlace(repo, dir);
+  await G.createThinCopy(repo, at, dir, true);
+  await seedIndex(repo, dir, at);
+  Versions.hideCopies(t.home);
+}
+
+/** Commits made on no branch (a detached folder), which no branch has (nor `also`: names of Focus's own), get a branch of their
+ *  own before the folder moves on: its name. */
+export async function keepLoose(dir: string, branch: string, ...also: string[]): Promise<string | undefined> {
+  if (await G.currentBranch(dir)) return undefined;
+  const held = await G.git(dir, ["for-each-ref", "--contains", "HEAD", "--count=1", "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags", ...also]);
+  if (held.code !== 0 || held.out.trim()) return undefined;
   const name = `${branch}-kept-${(await G.git(dir, ["rev-parse", "--short=8", "HEAD"])).out.trim()}`;
   const r = await G.git(dir, ["branch", name, "HEAD"]);
   log(`${dir}: commits of no branch ${r.code === 0 ? `kept as ${name}` : `not kept: ${r.err.trim()}`}`);
   if (r.code !== 0) throw new Error(tr("main.copyDirty", { dir }));
+  return name;
+}
+
+/** The branch made for commits the main folder stood on, on no branch: the name their work waits under, too. */
+export const looseName = (head: string) => `kept-${head.slice(0, 8)}`;
+/** Such a branch, when no other has them, or when work in a submodule waits for them to come back (always). */
+export async function looseOf(repo: string, head: string, always: boolean): Promise<string | undefined> {
+  const has = always ? undefined : await G.git(repo, ["for-each-ref", "--contains", head, "--count=1", "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags"]);
+  if (has && (has.code !== 0 || has.out.trim())) return undefined;
+  return (await G.git(repo, ["branch", looseName(head), head])).code === 0 ? looseName(head) : undefined;
 }
 
 /**

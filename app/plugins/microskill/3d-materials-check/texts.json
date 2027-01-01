@@ -1,0 +1,10 @@
+{
+  "en": {
+    "name": "Materials judge",
+    "about": "holds the thing beside the sketch, part by part, then looks at each map by itself"
+  },
+  "ru": {
+    "name": "Судья материалов",
+    "about": "кладёт вещь рядом с эскизом, часть за частью, потом смотрит каждую карту отдельно"
+  }
+}

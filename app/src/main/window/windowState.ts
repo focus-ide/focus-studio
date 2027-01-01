@@ -34,6 +34,7 @@ const stateFile = () => path.join(app.getPath("userData"), "state.json");
 export let uiState: UiState | undefined; // last state from the renderer
 export const savedTabs = new Map<string, SavedTab>(); // tab key -> what main keeps of it (outlives closed tabs at quit)
 export let recent: string[] = [];
+export let closedAt = 0; // when Focus last wrote its state before this start: about when it was closed
 let winBounds: WinBounds | undefined; // the window's place and size (normal bounds + maximized), kept between runs
 
 /** Saved window place, if it is still on one of the screens (a monitor may be gone since). */
@@ -102,6 +103,7 @@ export function registerWindowStateIpc(project: string | undefined) {
   // Start-up: --project opens just that folder; otherwise the saved tabs come back; with none the window shows its start screen.
   const saved = loadState(true);
   recent = saved?.recent ?? [];
+  try { closedAt = fs.statSync(stateFile()).mtimeMs; } catch { /* the first start */ }
   ipcMain.handle("startup", async () => {
     mark("startup request");
     log("startup");

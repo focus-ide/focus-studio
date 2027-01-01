@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -7,10 +8,18 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace Focus.Server;
 
+/// <summary>What the index goes by of a .sln/.slnx/.csproj; Compile: the files a .csproj names, null when it does not name them.</summary>
+internal sealed record ProjectStamp(string Rest, HashSet<string>? Compile)
+{
+    public static readonly ProjectStamp None = new("", null); // not there, or not to be read now
+
+    public bool Same(ProjectStamp o) => Rest == o.Rest && (Compile == null ? o.Compile == null : o.Compile != null && Compile.SetEquals(o.Compile));
+}
+
 /// <summary>
 /// Opens .csproj files without MSBuild: reads the XML itself (Compile items, DLL references, project references,
 /// defines, language version) and builds an AdhocWorkspace with one project per .csproj. This is what Unity-generated
-/// projects need (old-style csproj that MSBuildWorkspace cannot open from .NET 9), and the fallback for any project
+/// projects need (old-style csproj that MSBuildWorkspace cannot open), and the fallback for any project
 /// MSBuildWorkspace fails on.
 /// </summary>
 internal static class CsprojLoader
@@ -40,14 +49,37 @@ internal static class CsprojLoader
         Directory.Exists(Path.Combine(root, "Assets")) && Directory.Exists(Path.Combine(root, "ProjectSettings"))
         && Directory.EnumerateFiles(root, "*.csproj").Any();
 
-    /// <summary>.csproj paths listed in a .sln/.slnx (both formats quote the path).</summary>
-    public static List<string> ProjectsOfSolution(string sln)
+    /// <summary>.csproj paths listed in a .sln/.slnx (both formats quote the path), also of those that are not there.</summary>
+    public static List<string> ListedIn(string sln)
     {
         var dir = Path.GetDirectoryName(sln)!;
         return Regex.Matches(File.ReadAllText(sln), "\"([^\"]+\\.csproj)\"", RegexOptions.IgnoreCase)
             .Select(m => Path.GetFullPath(Path.Combine(dir, m.Groups[1].Value.Replace('\\', Path.DirectorySeparatorChar))))
-            .Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    /// <summary>A .csproj as the index goes by it, in two parts: the files it names, and a hash of the rest (without what is no code:
+    /// Unity names shaders and texts there too). Null files, and the hash is of the whole, when they are not simply named: SDK style,
+    /// patterns, variables.</summary>
+    public static ProjectStamp Stamp(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        using var stream = new MemoryStream(bytes);
+        var root = XDocument.Load(stream).Root!;
+        var compile = root.Descendants().Where(e => e.Name.LocalName == "Compile").ToList();
+        if (root.Attribute("Sdk") != null || root.Elements().Any(e => e.Name.LocalName == "Sdk") || compile.Count == 0
+            || compile.Any(e => (string?)e.Attribute("Include") is not { } inc || inc.Contains('*') || inc.Contains("$(")))
+            return new ProjectStamp(Convert.ToHexString(SHA256.HashData(bytes)), null);
+
+        var dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        var files = compile.SelectMany(e => ((string)e.Attribute("Include")!).Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            .Select(f => Full(dir, f)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        root.Descendants().Where(e => e.Name.LocalName is "Compile" or "None" or "Content" or "Folder").ToList().ForEach(e => e.Remove());
+        root.Descendants().Where(e => e.Name.LocalName == "ItemGroup" && !e.HasElements && !e.HasAttributes).ToList().ForEach(e => e.Remove());
+        return new ProjectStamp(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(root.ToString(SaveOptions.DisableFormatting)))), files);
+    }
+
+    public static List<string> ProjectsOfSolution(string sln) => ListedIn(sln).Where(File.Exists).ToList();
 
     /// <param name="skipped">Files the index does not walk (Library/, bin/...). In Unity, a project made only of such
     /// files (a package from Library/PackageCache) is replaced by its compiled DLL from Library/ScriptAssemblies.</param>

@@ -1,0 +1,51 @@
+{
+  "id": "photo",
+  "v": 2,
+  "env": "page",
+  "shows": true,
+  "code": "main.js",
+  "timeout": 120,
+  "takes": [
+    { "role": "model", "ext": [".glb", ".gltf", ".fbx", ".obj", ".stl", ".blend"], "count": [1, 1] },
+    { "role": "textures", "ext": [".png", ".jpg", ".jpeg", ".webp"], "count": [0, 16] }
+  ],
+  "checks": {
+    "render": { "on": true, "as": "fault" },
+    "framing": {
+      "on": true,
+      "as": "look",
+      "set": { "fill": { "value": 8, "unit": "%", "min": 1, "max": 90 } }
+    },
+    "backfaces": {
+      "on": true,
+      "as": "look",
+      "set": {
+        "share": { "value": 2, "unit": "%", "min": 0, "max": 100 },
+        "doubleSided": { "value": false }
+      }
+    }
+  },
+  "set": {
+    "views": {
+      "value": ["front", "back", "left", "right", "iso", "iso-back", "wire", "backface"],
+      "of": ["front", "back", "left", "right", "top", "bottom", "iso", "iso-back", "wire", "backface", "clay"]
+    },
+    "size": { "value": 640, "unit": "px", "min": 128, "max": 2048 },
+    "light": { "value": "studio", "of": ["studio", "flat", "dramatic", "rim"] },
+    "background": { "value": "neutral", "of": ["neutral", "light", "dark", "checker", "transparent"] },
+    "sheet": { "value": true },
+    "individual": { "value": false },
+    "ruler": { "value": true },
+    "labels": { "value": true },
+    "refHeight": { "value": 0, "unit": "m", "min": 0, "max": 100 },
+    "frontAxis": { "value": "+z", "of": ["+z", "-z", "+x", "-x"] },
+    "format": { "value": "jpeg", "of": ["jpeg", "png"] },
+    "columns": { "value": 0, "min": 0, "max": 6 }
+  },
+  "presets": {
+    "turntable": { "views": ["front", "iso", "right", "back", "left", "iso-back"], "backfaces": false },
+    "inspect": { "views": ["front", "back", "left", "right", "iso", "wire", "backface", "clay"], "ruler": true, "individual": true },
+    "quick": { "views": ["iso", "back", "wire", "backface"], "size": 512 },
+    "open": { "backfaces": false }
+  }
+}

@@ -85,7 +85,8 @@ window.addEventListener("message", (e) => {
   else if (e.data.type === "members") names = e.data.names ?? {};
   else if (e.data.type === "show") void show(e.data.ids);
   else if (e.data.type === "toast") api?.setToast(e.data.text ? { message: String(e.data.text), closable: true, duration: 6000 } : null);
-  else if (e.data.type === "flush") { userEdits(); save(); }
+  else if (e.data.type === "flush") { userEdits(); saveChanged(); }
+  else if (e.data.type === "rest") void rest();
 });
 window.addEventListener("pagehide", () => { if (saveTimer) save(); }); // the panel closed before the save was due
 post({ type: "ready" });
@@ -122,6 +123,19 @@ function storeNew(files) {
   }
 }
 
+/** The panel wants to let this page go for a while (nobody looks at the board): all is handed over first, and what the file
+ *  does not keep - the view, the agents' last changes - goes along and comes back with "init". */
+async function rest() {
+  await loaded;
+  await queue;
+  if (!api) return;
+  userEdits();
+  saveChanged();
+  while (sending.size) await new Promise((r) => setTimeout(r, 50));
+  const { x, y, z } = viewNow();
+  post({ type: "rested", kept: { view: { x, y, z }, lastEdit } });
+}
+
 // ---------- the background ----------
 // In a skin with a picture behind the frames the board's background lets a little of it through ("glass", its opacity; the
 // panel tells it). Only on the screen: the scene is kept, and pictures of the board are made, with the plain colour.
@@ -147,7 +161,7 @@ function drawBg() {
 }
 
 let started = false, fixedOnLoad = false;
-function start({ scene, files: pics, lang, labels }) {
+function start({ scene, files: pics, lang, labels, kept }) {
   if (started) return;
   started = true;
   if (labels?.ref) refLabel = String(labels.ref);
@@ -179,10 +193,15 @@ function start({ scene, files: pics, lang, labels }) {
   appState.currentItemFontFamily ??= FONT;
   delete appState.collaborators;
   appState.viewBackgroundColor = glassBg(appState.viewBackgroundColor);
+  if (kept) {
+    Object.assign(lastEdit, kept.lastEdit);
+    viewSet = kept.view;
+    Object.assign(appState, { scrollX: viewSet.x, scrollY: viewSet.y, zoom: { value: viewSet.z } });
+  }
   const root = createRoot(document.getElementById("app"));
   draw = () => root.render(h(Excalidraw, {
     excalidrawAPI: (a) => { if (a && !api) { api = a; drawBg(); setTimeout(() => loadedOk(), 5000); } }, // the first change says it sooner
-    initialData: { elements, appState, files, scrollToContent: true },
+    initialData: { elements, appState, files, scrollToContent: !kept },
     theme: light ? "light" : "dark", // the skin's
     langCode: lang === "ru" ? "ru-RU" : "en",
     onChange: changed,
@@ -199,6 +218,13 @@ function start({ scene, files: pics, lang, labels }) {
 }
 
 let lastVersion = "", saveTimer = 0, idsTimer = 0;
+/** What the file has: its items' version and what goes with them (the background, the grid). undefined: the scene is not up yet, and what
+ *  stands here is not it. */
+let onDisk;
+const standing = () => `${getSceneVersion(api.getSceneElementsIncludingDeleted())}:${Object.keys(api.getFiles()).length}:` +
+  serializeAsJSON([], { ...api.getAppState(), viewBackgroundColor: plainBg(api.getAppState().viewBackgroundColor) }, {}, "local");
+/** Before the page goes: only what has changed since the file was read or written. */
+function saveChanged() { if (api && onDisk !== undefined && onDisk !== standing()) save(); }
 function changed(elements, state, files) {
   words ??= new Words(api, live, (e) => { const p = viewportCoordsToSceneCoords(e, api.getAppState()); return [p.x, p.y]; });
   words.follow();
@@ -213,6 +239,7 @@ function changed(elements, state, files) {
   idsTimer = setTimeout(postIds, first ? 0 : 300);
   if (first) { // the scene as it was loaded
     base = snap();
+    onDisk = fixedOnLoad ? "" : standing();
     loadedOk();
     if (!fixedOnLoad) return; // ids given to copies on load are saved at once
   }
@@ -232,7 +259,8 @@ function onlyPictures(elements, state) {
 function save() {
   clearTimeout(saveTimer);
   saveTimer = 0;
-  if (!api) return;
+  if (!api || onDisk === undefined) return;
+  onDisk = standing();
   storeNew(api.getFiles());
   // the pictures by name only: their bytes are in .duo/board/
   const files = {};
@@ -975,6 +1003,26 @@ async function shot({ item, id, ids }) {
   return { text: `A picture of ${what}${note}`, png: new Uint8Array(await blob.arrayBuffer()) };
 }
 
+/** What a reference names, for those who do not see the board (the participants of a workflow): whole pictures by their files, what
+ *  is written on it all of it as text, and a picture of what shows only here - a frame, shapes, arrows, a cropped or turned picture. */
+async function hand({ ids }) {
+  const scene = live(), all = mapOf(scene), found = [], missing = [];
+  for (const r of ids ?? []) { const e = resolve(all, r); if (!e) missing.push(String(r)); else if (!found.includes(e)) found.push(e); }
+  if (missing.length || !found.length) return { hand: { missing } };
+  const frames = new Set(found.filter(isFrame).map((f) => f.id)), files = api.getFiles();
+  const items = [...found, ...scene.filter((e) => !e.containerId && frames.has(e.frameId) && !found.includes(e))];
+  const whole = (e) => e.type === "image" && files[e.fileId] && !e.crop && !e.angle && !e.scale?.some((v) => v < 0);
+  const said = items.flatMap((e) => {
+    const text = e.customData?.explain ?? textOf(e, all), ends = e.type === "arrow" && (e.startBinding || e.endBinding) ? `${e.startBinding?.elementId ?? "(free end)"} -> ${e.endBinding?.elementId ?? "(free end)"}` : "";
+    if (isFrame(e) || (!text.trim() && !ends)) return [];
+    return [`## #${e.id}, ${kindOf(e)}${e.customData?.file ? ` "${e.customData.file}"` : ""}${ends ? `, ${ends}` : ""}\n\n${text.trim()}`.trim()];
+  });
+  const titles = found.filter((f) => isFrame(f) && f.name).map((f) => `# #${f.id}, frame "${f.name}"`);
+  const drawn = found.filter((e) => !whole(e)), plain = drawn.length === 1 && !isFrame(drawn[0]) && ["text", "note", "card"].includes(kindOf(drawn[0])) && textOf(drawn[0], all).trim();
+  const png = drawn.length && !plain ? (await shot({ ids: drawn.map((e) => e.id) })).png : undefined;
+  return { hand: { pictures: items.filter(whole).map((e) => ({ id: e.id, file: e.fileId, mime: files[e.fileId].mimeType })), ...(said.length ? { text: [...titles, ...said].join("\n\n") + "\n" } : {}) }, ...(png ? { png } : {}) };
+}
+
 // ---------- the PDF ----------
 // "Export as PDF" in the menu: the whole board as one SVG, its lines, shapes and texts as they are, in the colours of the
 // screen. Pictures go by name (focus-picture:<id>:<type>, Focus has their files). In the place of a picture that Focus drew
@@ -1021,7 +1069,7 @@ function darken(svg) {
   for (const name of ["fill", "stroke"]) {
     for (const el of svg.querySelectorAll(`[${name}]`)) {
       const c = el.getAttribute(name);
-      if (c === "none" || c === "transparent" || !CSS.supports("color", c) || el.closest("mask")) continue;
+      if (c === "none" || c === "transparent" || /^(currentcolor|inherit)$/i.test(c) || !CSS.supports("color", c) || el.closest("mask")) continue;
       if (!known.has(c)) known.set(c, turned(c));
       el.setAttribute(name, known.get(c));
     }
@@ -1312,7 +1360,10 @@ function refer(ids) {
 /** The panel's chat knows which items are on the board (a reference to removed ones says so). */
 function postIds() {
   idsTimer = 0;
-  if (api) post({ type: "ids", ids: live().filter((e) => !e.containerId).map((e) => e.id) });
+  if (!api) return;
+  const all = live();
+  post({ type: "ids", ids: all.filter((e) => !e.containerId).map((e) => e.id),
+    pictures: all.reduce((s, e) => s + (e.type === "image" ? e.width * e.height : 0), 0) }); // how much of the board they cover: what it takes in memory
 }
 
 /** A reference clicked in the chat: the user's own move - following ends, the view goes to those items (as board_view
@@ -1331,4 +1382,4 @@ async function show(ids) {
   });
 }
 
-const TOOLS = { get, add, link, update, remove, flow, explain, shot, view, batch };
+const TOOLS = { get, add, link, update, remove, flow, explain, shot, view, batch, hand };

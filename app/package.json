@@ -1,7 +1,7 @@
 {
   "name": "focus",
   "productName": "Focus",
-  "version": "0.1.94",
+  "version": "0.1.97",
   "private": true,
   "description": "Focus - studio for working with Claude Code",
   "author": "Focus",
@@ -22,19 +22,17 @@
     "@xterm/xterm": "^5.5.0",
     "cytoscape": "^3.30.0",
     "electron-updater": "^6.8.11",
+    "sherpa-onnx-node": "^2.0.4",
     "yauzl": "^3.4.0",
-    "yazl": "^3.3.1"
+    "yazl": "3.3.1"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
+    "@types/node": "^24.19.5",
     "@types/yauzl": "^3.4.0",
     "@types/yazl": "^3.3.1",
-    "electron": "^37.0.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "typescript": "^5.6.0"
-  },
-  "allowScripts": {
-    "electron@37.10.3": true
   },
   "build": {
     "appId": "app.focus.studio",
@@ -58,7 +56,9 @@
       "ru"
     ],
     "asarUnpack": [
-      "node_modules/@lydell/**"
+      "node_modules/@lydell/**",
+      "node_modules/sherpa-onnx-*/**",
+      "out/main/flow/*.js"
     ],
     "extraResources": [
       {
@@ -80,6 +80,10 @@
       {
         "from": "skins",
         "to": "skins"
+      },
+      {
+        "from": "plugins",
+        "to": "plugins"
       },
       {
         "from": "build-res/icon.ico",
@@ -131,7 +135,10 @@
       "identity": "-",
       "hardenedRuntime": false,
       "notarize": false,
-      "artifactName": "Focus-${version}-mac-${arch}.${ext}"
+      "artifactName": "Focus-${version}-mac-${arch}.${ext}",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Voice input: what you say becomes text on this computer."
+      }
     }
   }
 }

@@ -16,17 +16,18 @@ public sealed class PanelTools(TabContext ctx)
     }
 
     [McpServerTool(Name = "frames_set"), Description(
-        "Choose what the user sees beside the chat: one of the ready sets of frames. Sets: git (a narrow column: the branch, its " +
+        "Choose what the user sees beside the chat: one of the ready sets of frames, or your own arrangement of them. Sets: git (a narrow column: the branch, its " +
         "changes and commits), code (git and the change map), code_result (git, the map and the task's page), result (the page " +
         "alone, large), board (the shared whiteboard, large), board_result (the board and the page), map_board (the map and the " +
-        "board: to explain how code works), none (nothing). The user sets the sizes; a frame that leaves keeps its content. " +
+        "board: to explain how code works), workflow (the scheme of the tab's workflow and its run, large), workflow_result (the scheme and the page), none (nothing). An arrangement is a line, as the frames lie: | between those side by side, " +
+        "/ before those under them, brackets around a group, a number for a percent: \"git 25 | workflow / board 30\" is git and the workflow above, " +
+        "the board under both, 30% of the height; frames: git, map, board, result, workflow, youtube. Use it when the user says where each is to stand. The user sets the sizes; a frame that leaves keeps its content. " +
         "Tools that show something switch to a set with its frame by themselves (result_open, board_add, open_branch, a " +
-        "diagram). The set is common to all the AIs of the tab. A set the user has chosen themself is not changed: propose " +
-        "another in the chat first. Returns what is on the page now.")]
+        "diagram). The set is common to all the AIs of the tab. The user asks for a frame in the chat, they have no button for " +
+        "it. Returns what is on the page now.")]
     public Task<string> FramesSet(UiHub hub,
-        [Description("none, git, code, code_result, result, board, board_result or map_board.")] string set,
-        [Description("True only when the user has just said yes to this set: it then replaces their own choice.")] bool user_agreed = false) =>
-        Ask(hub, "frames", new JsonObject { ["op"] = "set", ["set"] = Id(set), ["agreed"] = user_agreed });
+        [Description("none, git, code, code_result, result, board, board_result, map_board, workflow, workflow_result, or an arrangement.")] string set) =>
+        Ask(hub, "frames", new JsonObject { ["op"] = "set", ["set"] = Id(set) });
 
     [McpServerTool(Name = "frames_get"), Description(
         "Which set of frames is on the user's page beside the chat, and who chose it.")]

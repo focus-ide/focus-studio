@@ -1,0 +1,99 @@
+/* One file in a window of the Result frame (view.js). */
+:root { color-scheme: dark; --bg: #181b20; --line: #2b3038; --text: #dfe4ec; --soft: #9aa3b0; --accent: #7fb2ff; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.45 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+#box { position: absolute; inset: 0; overflow: hidden; }
+#box > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: 0; touch-action: none; cursor: grab; }
+#box > canvas:active { cursor: grabbing; }
+.say { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; color: var(--soft); }
+.foot { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--soft); font-size: 12px; pointer-events: none; }
+.foot > * { pointer-events: auto; }
+/* the buttons come with the mouse: in several windows they would stand several times */
+.foot button { opacity: 0; transition: opacity .15s; }
+html:hover .foot button, .foot button:focus-visible { opacity: 1; }
+.foot button, .play button { height: 24px; min-width: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: rgba(20, 23, 28, .82); color: var(--soft); font: inherit; cursor: pointer; }
+.foot button:hover, .play button:hover { color: var(--text); }
+.foot button.on, .play button.on { color: var(--text); border-color: var(--accent); }
+.foot .n { padding: 3px 8px; border-radius: 6px; background: rgba(20, 23, 28, .72); font-variant-numeric: tabular-nums; pointer-events: none; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* pictures and videos: moved and scaled by the same numbers in every window */
+.zoom { position: absolute; left: 0; top: 0; transform-origin: 0 0; user-select: none; -webkit-user-drag: none; max-width: none; background: repeating-conic-gradient(#20242a 0 25%, #1b1f24 0 50%) 0 0 / 22px 22px; }
+.pan { position: absolute; inset: 0; cursor: grab; touch-action: none; }
+.pan:active { cursor: grabbing; }
+.play { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(16, 19, 23, .84); color: var(--soft);
+  font-variant-numeric: tabular-nums; }
+.play input { flex: 1 1 auto; min-width: 40px; accent-color: var(--accent); }
+.wave { position: absolute; left: 12px; right: 12px; top: 44px; bottom: 58px; }
+.wave canvas { width: 100%; height: 100%; display: block; cursor: pointer; }
+/* texts and tables */
+.text { position: absolute; inset: 0; overflow: auto; padding: 44px 0 24px; outline: 0; }
+.text pre { margin: 0; font: 12px/1.5 Consolas, "Cascadia Mono", monospace; min-width: max-content; }
+.text .l { display: flex; }
+.text .l > i { flex: 0 0 52px; padding-right: 12px; text-align: right; font-style: normal; color: #5f6875; user-select: none; }
+.text .l > span { white-space: pre; padding-right: 20px; }
+.text .l.new { background: rgba(70, 160, 100, .2); }
+.text .l.cut { background: rgba(210, 90, 90, .16); height: 3px; overflow: hidden; }
+.text article { max-width: 760px; padding: 0 22px; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.text article h1 { font-size: 22px; } .text article h2 { font-size: 18px; } .text article h3 { font-size: 15px; }
+.text article pre, .text article code { font: 12px/1.5 Consolas, monospace; background: #20242b; border-radius: 5px; }
+.text article code { padding: 1px 5px; } .text article pre { padding: 9px 12px; overflow: auto; min-width: 0; white-space: pre; }
+.text article blockquote { margin: 0; padding-left: 12px; border-left: 3px solid var(--line); color: var(--soft); }
+.text table { border-collapse: collapse; margin: 0 12px; font-size: 12.5px; }
+.text th, .text td { padding: 4px 9px; border: 1px solid var(--line); text-align: left; vertical-align: top; max-width: 420px; }
+.text th { position: sticky; top: -44px; background: #20252c; color: var(--text); }
+.text td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.text td.new { background: rgba(70, 160, 100, .24); }
+.text tr.new td { background: rgba(70, 160, 100, .2); }
+/* a model: the mouse that tells what each button does, the mark of the light, the settings */
+.mouse { position: absolute; left: 12px; bottom: 44px; width: 62px; height: 31px; transform-origin: 0 100%; transition: transform .22s; --pale: .34; --line: #c8d5e6; --by-l: #7fb6ff; --by-r: #ffc877; --by-m: #8fe0b0; }
+.mouse svg { display: block; width: 100%; height: 100%; overflow: visible; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.mouse .body, .mouse .key, .mouse .act { opacity: var(--pale); transition: opacity .5s; }
+.mouse .body { stroke: var(--line); }
+.mouse .key.turn { fill: var(--by-l); } .mouse .key.light { fill: var(--by-r); } .mouse .key.wheel { fill: var(--by-m); }
+.mouse .act.turn { stroke: var(--by-l); } .mouse .act.light { stroke: var(--by-r); } .mouse .act.move, .mouse .act.near { stroke: var(--by-m); stroke-width: 2.6; }
+.mouse .hit { stroke: none; fill: transparent; }
+/* the button that is held now, and what it does: for the one who looks */
+.mouse[data-on="turn"] .turn, .mouse[data-on="light"] .light, .mouse[data-on="move"] :is(.move, .wheel), .mouse[data-on="near"] :is(.near, .wheel) { opacity: var(--lit, .7); transition-duration: .25s; }
+.mouse:is(.fresh, :hover) { --pale: .9; --lit: 1; }
+.mouse:hover { transform: scale(1.7); }
+html:not(:hover) body:not(.hosted) .mouse { visibility: hidden; }
+.pale .mouse { --pale: .5; --lit: .9; --line: #2c3a4e; --by-l: #1d6fd6; --by-r: #b06f06; --by-m: #1f8a52; }
+.pale .mouse:is(.fresh, :hover) { --pale: 1; }
+.sun { position: absolute; left: -19px; top: -19px; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .7s; background: color-mix(in srgb, currentColor 18%, transparent); box-shadow: 0 0 30px color-mix(in srgb, currentColor 45%, transparent); }
+.sun svg { width: 23px; height: 23px; }
+.sun.on { opacity: 1; transition-duration: .15s; }
+.pale .sun { background: #26364d; box-shadow: 0 0 22px #26364d66; }
+/* what it is made of: at the side, pale until the mouse comes near */
+.facts { position: absolute; left: 21px; top: 62px; width: 178px; color: #dfe8f5; font: 12.5px/1.2 Bahnschrift, "Segoe UI", system-ui, sans-serif; opacity: .62; transition: opacity .2s; }
+.facts:hover, .facts:focus-within { opacity: 1; }
+.facts > div, .facts button { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.facts button { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.facts button span::after { content: "▾"; margin-left: 6px; opacity: .7; }
+.facts.folded button span::after { content: "▸"; }
+.facts span { opacity: .72; }
+.facts b { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.facts .free { opacity: .42; }
+.facts hr { margin: 6px 0; border: 0; border-top: 1px solid currentColor; opacity: .22; }
+.pale .facts { color: #16202e; opacity: .74; }
+.pale .facts:hover { opacity: 1; }
+.pop .mouse { left: 20px; bottom: 76px; }
+.panel { position: absolute; left: 16px; right: 16px; bottom: 14px; min-height: 48px; box-sizing: border-box; padding: 7px 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 26px; border: 1px solid #33435a; border-radius: 13px; background: rgba(11, 17, 25, .85); color: #b7c5d8;
+  font: 14px/1.2 Bahnschrift, "Segoe UI", system-ui, sans-serif; }
+.panel button { font: inherit; color: inherit; cursor: pointer; }
+.panel .seg { display: flex; border: 1px solid #44566e; border-radius: 9px; overflow: hidden; }
+.panel .seg button { height: 31px; padding: 0 13px; border: 0; background: none; }
+.panel .seg button:hover { color: #fff; }
+.panel .seg button.on { background: #dfe8f5; color: #0f1520; font-weight: 600; }
+.panel .seg button:focus-visible { outline-offset: -3px; }
+.panel .go { width: 34px; height: 31px; border: 1px solid #44566e; border-radius: 9px; background: none; font-size: 12px; }
+.panel .go.on { border-color: #dfe8f5; }
+.panel label, .panel .dots { display: flex; align-items: center; gap: 10px; }
+.panel input { appearance: none; width: 118px; height: 20px; margin: 0; background: none; cursor: pointer; }
+.panel input::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(90deg, #28323f, #e9eef6); }
+.panel input.tint::-webkit-slider-runnable-track { background: linear-gradient(90deg, #ffb066, #fff, #7fb0ff); }
+.panel input::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -5.5px; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .6); }
+.panel input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.panel .dot { width: 22px; height: 22px; padding: 0; border: 1.5px solid #56677f; border-radius: 50%; }
+.panel .dot.on { outline: 2px solid #dfe8f5; outline-offset: 2px; }
+@media (max-width: 720px) { .panel label span, .panel .dots > span { display: none; } .panel { gap: 8px 16px; } .panel input { width: 84px; } .panel .seg button { padding: 0 9px; } }
+@media (prefers-reduced-motion: reduce) { .mouse, .mouse *, .sun, .facts { transition: none !important; } }

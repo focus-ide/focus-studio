@@ -1,25 +1,23 @@
 // Files of a project for the window and the map: reading one at a revision, lists for mentions, pasted images.
 import { app, ipcMain } from "electron";
-import { execFile } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import * as G from "../git/git";
+import { runGit } from "../git/gitExe";
 import { tabOf, tabs } from "../tabs/tabs";
 
 /** Read a project file for views; refuses paths outside the project. */
 /** File text at a git revision (":" = index); path stays inside the project. */
-function readFileAtRev(project: string, file: string, rev: string): Promise<string> {
+async function readFileAtRev(project: string, file: string, rev: string): Promise<string> {
   const root = path.resolve(project);
   const rel = path.relative(root, path.resolve(root, file));
-  if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || /^-/.test(rev)) return Promise.reject(new Error("bad path"));
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || /^-/.test(rev)) throw new Error("bad path");
   const spec = `${rev === ":" ? "" : rev}:./${rel.split(path.sep).join("/")}`;
-  return new Promise((resolve, reject) =>
-    execFile("git", ["show", spec], { cwd: root, maxBuffer: 16 * 1024 * 1024, encoding: "utf8" }, (err, out) => {
-      if (!err) return resolve(out);
-      // No such file at a real revision (deleted there / not yet added): empty text, so a diff shows it all removed.
-      if (rev === ":") return reject(err);
-      execFile("git", ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`], { cwd: root }, (e2) => (e2 ? reject(err) : resolve("")));
-    }));
+  const { err, out } = await runGit<string>(["show", spec], { cwd: root, maxBuffer: 16 * 1024 * 1024, encoding: "utf8" });
+  if (!err) return out;
+  // No such file at a real revision (deleted there / not yet added): empty text, so a diff shows it all removed.
+  if (rev === ":" || (await runGit(["rev-parse", "--verify", "--quiet", `${rev}^{commit}`], { cwd: root, encoding: "utf8" })).err) throw err;
+  return "";
 }
 
 function readProjectFile(project: string, file: string): string {

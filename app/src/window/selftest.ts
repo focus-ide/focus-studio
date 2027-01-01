@@ -1,5 +1,6 @@
 // Hooks for Focus's self-test (--screenshot): the main process calls them from outside the window.
-import type { FrameKind, FrameSet } from "../tabTypes.js";
+import type { FrameKind } from "../tabTypes.js";
+import type { ReadySet } from "./frames.js";
 import { api, setWindowSkin } from "./boot.js";
 import { openSettings } from "./settings.js";
 import { contrastReport, skinList } from "./skins.js";
@@ -17,7 +18,7 @@ export function wireSelftest() {
   (window as any).__focusCards = (id: string) => pages.get(id)?.changeCards() ?? -1;
   /** Opens a frame on the active tab (the panel tool without an AI). */
   (window as any).__focusPanel = (kind: FrameKind) => current?.frames.open(kind, "focus");
-  (window as any).__focusSet = (set: FrameSet, by = "focus") => current?.frames.choose(set, by);
+  (window as any).__focusSet = (set: ReadySet, by = "focus") => current?.frames.choose(set, by);
   api.onSelftestInput((m) => void pages.get(m.tab)?.chat.fillAndSend(m.text, m.image));
   // the YouTube player (open a link, read its state).
   (window as any).__focusYt = { open: (u: string) => player.open(u), probe: () => player.probe() };

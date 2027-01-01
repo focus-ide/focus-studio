@@ -5,13 +5,14 @@ import * as path from "path";
 import { type MemberId, saveTabState, tabState } from "../chat/chatState";
 import { isWin } from "../core/env";
 import { log } from "../core/log";
-import { commonBinDirs, findExecutable } from "../core/processes";
+import { askProgram, commonBinDirs, findExecutable } from "../core/processes";
 import { loadSettings, saveSettings } from "../core/settings";
 import { memberOf } from "../tabs/tabs";
 import { geminiModels } from "./geminiProgram";
+import { grokModels } from "./grokProgram";
 import { showMember } from "./memberState";
 import { cliEnv } from "./startCommon";
-import { codexHome, subOf } from "./subscriptions";
+import { codexHome, subOf, subs } from "./subscriptions";
 import { flush, memberSend } from "./terminalInput";
 
 let codexExe: string | null | undefined, codexAsked = 0;
@@ -66,8 +67,14 @@ export function codexOwnRoots(sub?: string): string[] {
   try { return [...list.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g)].map((x) => (x[2] !== undefined ? x[2] : JSON.parse(`"${x[1]}"`) as string)); }
   catch { return []; }
 }
+/** Codex makes memories from its conversations (off unless the person turns it on). */
+export const codexOwnMemories = (sub?: string) => /^\s*memories\s*=\s*true/m.test(codexOwn("features", sub)) || /^\s*features\.memories\s*=\s*true/m.test(codexOwn("", sub));
 /** The person's own Codex config says who answers its questions: that stands. */
 const codexOwnAsks = (sub?: string) => /^\s*(approvals_reviewer|approval_policy)\s*=/m.test(codexOwn("", sub));
+
+/** For a launch that leaves the person's Codex config out: what it says of the computer itself - where the login is kept, which kind of Windows sandbox is set up. */
+export const codexOwnGround = (sub?: string): { login?: string; sandbox?: string } => ({ login: /^\s*cli_auth_credentials_store\s*=\s*["'](\w+)["']/m.exec(codexOwn("", sub))?.[1],
+  sandbox: /^\s*sandbox\s*=\s*["'](\w+)["']/m.exec(codexOwn("windows", sub))?.[1] });
 
 /** Codex only reads in a folder without git, as a tab's own is, and asks for every change: here it works in the tab's
  *  folder and the projects (workDirs) without a question; the rest of the disk and the network stay closed. On Windows it
@@ -80,18 +87,19 @@ export function codexMode(sub?: string): string[] {
     ...(codexOwnAsks(sub) ? [] : ["-c", `approvals_reviewer="${loadSettings().gptAsks ? "user" : "auto_review"}"`])];
 }
 
-/** A model an AI's program offers: slug, full name with version, effort levels, the default level, what it takes in. */
-export interface CodexModel { slug: string; name: string; efforts: string[]; def?: string; input: string[] }
+/** A model an AI's program offers: slug, full name with version, effort levels, the default level, what it takes in; runs: the id
+ *  behind an alias (Claude's "opus"). */
+export interface CodexModel { slug: string; name: string; efforts: string[]; def?: string; input: string[]; runs?: string }
 const codexModelLists = new Map<string, Promise<CodexModel[]>>();
 /** The models Codex offers under a subscription ("codex debug models"), asked once per app start. */
-function codexModels(sub?: string): Promise<CodexModel[]> {
+export function codexModels(sub?: string): Promise<CodexModel[]> {
   const known = codexModelLists.get(sub ?? "");
   if (known) return known;
   const asked = new Promise<CodexModel[]>((resolve) => {
     const exe = findCodex();
     if (!exe) { resolve([]); return; }
-    require("child_process").execFile(exe, ["debug", "models"], { env: cliEnv({ kind: "codex", sub }), encoding: "utf8", windowsHide: true, timeout: 60_000, maxBuffer: 64 << 20 },
-      (err: Error | null, out: string) => {
+    askProgram(exe, ["debug", "models"], { env: cliEnv({ kind: "codex", sub }), timeout: 60_000, maxBuffer: 64 << 20 },
+      (err, out) => {
         let list: CodexModel[] = [];
         try {
           const j = JSON.parse(out), all: any[] = Array.isArray(j) ? j : Array.isArray(j?.models) ? j.models : [];
@@ -136,12 +144,13 @@ function setModel(id: string, agent: MemberId, model: string, effort: string) {
 }
 
 export function registerModelIpc() {
-  // the model menus of the chat's strip: Codex's and Gemini's models (asked once per start), the picks kept with the tab
+  // the model menus of the chat's strip: Codex's, Gemini's and Grok's models (asked once per start), the picks kept with the tab
   ipcMain.handle("codex-models", (_e, sub?: string) => codexModels(sub && subOf("codex", String(sub)) ? String(sub) : undefined));
-  // Settings -> General: ChatGPT asks the person; own: the person's Codex config decides it instead
-  ipcMain.handle("gpt-asks-get", () => ({ on: loadSettings().gptAsks === true, own: codexOwnAsks() }));
+  // Settings -> Working with AI: ChatGPT asks the person; own: the person's Codex config decides it instead, under every subscription
+  ipcMain.handle("gpt-asks-get", () => ({ on: loadSettings().gptAsks === true, own: [undefined, ...subs().filter((x) => x.kind === "codex" && x.id).map((x) => x.id)].every((x) => codexOwnAsks(x)) }));
   ipcMain.handle("gpt-asks-set", (_e, on: boolean) => { saveSettings({ gptAsks: on === true }); log(`ChatGPT asks ${on === true ? "the person" : "its automatic reviewer"}`); });
   ipcMain.handle("gemini-models", () => geminiModels());
+  ipcMain.handle("grok-models", () => grokModels());
   ipcMain.handle("member-models", (_e, id: string) => tabState(String(id)).models ?? {});
   ipcMain.on("member-set-model", (_e, id: string, agent: string, model: string, effort: string) =>
     setModel(String(id), String(agent), String(model ?? ""), String(effort ?? "")));

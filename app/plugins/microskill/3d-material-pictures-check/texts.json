@@ -1,0 +1,10 @@
+{
+  "en": {
+    "name": "Material pictures judge",
+    "about": "is the material still there when the picture is small"
+  },
+  "ru": {
+    "name": "Судья картинок материалов",
+    "about": "узнаётся ли материал, когда картинка мала"
+  }
+}

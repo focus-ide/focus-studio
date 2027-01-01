@@ -84,6 +84,30 @@ test("the user's word comes to everyone, a name in it or not; an AI's to those i
   assert.deepEqual(due(), ["m2"]);
 });
 
+test("the first words of a new tab are news to its AIs, whatever is saved before them", () => {
+  const { postToChat } = main("chat/chatMessages"), { newsFor } = main("chat/chatReading"), { dropTabState, tabState } = main("chat/chatState");
+  addTab("first", [["m1", "claude", "John"]]);
+  assert.deepEqual(tabState("first").read, {});
+  postToChat("first", "user", "hello");
+  dropTabState("first"); // written, and read anew
+  assert.deepEqual(newsFor("first", "m1").map((x) => x.n), [1]);
+});
+
+test("what the person wrote while no AI was in the tab goes to the first that comes, not to the next", () => {
+  const { postToChat } = main("chat/chatMessages"), { chatDue, newsFor } = main("chat/chatReading");
+  const { memberAdd, memberRemove } = main("members/memberLifecycle");
+  const tab = addTab("nobody", []), last = () => tab.members.at(-1), news = () => newsFor("nobody", last().id).filter((x) => x.from === "user").map((x) => x.n);
+  postToChat("nobody", "focus", "A new workflow", { quiet: true });
+  postToChat("nobody", "user", "one draws, the other checks");
+  memberAdd("nobody", { kind: "claude" });
+  assert.deepEqual([news(), chatDue(last())], [[2], true]);
+  memberAdd("nobody", { kind: "codex" });
+  assert.deepEqual([news(), chatDue(last())], [[], false]);
+  for (const m of [...tab.members]) memberRemove("nobody", m.id);
+  memberAdd("nobody", { kind: "gemini" });
+  assert.deepEqual(news(), [], "the one that came second had it behind it");
+});
+
 test("a message is read once its Enter went to the terminal it was typed into; else it goes to the next one, once", () => {
   const { postToChat } = main("chat/chatMessages"), { newsFor } = main("chat/chatReading"), { chatNews } = main("chat/chatDelivery");
   const { flush, memberSend } = main("members/terminalInput"), { tabState } = main("chat/chatState");

@@ -18,11 +18,29 @@
 [data-light] .fam-gemini.tint-1 { --m-mark: #8c2f97; --m-line: #bd63c6; --m-base: #fef8fe; --m-glow: #f3d4f6; --m-soft: #fbeafc; --m-edge: #e3b6e7; }
 [data-light] .fam-gemini.tint-2 { --m-mark: #3f49a6; --m-line: #7a86dc; --m-base: #f8f9ff; --m-glow: #d7dbf9; --m-soft: #ebedfc; --m-edge: #b9bfee; }
 [data-light] .fam-gemini.tint-3 { --m-mark: #6b4a80; --m-line: #a384b8; --m-base: #fcfafd; --m-glow: #e6d9ee; --m-soft: #f3edf7; --m-edge: #d0bddb; }
+[data-light] .fam-grok { --m-name: #0a6577; --m-mark: #0a6577; --m-oval: #0c7f93; --m-line: #2aa9bf; --m-base: #f4fcfd; --m-glow: #c3eaf1; --m-soft: #e1f4f8; --m-edge: #9dd5df; }
+[data-light] .fam-grok.tint-1 { --m-mark: #3f6870; --m-line: #7ba6af; --m-base: #f8fbfc; --m-glow: #d8e7ea; --m-soft: #ecf3f5; --m-edge: #b7cdd2; }
+[data-light] .fam-grok.tint-2 { --m-mark: #0f5573; --m-line: #3f8cab; --m-base: #f5fafd; --m-glow: #c6dfeb; --m-soft: #e4f0f6; --m-edge: #a3c8da; }
+[data-light] .fam-grok.tint-3 { --m-mark: #14707f; --m-line: #55c3d6; --m-base: #f6fdfe; --m-glow: #d3f2f7; --m-soft: #e9f9fb; --m-edge: #afe0e8; }
+/* Grok's mark is white: dark on a light ground (an oval, a disc and the scheme's own ground are dark: there it stays white) */
+[data-light] .llm[src$="llm/grok.png"]:not(.oval .llm, .chat-waits-ai .llm, :is(.flow-copies, .flow-strip-bar, .flow-scroll, .flow-cside, .flow-case, .flow-tellcard) .llm) { filter: brightness(0) opacity(.8); }
 [data-light] .chat-msg { color: var(--text); box-shadow: 0 3px 10px color-mix(in srgb, var(--m-line, transparent) 14%, transparent); }
 [data-light] .chat-msg.from-user { border-color: #6ea6f5; background: linear-gradient(135deg, #dbe9ff, #f3f8ff); }
 [data-light] .chat-meta { color: var(--text-mute); }
 [data-light] .from-ai .chat-copy:not(.done), [data-light] .from-ai .chat-reply-btn { color: var(--text-dim); }
+[data-light] .chat-re.to-you { color: #1d5fc4; box-shadow: none; }
+[data-light] .chat-re.to-you:hover { color: #123f86; }
 [data-light] .aim { --sub-shadow: rgba(0, 0, 0, .28); }
+/* the window of the alarms: a white card, drums of light metal */
+[data-light] .alarm-pop { --al-card: color-mix(in srgb, var(--pop-bg) 40%, #fff); --al-key: var(--btn-bg); --al-edge-lit: #fff; --al-drop: rgba(40, 45, 70, .22);
+  --al-well: color-mix(in srgb, var(--accent) 12%, #dfe3ea); --al-side: color-mix(in srgb, var(--accent) 8%, #dde1e9); --al-face: #fff; --al-band: rgba(30, 40, 70, .05); --al-band-edge: rgba(30, 40, 70, .13);
+  --al-sign: var(--text-mute); --al-zero: var(--text-mute); }
+[data-light] .alarm-you { color: #1f5fbf; }
+[data-light] .alarm-bell.none { color: #6a3fd6; }
+[data-light] .alarm-drum:focus::before { background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 38%, transparent), color-mix(in srgb, var(--accent) 12%, transparent)); }
+[data-light] .alarm-pop .alarm-who button { box-shadow: none; }
+[data-light] .alarm-sw { box-shadow: inset 0 1px 2px rgba(0, 0, 0, .2); }
+[data-light] .alarm-sw::after { box-shadow: 0 1px 2px rgba(0, 0, 0, .3); }
 [data-light] .lim-bar u { box-shadow: 0 0 0 1px rgba(255, 255, 255, .7); }
 /* code on the change map */
 [data-light] .lcm-t { color: #26313d; }

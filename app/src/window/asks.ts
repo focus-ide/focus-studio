@@ -2,12 +2,22 @@
 // in the chat as a card with buttons; a click presses the program's own keys. A wait the screen does not show as a menu
 // is a plain card that opens the console.
 import type { FocusApi } from "../bridge.js";
-import type { Members } from "./members.js";
+import type { MemberInfo, MemberState } from "../tabTypes.js";
 import { familyClass } from "./members.js";
 import { whoLine } from "./llmIcons.js";
 import { t } from "./i18n.js";
 import { helperView, parseHelperAsk, parsePrompt, sameAsk, type CliPrompt, type PromptOption } from "./cliPrompt.js";
 import { h } from "./helpers.js";
+import { grokScreen, parseGrokAsk } from "../grokScreen.js";
+
+/** The AIs whose screens are read: those of the chat and the ones a workflow's run has started. */
+export interface AskPeople {
+  readonly list: MemberInfo[];
+  here(): MemberInfo[];
+  get(mid: string): MemberInfo | undefined;
+  state(mid: string): MemberState | undefined;
+  name(mid: string): string;
+}
 
 /** What an AI's program waits for: the menu read off its screen (null: a wait the screen does not show as a menu);
  *  answered: the person's click, shown until the screen moves on. */
@@ -26,8 +36,12 @@ interface AskState {
   el?: HTMLElement;
   key?: string;
   notified?: string;
+  /** What its screen told last (Grok). */
+  told?: string;
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** A program that has not drawn a key by then (ms) has not taken it. */
+const SLOWEST = 4000;
 const UP = "\x1b[A", DOWN = "\x1b[B", ESC = "\x1b", CTRL_K = "\x0b", ALT_J = "\x1bj";
 const SCAN_MS = 150;
 
@@ -42,7 +56,7 @@ export class Asks {
   onWords?: (mid: string, text: string) => void;
 
   /** screen: the bottom screen of an AI's console; open: its console slides out. */
-  constructor(private readonly id: string, private readonly api: FocusApi, private readonly members: Members,
+  constructor(private readonly id: string, private readonly api: FocusApi, private readonly members: AskPeople,
     private readonly screen: (mid: string) => string[], private readonly open: (mid: string) => void) {}
 
   dispose() { for (const s of this.asks.values()) { clearTimeout(s.timer); clearTimeout(s.hold); } this.asks.clear(); }
@@ -75,17 +89,18 @@ export class Asks {
   }
 
   private read(mid: string): CliPrompt | null {
-    // Gemini says itself when it waits; its sign-in and first run (Google's terms) are gone through in its console
+    // Gemini and Grok say themselves when they wait; its sign-in and first run (the terms) are gone through in the console
     const st = this.members.state(mid);
-    const gemini = this.members.get(mid)?.kind === "gemini";
-    if (gemini && (st?.state !== "wait" || st.byHand)) return null;
-    try { const lines = this.screen(mid); return (gemini && parseHelperAsk(lines)) || parsePrompt(lines); } catch { return null; }
+    const kind = this.members.get(mid)?.kind, gemini = kind === "gemini";
+    if ((gemini || kind === "grok") && (st?.state !== "wait" || st.byHand)) return null;
+    try { const lines = this.screen(mid); if (kind === "grok") return parseGrokAsk(lines); return (gemini && parseHelperAsk(lines)) || parsePrompt(lines); } catch { return null; }
   }
 
   /** The menu read again; the card, the list of AIs and the tab follow it. */
   scan(mid: string) {
     if (!this.members.here().some((m) => m.id === mid)) return;
     const s = this.of(mid);
+    if (this.members.get(mid)?.kind === "grok") this.tellScreen(mid, s);
     if (s.steps) return;
     const was = s.prompt?.sig ?? "";
     s.prompt = this.read(mid);
@@ -97,6 +112,14 @@ export class Asks {
     s.on = on;
     this.onDraw?.();
     this.tellWait(mid);
+  }
+
+  /** What only the screen of a Grok tells, for main. */
+  private tellScreen(mid: string, s: AskState) {
+    const now = grokScreen(this.screen(mid)), told = JSON.stringify(now);
+    if (told === s.told) return;
+    s.told = told;
+    this.api.grokScreen(this.id, mid, now);
   }
 
   /** The tab hears who waits; a new question (not one already told) goes out once as a notification. */
@@ -271,17 +294,17 @@ export class Asks {
     return now && now.sig === p.sig ? now : null;
   }
 
-  /** The cursor onto an option with the arrow keys, one key at a time, checked on the screen. */
+  /** The cursor onto an option with the arrow keys, each next one only once the screen shows what the last one did: a key
+   *  sent again to a program that is slow to draw moves past the option, and Enter takes the one beside it. */
   private async moveTo(a: string, p: CliPrompt, i: number): Promise<boolean> {
-    for (let tries = 0; tries < 3; tries++) {
-      const now = this.stillShown(a, p);
-      if (!now) return false;
-      const d = i - now.cursor;
-      if (!d) return true;
-      for (let k = 0; k < Math.abs(d); k++) { this.keys(a, d > 0 ? DOWN : UP); await sleep(45); }
-      await sleep(220);
+    for (let left = 40; left; left--) {
+      const at = this.stillShown(a, p)?.cursor;
+      if (at === undefined) return false;
+      if (at === i) return true;
+      this.keys(a, i > at ? DOWN : UP);
+      for (let ms = 0; this.stillShown(a, p)?.cursor === at; ms += 40) { if (ms > SLOWEST) return false; await sleep(40); }
     }
-    return this.stillShown(a, p)?.cursor === i;
+    return false;
   }
 
   /** Words typed into the agent's input as a paste, then Enter. */
@@ -299,20 +322,22 @@ export class Asks {
     const now = this.stillShown(a, p);
     if (!now) { this.scan(a); return; }
     s.busy = true;
+    // the option could not be reached: the person answers in the console, their words come back to them
+    const failed = () => { s.answered = undefined; this.open(a); if (text) this.onWords?.(a, text); };
     try {
       s.answered = { text: o.label + (text ? ` — ${text}` : ""), sig: p.sig, at: Date.now() };
       this.onDraw?.();
       if (o.free && !o.no && text) { // the option is a text field of the menu: go onto it and type
-        if (await this.moveTo(a, now, o.index)) { await sleep(150); await this.typeWords(a, text); }
+        if (await this.moveTo(a, now, o.index)) { await sleep(150); await this.typeWords(a, text); } else failed();
         return;
       }
       const k = o.key && this.members.get(a)?.kind === "codex" ? (o.key === "esc" ? "\x1b" : /^[a-z]$/.test(o.key) ? o.key : "") : "";
-      if (now.helper !== undefined && o.no) { if (!(await this.helperNo(a, s, now))) { s.answered = undefined; this.open(a); return; } }
+      if (now.helper !== undefined && o.no) { if (!(await this.helperNo(a, s, now))) { failed(); return; } }
       else if (now.helper !== undefined) this.keys(a, CTRL_K);
       else if (k) this.keys(a, k);
       else if (o.num !== undefined && o.num <= 9) this.keys(a, String(o.num));
       else if (await this.moveTo(a, now, o.index)) this.keys(a, "\r");
-      else return;
+      else { failed(); return; }
       if (!text) return;
       // after a no: what to do instead, as its next message - never into a menu (the words and Enter would pick in it)
       await sleep(900);

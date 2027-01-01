@@ -1,0 +1,32 @@
+{
+  "id":"fit","v":1,"env":"blender","code":"main.py","timeout":300,
+  "takes":[
+    {"role":"model","ext":[".glb",".gltf",".fbx",".blend",".obj"],"count":[1,1]},
+    {"role":"body","ext":[".glb",".gltf",".fbx",".blend",".obj"],"count":[0,1]},
+    {"role":"clip","ext":[".glb",".gltf",".fbx",".blend"],"count":[0,1]}
+  ],
+  "checks":{
+    "through":{"as":"fault","set":{
+      "depth":{"value":0.1,"unit":"%","min":0,"max":100},
+      "rim":{"value":0.25,"unit":"%","min":0,"max":10},
+      "area":{"value":0.02,"unit":"%","min":0,"max":100},
+      "refine":{"value":2,"min":0,"max":4}
+    }},
+    "stretch":{"as":"look","set":{"increase":{"value":25,"unit":"%","min":0,"max":10000}}},
+    "tear":{"as":"fault","set":{"gap":{"value":0.3,"unit":"%","min":0,"max":100}}},
+    "cross":{"as":"look","set":{"length":{"value":0.5,"unit":"%","min":0,"max":100}}}
+  },
+  "set":{
+    "poses":{"value":[]},"frames":{"value":[]},"regions":{"value":[]},
+    "rest":{"value":true},"stride":{"value":1,"min":1,"max":1000},
+    "maxFrames":{"value":48,"min":1,"max":1000},
+    "seconds":{"value":20,"unit":"s","min":0.1,"max":195},
+    "front":{"value":"+Z","of":["+Z","-Z"]},
+    "shots":{"value":true}
+  },
+  "presets":{
+    "static":{"only":["through","cross"]},
+    "cloth":{"stretch":{"increase":45}},
+    "rigid":{"stretch":{"increase":3},"tear":{"gap":0.1}}
+  }
+}

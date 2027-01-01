@@ -1,4 +1,4 @@
-// The work folder, where tabs' folders and branches' copies are made: Settings -> General, else the installer's choice, else
+// The work folder, where tabs' folders and branches' copies are made: Settings -> Projects, else the installer's choice, else
 // the default.
 import { app, dialog, ipcMain } from "electron";
 import * as fs from "fs";
@@ -36,7 +36,7 @@ function workDirFromInstaller(): string | undefined {
   return installerWorkDir;
 }
 
-/** Folder for new thin copies: Settings -> General, else the installer's choice, else the default. Existing copies stay. */
+/** Folder for new thin copies: Settings -> Projects, else the installer's choice, else the default. Existing copies stay. */
 export function workRoot(): string {
   if (process.env.FOCUS_WORK_DIR) return process.env.FOCUS_WORK_DIR;
   for (const next of [() => loadSettings().workDir, workDirFromInstaller, defaultWorkRoot]) {
@@ -54,7 +54,7 @@ export function workRoot(): string {
 }
 
 export function registerWorkFolderIpc() {
-  // Work folder for new thin copies (Settings -> General); existing copies stay where they are.
+  // Work folder for new thin copies (Settings -> Projects); existing copies stay where they are.
   ipcMain.handle("work-dir-get", () => workRoot());
   ipcMain.handle("work-dir-pick", async () => {
     const r = await dialog.showOpenDialog(win!, { title: tr("set.workDir"), defaultPath: workRoot(), properties: ["openDirectory", "createDirectory"] });

@@ -7,11 +7,12 @@ import { saveMembers } from "../chat/chatState";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
 import { afterClaudeGit } from "../git/gitFetch";
+import { holdWrite, toMain } from "../git/holdWrites";
 import { hookToServer } from "../servers/toolAddress";
-import type { Member } from "../tabs/tabs";
+import { homeOf, type Member } from "../tabs/tabs";
 import { GEMINI_SERVER } from "./geminiProgram";
-import { takeLimits } from "./limits";
-import { cut, doingOfCommand, doingOfFocusTool, setMemberState, showMember, toolRuns } from "./memberState";
+import { takeLineLimits } from "./limits";
+import { cut, doingOfCommand, doingOfFocusTool, helperRuns, setMemberState, showMember, toolRuns } from "./memberState";
 import { flush, flushLater } from "./terminalInput";
 
 /** Its state as the window shows it: waiting for the person, in a turn, done with one. */
@@ -29,6 +30,7 @@ export function geminiSignals(m: Member, d: string) {
   // an unfinished sequence at the end waits for the next chunk
   const at = s.lastIndexOf("\x1b]");
   if (at >= 0 && s.length - at < 20_000 && !/\x07|\x1b\\/.test(s.slice(at))) m.oscRest = s.slice(at);
+  else if (s.endsWith("\x1b")) m.oscRest = "\x1b"; // cut right after its first character
 }
 
 function takeState(m: Member, s: string) {
@@ -43,7 +45,7 @@ function takeState(m: Member, s: string) {
     return;
   }
   const worked = m.busy;
-  if (st === "working" && !worked) m.turnAt = m.eventAt;
+  if (st === "working" && !worked) { m.turnAt = m.eventAt; m.knows.set("", m.tab.moves ?? 0); }
   Object.assign(m, { blocked: false, byHand: undefined, ask: undefined, busy: st === "working" });
   if (st === "working") m.doing = (worked && m.doing) || [...(m.running?.values() ?? [])].pop() || { k: "think" }; // an answered question: its call goes on
   if (st === "error") log(`gemini [${m.tab.id}:${m.id}]: the turn failed (${kind || "?"})`);
@@ -131,11 +133,19 @@ export async function geminiHook(m: Member, e: string, body: string): Promise<st
   m.eventAt = Date.now();
   if (e !== "pre" && e !== "post") return "";
   const name = String(j?.toolCall?.name ?? ""), args = j?.toolCall?.args && typeof j.toolCall.args === "object" ? j.toolCall.args : {};
-  if (mine) { toolRuns(m, String(j?.toolCall?.id ?? ""), e === "pre" ? doingOfGemini(name, args) : undefined); showMember(m); }
+  const from = Date.now(), turn = m.turns, p = m.pty, file = typeof args.Path === "string" ? path.resolve(homeOf(m), args.Path) : undefined;
+  const command = typeof args.CommandLine === "string" ? `${typeof args.Cwd === "string" ? args.Cwd : homeOf(m)}\n${args.CommandLine}` : undefined;
+  if (e === "pre") {
+    const why = await holdWrite(m, name, file, mine ? "" : conv, command);
+    if (why) return JSON.stringify({ decision: "deny", reason: why });
+    if (mine && (m.turns !== turn || m.pty !== p)) return ""; // interrupted while it waited
+  } else if (mine) m.toolAt = Date.now();
+  const id = String(j?.toolCall?.id ?? ""), does = e === "pre" ? { ...doingOfGemini(name, args), ...(toMain(m.tab, file, command) ? { main: true } : {}) } : undefined;
+  if (mine) { toolRuns(m, id, does); showMember(m); } else helperRuns(m, conv, id, does);
   if (e === "post" && name === "run_command") afterClaudeGit(m.tab);
   if ((EDITS.test(name) || name === "read_file") && typeof args.Path === "string" && !(e === "post" && j?.error)) {
-    const call = { tool_name: name === "read_file" ? "Read" : name === "edit_file" ? "Edit" : "Write", tool_input: { file_path: args.Path }, cwd: m.tab.home };
-    await hookToServer(m.tab, e, call, JSON.stringify(call));
+    const call = { tool_name: name === "read_file" ? "Read" : name === "edit_file" ? "Edit" : "Write", tool_input: { file_path: args.Path }, cwd: homeOf(m) };
+    await hookToServer(m.tab, e, call, JSON.stringify(call), Date.now() - from);
   }
   return "";
 }
@@ -154,7 +164,7 @@ export function takeGeminiLine(m: Member, body: string) {
   const had = m.team ?? 0;
   m.team = (Array.isArray(j?.subagents) ? j.subagents : []).filter((x: any) => !/^(idle|done|complete|finish|stop|fail|error|cancel)/i.test(String(x?.status ?? "done"))).length;
   showMember(m);
-  if (had && !m.team) flushLater(m, 500); // a picked model waits for them
+  if (had && !m.team) { m.helperRuns = undefined; flushLater(m, 500); } // a picked model waits for them
   takeQuota(m, j?.quota);
 }
 
@@ -169,5 +179,5 @@ function takeQuota(m: Member, q: unknown) {
     const k = /week/i.test(id) || resets - now > 24 * 3600 ? "week" : "five", pct = Math.min(100, Math.max(0, (1 - b.remaining_fraction) * 100));
     if (!wins[k] || pct > wins[k]!.pct) wins[k] = { pct, resets };
   }
-  takeLimits(m, wins.five, wins.week);
+  takeLineLimits(m, wins.five, wins.week);
 }

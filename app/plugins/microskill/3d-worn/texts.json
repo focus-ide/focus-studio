@@ -1,0 +1,10 @@
+{
+  "en": {
+    "name": "Worn or not",
+    "about": "decides whether the thing needs a body and asks for it"
+  },
+  "ru": {
+    "name": "Носят ли вещь",
+    "about": "решает, нужно ли тело, и просит его"
+  }
+}

@@ -28,16 +28,32 @@ const electron = {
 };
 /** Programs the code wanted to start: each a list of the program and its arguments; none of them starts. */
 const started = [];
+const { execFile: real, fork: realFork, spawn: realSpawn } = require("node:child_process");
+let git = false, scheme = false, programs = false;
+/** The tests of moves work with real git, in their temporary folder. */
+const withGit = () => { git = true; };
+/** The tests of a scheme's sandbox and of its programs start the real process of a scheme (flow/schemeWorker.js), that of a precise tool, and node. */
+const withScheme = () => { scheme = true; };
+/** The tests of the experts start stand-ins of the AIs' programs that lie in their temporary folder, and end them as Focus does; the command for AIs outside runs in node. */
+const withPrograms = () => {
+  programs = true;
+  // those that were stopped last are still on their way out, with their folder here: it could not be deleted under them
+  require("node:test").after(async () => { for (let i = 0; i < 750 && process.getActiveResourcesInfo().includes("ProcessWrap"); i++) await new Promise((go) => setTimeout(go, 20)); });
+};
 const start = (file, args, ...rest) => {
+  if (programs && file === "taskkill") return real(file, args, ...rest);
+  if (git && path.basename(file, ".exe") === "git") return real(file, args, ...rest);
   started.push([file, ...(Array.isArray(args) ? args : [])]);
   const done = [args, ...rest].find((x) => typeof x === "function");
   if (done) setImmediate(() => done(new Error("no programs in the tests"), "", ""));
   return { on: nothing, unref: nothing, kill: nothing, stdout: { on: nothing }, stderr: { on: nothing }, stdin: { end: nothing } };
 };
 const refuse = () => { throw new Error("no programs in the tests"); };
+const fork = (file, ...rest) => (scheme && (path.basename(file) === "schemeWorker.js" || /plugins[\\/]tools[\\/]_lib[\\/]node\.js$/.test(file)) ? realFork(file, ...rest) : refuse());
+const spawn = (file, ...rest) => (((scheme || programs) && file === process.execPath) || (programs && (file.startsWith(tmp) || String(rest[0]?.[3]).startsWith(`""${tmp}`))) ? realSpawn(file, ...rest) : start(file, ...rest));
 const stands = {
   electron,
-  child_process: { execFile: start, exec: start, spawn: start, fork: refuse, execFileSync: refuse, execSync: refuse, spawnSync: refuse },
+  child_process: { execFile: start, exec: start, spawn, fork, execFileSync: refuse, execSync: refuse, spawnSync: refuse },
   "@lydell/node-pty": { spawn: refuse },
   "electron-updater": { autoUpdater: { on: nothing } },
 };
@@ -51,6 +67,9 @@ process.stdout.write = (chunk, ...rest) => (String(chunk).startsWith("[focus] ")
 /** A module of the main process: main("chat/chatState"). */
 const main = (name) => require(path.join(out, "main", name));
 
+/** The tests do not depend on how much memory this computer has left. */
+main("core/memory").freeMemory = () => 8 * 1024 ** 3;
+
 /** An open tab with AIs: [["m1", "claude", "John"], ...]. */
 function addTab(id, members) {
   const { newMember, tabs } = main("tabs/tabs");
@@ -62,4 +81,4 @@ function addTab(id, members) {
   return tab;
 }
 
-module.exports = { addTab, main, out, started, tmp };
+module.exports = { addTab, main, out, started, tmp, withGit, withPrograms, withScheme };

@@ -3,7 +3,7 @@ import { ipcMain } from "electron";
 import { boardEdits, boardNote } from "../board/board";
 import { isBusy } from "../members/memberState";
 import { flush } from "../members/terminalInput";
-import { type Member, memberOf } from "../tabs/tabs";
+import { aiOf, type Member, memberOf } from "../tabs/tabs";
 import { messageLine, wakes } from "./chatAddressing";
 import { noteHeard } from "./chatMessages";
 import { newsFor, markRead, missedNote, toldUpTo, unreadBy } from "./chatReading";
@@ -14,7 +14,7 @@ export const screenAsks = new Map<string, Set<MemberId>>();
 /** The person's new word in the chat goes into a WORKING AI at once, with whatever else waits for it (one go, order
  *  kept), and so does Focus's word that the tab's folder moved: both CLIs take typed input mid-turn and hand it to the
  *  model at its next step. (flush never types into a menu or question waiting for the person.) */
-export const steersNow = (m: Member) => newsFor(m.tab.id, m.id).some((x) => (x.from === "user" && wakes(x, m.id)) || x.now);
+export const steersNow = (m: Member) => (m.worker ? !!m.worker.talk?.now() : newsFor(m.tab.id, m.id).some((x) => (x.from === "user" && wakes(x, m.id)) || x.now));
 
 /** What is typed into an AI's terminal: everything that came meanwhile in ONE go, the user's messages first. Claude gets
  *  a single line naming them (their text comes with chat_history, the authors set by Focus, not as typed text; a short
@@ -22,6 +22,7 @@ export const steersNow = (m: Member) => newsFor(m.tab.id, m.id).some((x) => (x.f
  *  the terminal the text was put into; only then it counts as read, else all of it still waits. */
 export function takeNews(m: Member): { text: string; over: (sent: boolean) => void } | undefined {
   const id = m.tab.id, sep = m.kind === "claude" ? " | " : "\n"; // Claude's notice stays one line
+  if (m.worker) return m.worker.talk?.take();
   if (tabState(id).paused?.[m.id]) return undefined;
   const chat = takeChat(m), back = missedNote(id, m.id);
   // what it missed while disconnected rides along as a line, or goes alone when nothing new came
@@ -74,10 +75,10 @@ function takeChat(m: Member): { text: string; told: () => void } | undefined {
 function framesNote(m: Member): string {
   const f = m.tab.frames;
   if (!f) return "";
-  const by = f.locked ? ", chosen by the user themself: leave it" : f.by === m.id || f.by === "focus" || f.by === "user" ? "" : `, chosen by ${nameOf(m.tab.id, f.by)}`;
-  const now = `set "${f.set}": ${f.frames.join(", ") || "empty"}${by}`;
+  const by = f.by === m.id || f.by === "focus" || f.by === "user" ? "" : `, chosen by ${nameOf(m.tab.id, f.by)}`;
+  const now = `${f.own ? `your own arrangement, "${f.own}"` : `set "${f.set}": ${f.frames.join(", ") || "empty"}`}${by}`;
   const told = (m.tab.framesTold ??= new Map()), was = told.get(m.id);
-  if (was === now || (was === undefined && f.set === "none" && !f.locked)) return "";
+  if (was === now || (was === undefined && f.set === "none")) return "";
   told.set(m.id, now);
   return `Frames now: ${now}.`;
 }
@@ -115,14 +116,12 @@ export const withNews = (id: string, agent: MemberId, answer: string) => {
 };
 
 export function registerDeliveryIpc() {
-  // the "New in chat" line of the board's and result's answers (the server's ChatNews asks for it)
-  ipcMain.handle("chat-news", (_e, id: string, agent?: string) => chatNews(String(id), String(agent ?? "")));
   // which AIs show a menu for the person on their screens: nothing is typed into them; once answered, news goes on
   ipcMain.on("members-waiting", (_e, id: string, who: unknown) => {
     id = String(id);
-    const now = new Set((Array.isArray(who) ? who : []).map(String).filter((a) => memberOf(id, a)));
+    const now = new Set((Array.isArray(who) ? who : []).map(String).filter((a) => aiOf(id, a)));
     const was = screenAsks.get(id);
     if (now.size) screenAsks.set(id, now); else screenAsks.delete(id);
-    for (const a of was ?? []) { const m = now.has(a) ? undefined : memberOf(id, a); if (m) flush(m); }
+    for (const a of was ?? []) { const m = now.has(a) ? undefined : aiOf(id, a); if (m) flush(m); }
   });
 }

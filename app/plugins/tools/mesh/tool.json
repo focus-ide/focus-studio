@@ -1,0 +1,53 @@
+{
+  "id": "mesh", "v": 1, "env": "blender", "code": "main.py", "timeout": 300,
+  "takes": [
+    { "role": "model", "ext": [".glb", ".gltf", ".fbx", ".obj", ".stl", ".blend"], "count": [1, 1] },
+    { "role": "body", "ext": [".glb", ".gltf", ".fbx", ".obj", ".stl", ".blend"], "count": [0, 1] },
+    { "role": "skeleton", "ext": [".glb", ".gltf", ".fbx"], "count": [0, 1] }
+  ],
+  "checks": {
+    "holes": { "as": "fault", "set": { "opening": { "value": 25, "unit": "%", "min": 0, "max": 100000 } } },
+    "seams": { "as": "look", "set": { "gap": { "value": 0.1, "unit": "%", "min": 0, "max": 10 } } },
+    "flipped": { "as": "fault", "set": { "unsure": { "value": 20, "unit": "%", "min": 0, "max": 100 } } },
+    "normals": { "as": "fault" },
+    "winding": { "as": "fault" },
+    "manifold": { "as": "fault" },
+    "degenerate": { "as": "fault" },
+    "zfight": { "as": "fault", "set": {
+      "distance": { "value": 30, "unit": "m", "min": 0.01, "max": 100000 },
+      "near": { "value": 0.1, "unit": "m", "min": 0.0001, "max": 1000 },
+      "bits": { "value": 24, "min": 8, "max": 32 },
+      "steps": { "value": 2, "min": 0, "max": 1000 },
+      "angle": { "value": 10, "unit": "°", "min": 0, "max": 45 },
+      "least": { "value": 0.1, "unit": "%", "min": 0, "max": 100 } } },
+    "crossing": { "as": "fact", "set": { "least": { "value": 1, "unit": "%", "min": 0, "max": 1000 } } },
+    "selfcross": { "as": "fault", "set": { "least": { "value": 0.5, "unit": "%", "min": 0, "max": 1000 } } },
+    "loose": { "as": "fault", "set": {
+      "crumb": { "value": 0.3, "unit": "%", "min": 0, "max": 100 },
+      "gap": { "value": 10, "unit": "%", "min": 0, "max": 1000 },
+      "near": { "value": 10, "unit": "%", "min": 0, "max": 1000 },
+      "alone": { "value": 15, "unit": "%", "min": 0, "max": 100 } } },
+    "weights": { "as": "fault", "set": {
+      "most": { "value": 4, "min": 1, "max": 64 },
+      "sum": { "value": 1, "unit": "%", "min": 0, "max": 100 } } },
+    "far": { "as": "look", "set": { "far": { "value": 35, "unit": "%", "min": 0, "max": 1000 }, "weight": { "value": 0.1, "min": 0, "max": 1 } } },
+    "bones": { "as": "fault" },
+    "budget": { "on": false, "as": "fault", "set": {
+      "tris": { "value": 0, "min": 0, "max": 100000000 },
+      "materials": { "value": 0, "min": 0, "max": 1000 },
+      "bones": { "value": 0, "min": 0, "max": 10000 } } }
+  },
+  "set": {
+    "allow": { "value": [] },
+    "joints": { "value": [] },
+    "skip": { "value": ["(?i)lod_?0*[1-9][0-9]*$"] },
+    "shots": { "value": true },
+    "rays": { "value": 32, "min": 8, "max": 256 },
+    "picture": { "value": 1120, "unit": "px", "min": 256, "max": 4096 }
+  },
+  "presets": {
+    "closed": { "holes": { "opening": 100000 }, "seams": "fault" },
+    "print": { "holes": { "opening": 100000 }, "seams": "fault", "crossing": "fault", "zfight": false, "weights": false, "far": false, "bones": false, "normals": false },
+    "far": { "zfight": { "distance": 200 }, "loose": { "crumb": 1 } }
+  }
+}

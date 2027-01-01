@@ -1,0 +1,6 @@
+{ "id": "tech-review", "v": 1, "microskills": ["advise", "code-review"],
+  "members": [
+    { "kind": "claude", "model": "strongest", "effort": "xhigh" },
+    { "kind": "codex", "model": "strongest", "effort": "xhigh" },
+    { "kind": "gemini", "model": "strongest", "effort": "high" }
+  ] }

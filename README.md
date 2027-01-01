@@ -15,8 +15,8 @@ One chat, one board, one folder, and you see everything they do.
 
 </div>
 
-Focus runs Claude, ChatGPT and Gemini as their real command-line programs, [Claude Code](https://claude.com/claude-code), [Codex](https://openai.com/codex) and
-[Antigravity CLI](https://antigravity.google/), under your own accounts. Settle as many of them in a tab as the job needs. Each has a name, they share a chat and a folder, and what they make opens beside the talk.
+Focus runs Claude, ChatGPT, Gemini and Grok as their real command-line programs, [Claude Code](https://claude.com/claude-code), [Codex](https://openai.com/codex),
+[Antigravity CLI](https://antigravity.google/) and [Grok Build](https://docs.grok.com/build/overview), under your own accounts. Settle as many of them in a tab as the job needs. Each has a name, they share a chat and a folder, and what they make opens beside the talk.
 
 <table>
 <tr>
@@ -47,6 +47,7 @@ A page, a game, a scene or a chart opens in the window, at phone size or full wi
 
 ## Also inside
 
+- **Workflow.** A scheme of the work: who does what and in which order, who looks it over, where you decide. The AIs go through it step by step, side by side where they can.
 - **Branches.** Each tab can open a branch in its own copy of the project, so five tasks go on at once.
 - **Git.** Stage, commit, push, open pull requests on GitHub and Bitbucket, review someone else's branch on the map.
 - **Limits.** How much of each account is spent. Close to the limit the crew pauses, and goes on when it renews.
@@ -56,8 +57,8 @@ A page, a game, a scene or a chart opens in the window, at phone size or full wi
 
 ## What you need
 
-- Windows 10 or 11. A macOS build can be made from the sources, but it does not update itself.
-- At least one of Claude Code, Codex and Antigravity CLI, installed and signed in with your own account.
+- Windows 10 or 11, or a Mac with macOS 13 or later: an [early version](https://focusstudio.dev/start#on-a-mac) that does not update itself.
+- At least one of Claude Code, Codex, Antigravity CLI and Grok Build, installed and signed in with your own account.
 - git is optional: branches, versions and the git panel need it, the rest works without it.
 
 Guide for your AI:
@@ -68,7 +69,7 @@ Read https://focusstudio.dev/llms.txt and show me how to work in Focus
 
 ## Build from source
 
-You also need [Node.js](https://nodejs.org/) with npm and the [.NET 9 SDK](https://dotnet.microsoft.com/download).
+You also need [Node.js](https://nodejs.org/) with npm and the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
 Run it from the sources:
 

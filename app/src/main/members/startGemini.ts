@@ -3,20 +3,20 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import type { IPty } from "@lydell/node-pty";
-import { tabState } from "../chat/chatState";
 import { win } from "../core/appState";
+import { lookAtClock } from "../core/asleep";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
 import { statusPort } from "../servers/toolAddress";
 import { tabTrusted } from "../tabs/tabFolders";
-import type { Member } from "../tabs/tabs";
+import { homeOf, type Member } from "../tabs/tabs";
 import { rulesFor } from "./agentRules";
-import { findGemini, GEMINI_SERVER, geminiOwn, NO_EFFORT } from "./geminiProgram";
+import { findGemini, GEMINI_SERVER, geminiOwn } from "./geminiProgram";
 import { geminiSignals, geminiState } from "./geminiState";
 import { conversationOf, quietExit, stopMember, toMember } from "./memberLifecycle";
 import { screenMoved, showMember } from "./memberState";
 import { noteProgram } from "./programs";
-import { cannotStart, cliEnv, workDirs } from "./startCommon";
+import { cannotStart, cliEnv, frozenOf, GUARDED, startPick, workDirs } from "./startCommon";
 import { flush } from "./terminalInput";
 
 /** A rule file longer than this is cut by the CLI. */
@@ -47,12 +47,10 @@ function writePlugin(m: Member, rules: string): string {
   return m.tmpDir;
 }
 
-/** Folders of a project that stay the person's to allow, as in the CLI's own rules for a workspace. */
-const GUARDED = [".git", ".agents", ".claude", ".codex", ".gemini", ".vscode"];
-/** Settings of this launch (never saved): besides the tab's folder it works in the projects' folders and the work folder, and
+/** Settings of this launch (never saved): besides the tab's folder it works in those of workDirs, and
  *  Focus's own tools go without a question. How it asks beyond that is the person's own mode; their rules go along. */
 function launchSettings(m: Member): object {
-  const own = geminiOwn(), dirs = workDirs(), trusted = tabTrusted(m.tab.home) ? [m.tab.home] : [];
+  const own = geminiOwn(), dirs = workDirs(m), trusted = tabTrusted(m.tab.home) ? [homeOf(m)] : [], frozen = frozenOf(m);
   return {
     // Context, model and limits come from the status line's JSON; its own line stays empty.
     statusLine: post(m, "line", 5),
@@ -63,9 +61,10 @@ function launchSettings(m: Member): object {
     showFeedbackSurvey: false,
     ...(trusted.length ? { trustedWorkspaces: [...new Set([...own.trusted, ...trusted])] } : {}),
     permissions: {
-      allow: [...new Set([...own.allow, `mcp(${GEMINI_SERVER}/*)`, ...dirs.flatMap((d) => [`read_file(${d})`, `write_file(${d})`])])],
-      ask: [...new Set([...own.ask, ...dirs.flatMap((d) => GUARDED.map((g) => `write_file(${path.join(d, g)})`))])],
-      deny: own.deny,
+      allow: [...new Set([...own.allow, `mcp(${GEMINI_SERVER}/*)`, ...dirs.flatMap((d) => [`read_file(${d})`, `write_file(${d})`]),
+        ...(m.worker?.allow ?? []).map((x) => (x === "web" ? "read_url(*)" : `command(${x})`))])],
+      ask: [...new Set([...own.ask, ...dirs.flatMap((d) => GUARDED.map((g) => `write_file(${path.join(d, g)})`)), ...(m.worker && !m.worker.home ? [`write_file(${path.join(m.tab.home, ".duo")})`] : [])])],
+      deny: [...own.deny, ...(frozen ? [`write_file(${frozen})`] : [])],
     },
   };
 }
@@ -73,12 +72,12 @@ function launchSettings(m: Member): object {
 export function startGemini(m: Member, keep: boolean) {
   const tab = m.tab, exe = findGemini();
   if (!exe) { cannotStart(m, tr("main.noGemini"), true); return; }
-  const { resume, goesOn } = conversationOf(m, keep), pick = tabState(tab.id).models?.[m.id];
+  const { resume, goesOn } = conversationOf(m, keep), pick = startPick(m);
   m.switchTo = undefined;
   const args = [
     "--no-server", "--settings", JSON.stringify(launchSettings(m)), "--add-dir", writePlugin(m, rulesFor(m, goesOn)),
     // the model the person picked for it: flags of this launch only
-    ...(pick ? ["--model", pick.model, ...(pick.effort === NO_EFFORT ? [] : ["--effort", pick.effort])] : []),
+    ...(pick.model ? ["--model", pick.model] : []), ...(pick.effort ? ["--effort", pick.effort] : []),
     ...(resume ? ["--conversation", resume] : []),
   ];
   const env = cliEnv(m);
@@ -87,7 +86,7 @@ export function startGemini(m: Member, keep: boolean) {
   const pty = require("@lydell/node-pty") as typeof import("@lydell/node-pty");
   log(`gemini [${tab.id}:${m.id}]: ${exe} ${resume ? `resume ${resume}` : "new"}`);
   let p: IPty;
-  try { p = pty.spawn(exe, args, { name: "xterm-256color", cols: m.cols, rows: m.rows, cwd: tab.home, env }); }
+  try { p = pty.spawn(exe, args, { name: "xterm-256color", cols: m.cols, rows: m.rows, cwd: homeOf(m), env }); }
   catch (e) { cannotStart(m, String(e instanceof Error ? e.message : e)); return; }
   Object.assign(m, { pty: p, up: false, busy: false, blocked: false, byHand: undefined, ask: undefined, oscRest: undefined, started: Date.now(), eventAt: 0 });
   noteProgram(m, exe);
@@ -97,7 +96,7 @@ export function startGemini(m: Member, keep: boolean) {
     toMember(m, d);
     if (m.pty !== p) return;
     screenMoved(m);
-    if (d.includes("\x1b]") || m.oscRest) geminiSignals(m, d);
+    if (d.includes("\x1b]") || d.endsWith("\x1b") || m.oscRest) geminiSignals(m, d);
   });
   p.onExit(({ exitCode }) => {
     log(`gemini [${tab.id}:${m.id}] exited (${exitCode})`);
@@ -107,6 +106,7 @@ export function startGemini(m: Member, keep: boolean) {
   });
   m.poll = setInterval(() => {
     if (m.pty !== p) return;
+    lookAtClock();
     // its spinner moves all the time it works: silent for long, it does not (a lost end of a turn)
     if (m.busy && !m.blocked && Date.now() - (m.outAt ?? 0) > 120_000) { m.busy = false; geminiState(m); }
     flush(m);

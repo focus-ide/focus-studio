@@ -7,9 +7,13 @@ import * as path from "path";
 import { fileURLToPath } from "url";
 import { type MemberId, saveTabState, tabState } from "../chat/chatState";
 import { win } from "../core/appState";
+import { inFolder, projectKey } from "../core/folders";
+import { viewRoots } from "../core/paths";
 import { tabFolderOf, relToTab, homesRoot } from "../tabs/tabFolders";
 import { tabs } from "../tabs/tabs";
+import { keepModelThumb, modelThumb } from "./modelThumbs";
 import { closeCopy, loadInCopy, logInCopy, readyCopy, sizeCopy } from "./resultCopies";
+import { LOOK, MOST_WINDOWS, type ResultWindow, sendFile, serveWindows, type WindowAsk, windowOf, WINDOWS_AT } from "./resultWindows";
 
 export type Device = "phone" | "phone-land" | "desktop";
 export const DEVICES: Record<Device, { w: number; h: number; mobile: boolean }> = {
@@ -43,14 +47,19 @@ export interface PageCopy {
 export interface TabResult {
   /** The opened page: a local file served from its task folder (root), or a local dev server's address. */
   file?: string; root?: string; url?: string;
+  /** Several pages and files in windows side by side, instead of one page. */
+  windows?: ResultWindow[];
+  /** Files shown by themselves outside of the frame, those of one viewer together, by their numbers in the address. */
+  looks: ResultWindow[][];
   device: Device;
   server?: http.Server; port?: number;
-  watch?: fs.FSWatcher; timer?: NodeJS.Timeout;
-  /** Files of the task folder the page asked for (its HTML, modules, models, data, also missing ones), by fileKey: only
-   *  their changes reload it. */
+  /** Its server, from the moment it begins to start: whoever asks meanwhile waits for the same one. */
+  serving?: Promise<number>;
+  watch: { dir: string; deep: boolean; w: fs.FSWatcher }[]; timer?: NodeJS.Timeout;
+  /** Files the page asked for (its HTML, modules, models, data, also missing ones), by projectKey: only their changes reload it. */
   served: Set<string>;
-  /** Changed files waiting for the quiet second after the last write (a burst of writes is one reload). */
-  changed: Set<string>;
+  /** Changed files waiting for the quiet second after the last write (a burst of writes is one reload), as they are named to the user. */
+  changed: Map<string, string>;
   copies: Map<MemberId, PageCopy>;
   /** An agent's own size for its copy (result_device); unset: the shared one (the user's pane's). */
   own: Map<MemberId, Device>;
@@ -66,12 +75,14 @@ function resultOf(id: string): TabResult {
   let r = tabResults.get(id);
   if (!r) {
     tabResults.set(id, (r = {
-      device: tabState(id).result?.device ?? "phone", served: new Set(), changed: new Set(), copies: new Map(), own: new Map(),
+      device: tabState(id).result?.device ?? "phone", looks: [], watch: [], served: new Set(), changed: new Map(), copies: new Map(), own: new Map(),
       pins: new Map(), parts: new Map(), cleanN: 0, shots: new Map(), lastShot: new Map(), shotN: 0,
     }));
   }
   return r;
 }
+/** So many folders are watched for one result. */
+const WATCHED = 40;
 export const COPY_PAUSE = 60_000, COPY_CLOSE = 10 * 60_000, COPY_LOG_MAX = 300, RELOAD_QUIET = 1000;
 export const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript",
@@ -80,13 +91,9 @@ export const MIME: Record<string, string> = {
   ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".ktx2": "image/ktx2",
   ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".wasm": "application/wasm", ".mp3": "audio/mpeg",
   ".ogg": "audio/ogg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".mp4": "video/mp4", ".webm": "video/webm",
-  ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf",
+  ".mov": "video/mp4", ".m4v": "video/mp4", ".mkv": "video/x-matroska", ".flac": "audio/flac", ".opus": "audio/ogg", ".md": "text/plain; charset=utf-8", ".csv": "text/plain; charset=utf-8",
+  ".bmp": "image/bmp", ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf",
 };
-/** A task-folder file as the server and the watcher both name it: forward slashes, no leading slash (any case on Windows). */
-function fileKey(rel: string): string {
-  const k = rel.split(/[\\/]+/).filter((s) => s && s !== ".").join("/");
-  return process.platform === "win32" ? k.toLowerCase() : k;
-}
 /** Files of a task folder no page gets: git's, Focus's, the AI programs' own, secrets of the environment. */
 const PRIVATE_FILES = /(^|[\\/])(\.git|\.duo|\.claude|\.codex|\.ssh|\.env[^\\/]*)([\\/]|$)/i;
 /** A few files for a line: "a.js, b.css and 3 more". */
@@ -97,39 +104,108 @@ export function fewFiles(files: string[]): string {
 /** The tab's own little web server for its result: the task folder over http (modules, fetch of models and data work,
  *  as they do not from file:), on this computer only, a port per tab (so each tab's page has its own storage). */
 function serveResult(id: string, r: TabResult): Promise<number> {
-  if (r.server && r.port) return Promise.resolve(r.port);
-  return new Promise((resolve, reject) => {
+  return r.serving ??= new Promise((resolve, reject) => {
     const srv = http.createServer((req, res) => {
       const cur = tabResults.get(id), root = cur?.root;
       let rel = "";
       try { rel = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname); } catch { /* a bad address: 404 */ }
       let file = root ? path.resolve(root, "." + rel) : "";
       const host = String(req.headers.host ?? "").toLowerCase(), hidden = !!root && PRIVATE_FILES.test(path.relative(root, file));
-      if (!cur || !root || !rel || hidden || ![`127.0.0.1:${r.port}`, `localhost:${r.port}`].includes(host) ||
-        (file !== root && !file.startsWith(root + path.sep)) || (req.method !== "GET" && req.method !== "HEAD")) {
-        res.writeHead(404).end();
-        return;
-      }
-      try { if (fs.statSync(file).isDirectory()) file = path.join(file, "index.html"); } catch { /* missing: 404 below */ }
-      cur.served.add(fileKey(path.relative(root, file))); // its changes reload the page (a missing one too: once it appears)
-      fs.stat(file, (err, st) => {
+      if (!cur || !rel || ![`127.0.0.1:${r.port}`, `localhost:${r.port}`].includes(host) || (req.method !== "GET" && req.method !== "HEAD")) { res.writeHead(404).end(); return; }
+      const send = (f: string) => fs.stat(f, (err, st) => {
         if (err || !st.isFile()) {
           // a missing file is the page's error too: its copies hear of it in result_console
           for (const c of tabResults.get(id)?.copies.values() ?? []) logInCopy(c, `error: 404 not found: ${rel}`);
           res.writeHead(404, { "Content-Type": "text/plain" }).end("not found");
           return;
         }
-        res.writeHead(200, { "Content-Type": MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream",
-          "Content-Length": st.size, "Cache-Control": "no-store" });
-        if (req.method === "HEAD") res.end(); else fs.createReadStream(file).on("error", () => res.destroy()).pipe(res);
+        sendFile(req, res, f, MIME[path.extname(f).toLowerCase()] ?? "application/octet-stream", st.size);
       });
+      const look = LOOK.exec(rel), one = look && cur.looks[Number(look[1])];
+      if (look) {
+        if (one) serveWindows(one, WINDOWS_AT + look[2], res, { send, taken: () => undefined, hidden: PRIVATE_FILES, viewsDir: viewRoots().at(-1)! }); else res.writeHead(404).end();
+        return;
+      }
+      if (cur.windows && rel.startsWith(WINDOWS_AT)) {
+        serveWindows(cur.windows, rel, res, { send, taken: (f, page) => { cur.served.add(projectKey(f)); if (!page) watchDir(id, cur, path.dirname(f), false); }, hidden: PRIVATE_FILES, viewsDir: viewRoots().at(-1)! });
+        return;
+      }
+      if (!root || hidden || !inFolder(root, file)) { res.writeHead(404).end(); return; }
+      try { if (fs.statSync(file).isDirectory()) file = path.join(file, "index.html"); } catch { /* missing: 404 below */ }
+      cur.served.add(projectKey(file)); // its changes reload the page (a missing one too: once it appears)
+      send(file);
     });
-    srv.on("error", reject);
-    srv.listen(0, "127.0.0.1", () => { r.server = srv; r.port = (srv.address() as net.AddressInfo).port; resolve(r.port); });
+    srv.on("error", (e) => { if (!r.port) r.serving = undefined; reject(e); });
+    srv.listen(0, "127.0.0.1", () => {
+      if (tabResults.get(id) !== r) { srv.close(); reject(new Error("the tab is closed")); return; }
+      r.server = srv;
+      resolve((r.port = (srv.address() as net.AddressInfo).port));
+    });
   });
 }
 
-const resultInfo = (r: TabResult) => ({ url: r.url, file: r.file, device: r.device });
+const resultInfo = (r: TabResult) => ({ url: r.url, file: r.file, device: r.device, ...(r.windows ? { windows: r.windows.map((w) => w.label) } : {}) });
+
+/** Everyone sees what is open now: the user's pane, and the AIs' copies when it is another page or theirs was asked for (by). */
+async function shown(id: string, r: TabResult, was: string | undefined, by?: MemberId, clean = false): Promise<string> {
+  const fresh = r.url !== was;
+  saveTabState(id);
+  win?.webContents.send("result", id, resultInfo(r));
+  for (const [agent, c] of r.copies) {
+    sizeCopy(c, r.own.get(agent) ?? r.device);
+    if (agent === by && clean) continue; // made anew below
+    if (fresh || agent === by) { r.pins.get(agent)?.clear(); loadInCopy(c, r.url!, `--- opened ${r.url} ---`); }
+  }
+  if (!by) return "";
+  const c = await readyCopy(id, by, undefined, clean);
+  return typeof c === "string" ? "" : ` (yours: ${sizeName(c.device)}${clean ? ", with empty storage of its own" : ""})`;
+}
+
+/** A path as the AIs give it: absolute, relative to the tab's folder, or as the project names it. */
+function placeOf(id: string, t: string): string {
+  if (/^file:/i.test(t)) { try { t = fileURLToPath(t); } catch { /* as a path */ } }
+  const here = tabs.get(id)?.project ?? "", own = tabFolderOf(id) ?? homesRoot(), file = path.resolve(own, t);
+  return !fs.existsSync(file) && here && fs.existsSync(path.resolve(here, t)) ? path.resolve(here, t) : file;
+}
+/** The task folder a file is served from: the project's or the tab's own, the nearer one when one lies in the other (the page may sit deeper, in dist/ or build/). */
+const taskRoot = (id: string, file: string) => [tabs.get(id)?.project, tabFolderOf(id)].filter((d): d is string => !!d && inFolder(d, file)).sort((a, b) => b.length - a.length)[0];
+/** A file for a window of its own. The pictures of a model's surface come along from the folders of the task and from beside the model. */
+function shownBy(id: string, a: WindowAsk): ResultWindow | string {
+  const file = placeOf(id, a.path), skins = a.skins?.map((f) => placeOf(id, f)).filter((f) => taskRoot(id, f) || inFolder(path.dirname(file), f));
+  return windowOf({ ...a, skins }, file, taskRoot(id, file));
+}
+
+let windowsNo = 0;
+/** Opens pages and files in windows side by side. A string that begins with "No": why not. */
+export async function openWindows(id: string, asked: WindowAsk[], by?: MemberId): Promise<string> {
+  const list = asked.filter((a) => a.path.trim()).map((a) => { const p = a.path.trim().replace(/^["']|["']$/g, ""); return shownBy(id, { path: p, label: a.label.trim(), skins: a.skins }); });
+  if (!list.length || list.length > MOST_WINDOWS) return `Not opened: give 1 to ${MOST_WINDOWS} files.`;
+  const wrong = list.filter((w) => typeof w === "string");
+  if (wrong.length) return `Not opened. ${wrong.join(" ")}`;
+  const r = resultOf(id), was = r.url, port = await serveResult(id, r), windows = list as ResultWindow[];
+  // a window without words over it is called by its file, with the folder when there are several of that name
+  const base = (w: ResultWindow) => path.basename(w.path) || w.path;
+  for (const w of windows) w.label ||= windows.filter((x) => base(x) === base(w)).length > 1 && w.root ? `${path.basename(path.dirname(w.path))}/${base(w)}` : base(w);
+  unwatchResult(r);
+  Object.assign(r, { file: undefined, root: undefined, windows, device: "desktop", served: new Set(), url: `http://127.0.0.1:${port}${WINDOWS_AT}?${++windowsNo}` });
+  for (const w of windows) if (w.root) watchDir(id, r, w.kind === "page" ? w.root : path.dirname(w.path), w.kind === "page");
+  tabState(id).result = { target: "", device: r.device, windows: windows.map(({ path: p, label, skins }) => ({ path: p, label, ...(skins ? { skins } : {}) })) };
+  const mine = await shown(id, r, was, by);
+  return `Opened ${windows.length} window(s) in the Result pane: ${windows.map((w, i) => `${i + 1} "${w.label}"`).join(", ")}. The mouse, the wheel and the keys go to all of them at once; your own copy shows ` +
+    `them too${mine}. Look with result_shot / result_frames.`;
+}
+
+/** The address of a page that shows one of these files at a time (models, a clip, a sound, a text, a table); "": they cannot be shown so. One of several that is gone keeps its place, the page says so. */
+export async function lookAt(id: string, asked: WindowAsk[]): Promise<string> {
+  const all: ResultWindow[] = [];
+  for (const a of asked) {
+    const file = placeOf(id, a.path), w = shownBy(id, { ...a, label: a.label || path.basename(file) });
+    if (typeof w !== "string") all.push(w); else if (asked.length > 1) all.push({ path: file, label: "", kind: "model", root: path.dirname(file), rel: path.basename(file) });
+  }
+  if (!all.some((w) => fs.existsSync(w.path)) || all.some((w) => w.kind === "page" || w.kind === "url")) return "";
+  const key = (l: ResultWindow[]) => JSON.stringify(l.map((w) => [w.path, w.skins])), r = resultOf(id), port = await serveResult(id, r), has = r.looks.findIndex((x) => key(x) === key(all));
+  return `http://127.0.0.1:${port}/__look/${has < 0 ? r.looks.push(all) - 1 : has}/view.html?n=0`;
+}
 
 /** Opens a page in the result for everyone: the user's pane and every AI's copy. A file (absolute, or relative to
  *  the tab's folder; a folder means its index.html) or a local dev server's address. The same page again reloads only the
@@ -143,69 +219,54 @@ export async function openResult(id: string, target: string, device?: Device, by
   if (/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(t)) {
     if (/^https:|^http:\/\/\[/i.test(t)) return "The user's frame shows plain http pages of 127.0.0.1 or localhost only: serve the page there and give that address.";
     unwatchResult(r);
-    Object.assign(r, { file: undefined, root: undefined, url: t });
+    Object.assign(r, { file: undefined, root: undefined, windows: undefined, url: t });
   } else {
-    if (/^file:/i.test(t)) { try { t = fileURLToPath(t); } catch { /* as a path */ } }
-    const here = tabs.get(id)?.project ?? "", own = tabFolderOf(id) ?? homesRoot();
-    let file = path.resolve(own, t);
-    if (!fs.existsSync(file) && here && fs.existsSync(path.resolve(here, t))) file = path.resolve(here, t); // as the project names it
+    let file = placeOf(id, t);
     try { if (fs.statSync(file).isDirectory()) file = path.join(file, "index.html"); } catch { /* checked below */ }
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return `No such file: ${file}`;
-    if (!/\.html?$/i.test(file)) return `Not a web page (.html): ${file}`;
-    // the task folder is served: the project's or the tab's own (the page may sit deeper, in dist/ or build/)
-    const root = [here, own].find((d) => d && file.startsWith(d + path.sep)) ?? path.dirname(file);
+    if (!/\.html?$/i.test(file)) return `Not a web page (.html): ${file}. A model, a picture, a video, a sound, a text or a table is shown by result_windows.`;
+    const root = taskRoot(id, file) ?? path.dirname(file);
     const port = await serveResult(id, r);
     const rel = path.relative(root, file).split(path.sep).map(encodeURIComponent).join("/");
-    Object.assign(r, { file, root, url: `http://127.0.0.1:${port}/${rel}` });
+    Object.assign(r, { file, root, windows: undefined, url: `http://127.0.0.1:${port}/${rel}` });
     if (r.url !== was) r.served = new Set();
-    r.served.add(fileKey(path.relative(root, file)));
-    watchResult(id, r);
+    r.served.add(projectKey(file));
+    unwatchResult(r);
+    watchDir(id, r, root, true);
   }
-  const fresh = r.url !== was;
-  const st = tabState(id);
-  st.result = { target: r.file ?? r.url!, device: r.device };
-  saveTabState(id);
-  win?.webContents.send("result", id, resultInfo(r));
-  for (const [agent, c] of r.copies) {
-    sizeCopy(c, r.own.get(agent) ?? r.device);
-    if (agent === by && clean) continue; // made anew below
-    if (fresh || agent === by) { r.pins.get(agent)?.clear(); loadInCopy(c, r.url!, `--- opened ${r.url} ---`); }
-  }
-  let mine = "";
-  if (by) {
-    const c = await readyCopy(id, by, undefined, clean);
-    if (typeof c !== "string") mine = ` (yours: ${sizeName(c.device)}${clean ? ", with empty storage of its own" : ""})`;
-  }
+  tabState(id).result = { target: r.file ?? r.url!, device: r.device };
+  const mine = await shown(id, r, was, by, clean);
   return `Opened ${r.file ? relToTab(id, r.file) : r.url} (${sizeName(r.device)}) in the Result pane for the user; your ` +
     `own copy shows it too${mine}. Look at it with result_shot / result_frames.`;
 }
 
 /** Changes of the files the page loaded reload it - once, a second after the last write; other files (reports, drafts,
- *  temp files) and dot-folders (.duo, .git, .drafts) never do. */
-function watchResult(id: string, r: TabResult) {
-  unwatchResult(r);
-  if (!r.root) return;
+ *  temp files) and dot-folders (.duo, .git, .drafts) never do. deep: with all that lies below, as a page takes its files from there;
+ *  a file that is no page has only the folders it took something from, its own may be one where everything lies. */
+function watchDir(id: string, r: TabResult, root: string, deep: boolean) {
+  if (r.watch.length >= WATCHED || r.watch.some((x) => x.deep === deep && projectKey(x.dir) === projectKey(root))) return;
   try {
-    r.watch = fs.watch(r.root, { recursive: true }, (_ev, name) => {
+    const w = fs.watch(root, { recursive: deep }, (_ev, name) => {
       const rel = String(name ?? "").split(/[\\/]+/).filter(Boolean).join("/");
       if (!rel || /(^|\/)(\.[^/]*|node_modules)(\/|$)/.test(rel)) return;
-      if (!r.served.has(fileKey(rel))) return; // not part of the page
-      r.changed.add(rel);
+      const key = projectKey(path.join(root, rel));
+      if (!r.served.has(key)) return; // not part of the page
+      if (!r.changed.has(key)) r.changed.set(key, rel);
       clearTimeout(r.timer);
       r.timer = setTimeout(() => {
-        const files = [...r.changed];
+        const files = [...r.changed.values()];
         r.changed.clear();
         reloadResult(id, files);
       }, RELOAD_QUIET);
     });
-    r.watch.on("error", () => unwatchResult(r));
+    w.on("error", () => { try { w.close(); } catch { /* closed */ } });
+    r.watch.push({ dir: root, deep, w });
   } catch { /* no watching: the reload button and result_reload still work */ }
 }
 function unwatchResult(r: TabResult) {
   clearTimeout(r.timer);
   r.changed.clear();
-  try { r.watch?.close(); } catch { /* closed */ }
-  r.watch = undefined;
+  for (const { w } of r.watch.splice(0)) try { w.close(); } catch { /* closed */ }
 }
 
 /** A new version of the page: the user's pane (unless "Auto" is off: it shows a badge) and the unpinned copies reload. */
@@ -244,9 +305,20 @@ export function stopResult(id: string) {
 export function registerResultIpc() {
   ipcMain.handle("result-state", async (_e, id: string) => {
     const r = resultOf(String(id)), saved = tabState(String(id)).result;
-    if (!r.url && saved?.target && tabs.has(String(id))) await openResult(String(id), saved.target, saved.device).catch(() => undefined);
+    if (!r.url && saved && tabs.has(String(id))) await (saved.windows ? openWindows(String(id), saved.windows) : saved.target ? openResult(String(id), saved.target, saved.device) : undefined)?.catch(() => undefined);
     return resultInfo(r);
   });
+  const asked = (w: WindowAsk): WindowAsk => ({ path: String(w?.path ?? ""), label: String(w?.label ?? ""), ...(Array.isArray(w?.skins) ? { skins: w.skins.map(String) } : {}) });
+  // files the user asked to see (the Workflow frame): "" or why not
+  ipcMain.handle("result-windows", async (_e, id: string, list: WindowAsk[]) => {
+    if (!tabs.has(String(id)) || !Array.isArray(list)) return "";
+    const said = await openWindows(String(id), list.map(asked));
+    return said.startsWith("Not opened") ? said : "";
+  });
+  ipcMain.handle("result-look", (_e, id: string, list: WindowAsk[]) => (tabs.has(String(id)) && Array.isArray(list)
+    ? lookAt(String(id), list.map(asked)).catch(() => "") : ""));
+  ipcMain.handle("model-thumb", (_e, file: string, skins: string[], cut?: boolean) => modelThumb(String(file ?? ""), (Array.isArray(skins) ? skins : []).map(String), !!cut));
+  ipcMain.handle("model-thumb-keep", (_e, file: string, skins: string[], bytes: Uint8Array, facts: unknown, cut?: boolean) => keepModelThumb(String(file ?? ""), (Array.isArray(skins) ? skins : []).map(String), bytes, facts, !!cut));
   ipcMain.on("result-device", (_e, id: string, device: string) => {
     const d = deviceOf(device);
     if (!d || !tabs.has(String(id))) return;

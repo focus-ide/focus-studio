@@ -18,9 +18,7 @@ const hostName = (x: Host) => (x === "github" ? "GitHub" : "Bitbucket");
 /** The accounts for pull requests: a row each, the one being edited or added as a form. */
 export async function accountsPage(api: SettingsApi, body: HTMLElement, editId?: string | "new") {
   body.replaceChildren();
-  body.appendChild(h("h2", "", t("acc.title")));
-  body.appendChild(h("p", "dlg-note",
-    t("acc.note")));
+  body.append(h("h2", "", t("acc.title")), h("p", "dlg-note", t("acc.note")), h("p", "dlg-note set-fine", t("acc.fine")));
   const list = await api.accountsList();
   const box = h("div", "acc-list");
   const back = () => void accountsPage(api, body);

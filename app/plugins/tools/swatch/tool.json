@@ -1,0 +1,26 @@
+{
+  "id": "swatch", "v": 1, "env": "blender", "makes": true, "code": "main.py", "timeout": 900,
+  "takes": [
+    { "role": "picture", "ext": [".png", ".jpg", ".jpeg"], "count": [1, 20] },
+    { "role": "list", "ext": [".json"], "count": [0, 2] },
+    { "role": "seen", "ext": [".json"], "count": [0, 1] },
+    { "role": "sketch", "ext": [".png", ".jpg", ".jpeg"], "count": [0, 1] },
+    { "role": "model", "ext": [".glb", ".gltf", ".fbx", ".blend"], "count": [0, 1] }
+  ],
+  "checks": {
+    "missing": { "as": "fault" },
+    "fine": { "as": "fault", "set": { "least": { "value": 4, "unit": "px", "min": 1, "max": 50 } } },
+    "flat": { "as": "look", "set": { "least": { "value": 35, "unit": "%", "min": 0, "max": 100 } } },
+    "dots": { "as": "look", "set": { "most": { "value": 50, "unit": "%", "min": 0, "max": 100 } } },
+    "grid": { "as": "look", "set": { "most": { "value": 22, "unit": "%", "min": 0, "max": 100 } } },
+    "count": { "as": "look", "set": { "off": { "value": 35, "unit": "%", "min": 0, "max": 1000 } } },
+    "light": { "as": "look", "set": { "most": { "value": 20, "unit": "%", "min": 0, "max": 1000 } } },
+    "seam": { "as": "look", "set": { "most": { "value": 60, "unit": "%", "min": 0, "max": 1000 } } }
+  },
+  "set": {
+    "size": { "value": 2048, "unit": "px", "min": 64, "max": 8192 },
+    "wide": { "value": 100, "unit": "mm", "min": 0.1, "max": 100000 },
+    "density": { "value": 0, "min": 0, "max": 1000 },
+    "eye": { "value": 0, "min": 0, "max": 1000 }
+  }
+}

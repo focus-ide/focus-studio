@@ -18,10 +18,3 @@
 .elsewhere-bar { display: none; flex: none; margin: 6px 8px 0; padding: 6px 10px; border-radius: var(--card-radius); font-size: 12px; line-height: 1.4;
   color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--term-bg)); border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); }
 .elsewhere-bar.show { display: block; }
-/* what a jump set aside in git stash (Take / Discard / ×): a line above the messages */
-.jump-bar { display: none; flex: none; align-items: center; gap: 8px; margin: 6px 8px 0; padding: 6px 10px; border-radius: var(--card-radius);
-  font-size: 12px; line-height: 1.4; color: var(--text); background: color-mix(in srgb, var(--accent) 14%, var(--term-bg));
-  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
-.jump-bar.show { display: flex; }
-.jump-bar .jump-text { flex: 1; min-width: 0; }
-.jump-bar .gp-btn:disabled { opacity: .5; cursor: default; }

@@ -1,0 +1,41 @@
+{
+  "id": "bake", "v": 1, "env": "blender", "makes": true, "code": "main.py", "timeout": 2400,
+  "takes": [
+    { "role": "model", "ext": [".glb", ".gltf", ".fbx", ".blend"], "count": [1, 1] },
+    { "role": "high", "ext": [".blend", ".glb", ".gltf", ".fbx", ".obj"], "count": [1, 8] },
+    { "role": "plan", "ext": [".json"], "count": [0, 1] }
+  ],
+  "checks": {
+    "uv": { "as": "fault" },
+    "edges": { "as": "fault", "set": {
+      "angle": { "value": 30, "unit": "°", "min": 1, "max": 180 },
+      "least": { "value": 1, "unit": "%", "min": 0, "max": 100 }
+    } },
+    "missed": { "as": "fault", "set": { "least": { "value": 0.2, "unit": "%", "min": 0, "max": 100 } } },
+    "turned": { "as": "fault", "set": { "least": { "value": 5, "unit": "%", "min": 0, "max": 100 } } },
+    "relief": { "as": "look", "set": {
+      "angle": { "value": 25, "unit": "°", "min": 1, "max": 180 },
+      "least": { "value": 2, "unit": "%", "min": 0, "max": 100 }
+    } },
+    "apart": { "as": "look", "set": { "far": { "value": 2, "unit": "%", "min": 0, "max": 100 } } },
+    "partners": { "as": "look" },
+    "plan": { "as": "look" }
+  },
+  "set": {
+    "size": { "value": 2048, "unit": "px", "min": 64, "max": 8192 },
+    "padding": { "value": 16, "unit": "px", "min": 0, "max": 128 },
+    "maps": { "value": ["normal", "ao", "curvature", "parts"], "of": ["normal", "ao", "curvature", "parts"] },
+    "atlas": { "value": "one", "of": ["one", "material"] },
+    "pairs": { "value": "auto", "of": ["auto", "names", "all"] },
+    "rays": { "value": "mixed", "of": ["mixed", "averaged", "straight"] },
+    "reach": { "value": 0, "unit": "%", "min": 0, "max": 50 },
+    "green": { "value": "up", "of": ["up", "down"] },
+    "bits": { "value": "8", "of": ["8", "16"] },
+    "edge": { "value": 2, "unit": "%", "min": 0.05, "max": 20 },
+    "shots": { "value": true }
+  },
+  "presets": {
+    "unreal": { "green": "down" },
+    "draft": { "size": 512, "padding": 8 }
+  }
+}

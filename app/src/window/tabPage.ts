@@ -1,25 +1,31 @@
 // A tab: its page (the chat with its AIs on one half, the frames the AIs open on the other) and its card in the tab bar.
 // It owns the parts and passes the news between them; its server and the AIs' requests are in tabServer.ts and
 // tabRequests.ts.
-import type { ChatMsg, JumpError, SavedTab } from "../bridge.js";
+import type { BranchWay, ChatMsg, JumpError, SavedTab } from "../bridge.js";
+import type { FlowShot } from "../flowTypes.js";
 import type { FrameKind, MemberInfo, MemberState, TabInfo } from "../tabTypes.js";
-import { AsideBar } from "./asideBar.js";
+import { Alarms } from "./alarms.js";
+import { WayBar } from "./wayBar.js";
 import { Asks } from "./asks.js";
 import { api, cfg, setWindowSkin, tabStrip } from "./boot.js";
 import { cacheGet, cachePut } from "./cache.js";
 import { ChatPane } from "./chatPane.js";
 import { Consoles } from "./consoles.js";
+import { Consults } from "./consults.js";
 import { BoardFrame } from "./boardFrame.js";
 import { earlierTabMenu, type EarlierTab } from "./earlierTabs.js";
+import type { ExportPage } from "./exportWindow.js";
 import { ResultFrame } from "./resultFrame.js";
 import { confirmYesNo, showError } from "./confirmDialogs.js";
 import { FilesPanel } from "./filesPanel.js";
+import { FlowFrame } from "./flow/flowFrame.js";
 import { Frames } from "./frames.js";
 import { h, samePath, words } from "./helpers.js";
 import { t } from "./i18n.js";
 import { whoLine } from "./llmIcons.js";
 import { addLoader } from "./loading.js";
 import { MapFrame, type AnyGraph } from "./mapFrame.js";
+import { setMarkHost } from "./marking.js";
 import { Members, fullName } from "./members.js";
 import { tabHost } from "./plusMenu.js";
 import { VerdictCard, toVerdict } from "./reviewVerdict.js";
@@ -34,6 +40,8 @@ import { font, player, saveSoon } from "./windowState.js";
 /** Where a closed tab's unsent message is kept. */
 export const draftKey = (home: string) => `draft.${home.toLowerCase()}`;
 /** The programs' question whether to trust a folder, not any talk with the word in it. */
+/** The signs of an export's end on the tab's card. */
+const MOVED = { ok: "✓", err: "!" };
 const TRUST_ASK = /\b(do you|one you|I) trust\b|\btrust (the|this) (files|contents|folder|directory|project)\b/i;
 
 export class TabPage {
@@ -48,7 +56,8 @@ export class TabPage {
   /** That other branch as the server's git tick saw it ("HEAD" = detached); undefined = the folder is on the tab's branch. */
   private elsewhere?: string;
   /** Above the chat: what a jump set aside in git stash (Take / Discard). */
-  readonly asideBar = new AsideBar(this);
+  /** Over the top of the chat: a branch on its way. */
+  private readonly wayBar: WayBar;
   /** The connection to the tab's server and what the AIs ask for by it. */
   private readonly server = new TabServer(this);
   readonly requests = new TabRequests(this);
@@ -56,12 +65,31 @@ export class TabPage {
   private ready = { console: false, ws: false, sent: false };
   /** The AIs' state icon on the tab label: working / waiting for you / finished. */
   readonly stateEl = h("span", "cl");
+  /** How far its export is: the card fills, the percents stand where the cross is (which comes under the mouse). */
+  private readonly movedEl = h("span", "moved");
+  /** Its page for its export (exportWindow.ts). */
+  readonly exporting: ExportPage = {
+    root: this.root,
+    hold: (on) => { this.frames.root.inert = on; this.coverVideo(); if (!on && current === this) this.chat.focus(); },
+    mark: (what) => {
+      const seen = typeof what === "string" && current === this && document.hasFocus();
+      const said = what === undefined || seen ? "" : typeof what === "number" ? `${what}%` : MOVED[what];
+      if (said) this.tabEl.dataset.moved = this.movedEl.dataset.moved = said; else delete this.tabEl.dataset.moved;
+      this.tabEl.style.setProperty("--moved", String(typeof what === "number" ? what / 100 : 1));
+      this.tabEl.classList.toggle("moved-err", what === "err" && !seen);
+      if (typeof what !== "number") tabStrip.refresh(); // (the list of the tabs without room tells of its end)
+    },
+    busy: () => this.atWork().length > 0,
+  };
   /** An AI finished while the tab was not looked at. */
   private done = false;
   private called = ""; // the AI that has called the person here, until they come
   /** Loading rings of the parts until each is up: git panel, map. */
   private loaded = { files: () => {}, map: () => {} };
   readonly members: Members;
+  readonly alarms: Alarms;
+  /** What its AIs asked the experts. */
+  readonly consults: Consults;
   readonly consoles: Consoles;
   private readonly asks: Asks;
   readonly chat: ChatPane;
@@ -70,6 +98,7 @@ export class TabPage {
   readonly files: FilesPanel;
   readonly board: BoardFrame;
   readonly result: ResultFrame;
+  readonly flow: FlowFrame;
   /** The YouTube frame of this tab (the video itself is one for the window). */
   readonly video: HTMLElement;
   /** A review's verdict above the git panel's parts (review_verdict). */
@@ -105,11 +134,23 @@ export class TabPage {
 
     // the AIs: their list above the chat, their consoles at the chat's edge, their questions as cards in the chat
     this.members = new Members(id, api);
+    this.alarms = new Alarms(id, api, this.members);
+    this.members.root.append(this.alarms.bell);
+    this.consults = new Consults(id, this.root, this.members);
     this.consoles = new Consoles(id, this.root, api, font);
-    this.asks = new Asks(id, api, this.members, (mid) => this.consoles.screen(mid), (mid) => this.consoles.open(mid));
+    this.flow = new FlowFrame(id, info.home, this.root, api);
+    const all = () => this.everyone();
+    this.asks = new Asks(id, api, {
+      get list() { return all(); }, here: () => all().filter((m) => !m.gone), get: (mid) => all().find((m) => m.id === mid),
+      state: (mid) => this.members.state(mid) ?? this.flow.state(mid), name: (mid) => this.nameOf(mid),
+    }, (mid) => this.consoles.screen(mid), (mid) => this.consoles.open(mid));
     this.board = new BoardFrame(id, api);
     this.result = new ResultFrame(id, this.root, api);
-    this.chat = new ChatPane(id, this.root, api, this.members, this.asks, this.board, [this.members.root, this.elsewhereEl, this.asideBar.root]);
+    setMarkHost(this.root, { id, api, desks: () => this.flow.desks() });
+    this.wayBar = new WayBar(id, { stop: (key) => api.wayStop(id, key), cancel: () => api.wayCancel(id) });
+    const over = h("div", "way-over");
+    over.append(this.wayBar.root);
+    this.chat = new ChatPane(id, this.root, api, this.members, this.asks, this.alarms, this.board, [this.members.root, this.elsewhereEl, over]);
     this.wireAis();
 
     // the frames
@@ -117,7 +158,7 @@ export class TabPage {
     this.files = new FilesPanel(id, api);
     this.video = player.frame();
     this.frames = new Frames(this.chat.root, this.consoles.root,
-      { map: this.map.root, git: this.files.root, youtube: this.video, board: this.board.root, result: this.result.root },
+      { map: this.map.root, git: this.files.root, youtube: this.video, board: this.board.root, result: this.result.root, workflow: this.flow.root },
       (layout) => api.tabSetLayout(id, layout));
     this.wireFrames();
     this.root.append(this.frames.root);
@@ -138,6 +179,17 @@ export class TabPage {
 
   /** The AIs' list, consoles, questions and chat work together. */
   private wireAis() {
+    this.flow.onConsole = (mid) => this.consoles.toggle(mid);
+    this.flow.question = (mid) => (this.asks.waiting(mid) ? this.asks.question(mid) ?? "" : undefined);
+    this.flow.onChange = (fresh) => {
+      this.drawState();
+      this.members.setFlow(this.flow.accounts);
+      if (!fresh) return;
+      this.frames.open("workflow", "focus"); // the answer is given there
+      this.callAttention(t("flow.waitNotify", { name: fresh.name, title: this.title }), fresh.what);
+    };
+    this.root.addEventListener("show-result", () => this.frames.open("result", "user")); // files of the workflow opened there by a click
+    this.chat.flowAis = () => this.flow.workers;
     this.members.waits = (mid) => this.asks.waiting(mid);
     this.members.asked = (mid) => this.chat.asking().includes(mid);
     this.members.question = (mid) => this.asks.question(mid) ?? this.chat.question(mid);
@@ -145,16 +197,24 @@ export class TabPage {
     this.members.onConsole = (mid) => this.consoles.toggle(mid);
     this.members.onChange = () => { this.chat.drawTyping(); this.drawState(); };
     this.members.setLimits(limits);
-    this.consoles.onChange = (mid) => { this.frames.setConsole(!!mid, this.consoles.width); this.members.setOpen(mid); if (!mid && current === this) this.chat.focus(); };
-    this.consoles.onScreen = (mid) => { this.asks.scanSoon(mid); this.members.alive(mid); };
+    this.members.advice = (mid) => this.consults.waits(mid)?.expert.name;
+    this.members.advised = (mid) => this.consults.has(mid);
+    this.members.onAdvice = (mid) => this.consults.openOf(mid);
+    this.consults.onChange = () => { this.members.redraw(); this.flow.consultsChanged(); this.drawState(); };
+    this.flow.experts.talks = this.consults;
+    this.chat.onConsult = (no) => this.consults.open(no);
+    this.alarms.onChange = () => this.chat.alarmsChanged();
+    this.alarms.onClosed = () => { if (current === this) this.chat.focus(); };
+    this.consoles.onChange = (mid) => { this.frames.setConsole(!!mid, this.consoles.width); this.members.setOpen(mid); this.flow.setConsole(mid); if (!mid && current === this) this.chat.focus(); };
+    this.consoles.onScreen = (mid) => { this.asks.scanSoon(mid); if (this.members.get(mid)) this.members.alive(mid); };
     // a question about trust at an AI's start that did not become a card is answered in its console; the keyboard stays
     // where the person types
     this.consoles.onTrust = (mid) => window.setTimeout(() => {
       if (!this.closed && !this.asks.waiting(mid) && TRUST_ASK.test(this.consoles.screen(mid).join(" ").replace(/\s+/g, " "))) this.consoles.open(mid, false);
     }, 1500);
     this.asks.onDraw = () => { this.chat.drawTyping(); this.members.redraw(); };
-    this.asks.onWait = (_who, fresh) => { this.drawState(); if (fresh) this.needsPerson(fresh.mid, fresh.text); };
-    this.asks.onWords = (mid, text) => this.chat.insert(`${this.members.name(mid)}, ${text}`); // back to the person, to send
+    this.asks.onWait = (_who, fresh) => { this.drawState(); this.flow.tellAsks(); if (fresh) this.needsPerson(fresh.mid, fresh.text); };
+    this.asks.onWords = (mid, text) => this.chat.insert(`${this.nameOf(mid)}, ${text}`); // back to the person, to send
     this.chat.onChange = saveSoon;
     this.chat.onAsked = (m) => { this.drawState(); this.members.redraw(); if (m) this.needsPerson(m.from, m.text); };
     // a command goes to that AI's console, and the console comes out: many of them show something there
@@ -175,7 +235,7 @@ export class TabPage {
       else if (current === this) player.show(on ? this.video : null);
     };
     this.frames.setProject(!!this.info.repo);
-    this.frames.onChange = (now) => { api.tabFrames(this.info.id, now); this.requests.unseen.clear(); drawSwap(); };
+    this.frames.onChange = (now) => { api.tabFrames(this.info.id, now); drawSwap(); };
     this.frames.onMoved = () => this.coverVideo();
     this.chat.onHeight = (px) => { this.frames.inputHeight = px; };
     this.consoles.onMoved = () => this.coverVideo();
@@ -204,7 +264,8 @@ export class TabPage {
     x.setAttribute("aria-label", t("tab.close"));
     x.innerHTML = '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1.8 1.8l6.4 6.4M8.2 1.8 1.8 8.2"/></svg>';
     // marks: .mark = this tab's kind (worktree / review / starting), .new = new changes; drawn by CSS from the tab's classes
-    this.tabEl.append(this.stateEl, h("span", "mark"), this.tkEl, this.nameEl, h("span", "new"), this.topicEl, x);
+    const light = ["say", "say line"].map((c) => { const s = h("span", c); s.append(h("i")); return s; }); // drawn by CSS while an AI has something to say
+    this.tabEl.append(...light, this.stateEl, h("span", "mark"), this.tkEl, this.nameEl, h("span", "new"), this.topicEl, x, h("i", "moved-fill"), this.movedEl);
     tabStrip.add(this.tabEl);
     this.tabEl.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
@@ -231,14 +292,27 @@ export class TabPage {
 
   // ---------- the AIs ----------
 
+  /** The AIs of the chat and those of the workflow's run: their consoles and questions are kept alike. */
+  private everyone(): MemberInfo[] { return [...this.members.list, ...this.flow.workers]; }
+  private nameOf(mid: string) { const m = this.everyone().find((x) => x.id === mid); return m ? fullName(m) + (m.home ? ` (${m.home})` : "") : mid; }
+
+  /** The tab's workflow as main has it now; front: an AI opened it or started its run. */
+  setFlow(shot: FlowShot | undefined, front: boolean) {
+    this.flow.set(shot);
+    this.asks.left();
+    if (this.started) this.consoles.sync(this.everyone(), true);
+    if (front) this.frames.open("workflow", "focus");
+  }
   setMembers(list: MemberInfo[]) {
     this.info.members = list;
     this.members.set(list);
+    this.alarms.membersChanged();
     this.board.setMembers(list);
     this.asks.left();
-    if (this.started) this.consoles.sync(list, true);
+    if (this.started) this.consoles.sync(this.everyone(), true);
   }
   setMember(mid: string, st: MemberState) {
+    if (/^w\d/.test(mid)) { this.flow.setState(mid, st); this.asks.scan(mid); this.flow.tellAsks(); return; } // of the workflow
     const was = this.members.state(mid)?.state; // none: the first word about it, nothing finished just now
     if (st.state === "done" && was !== undefined && was !== "done" && current !== this) this.done = true;
     if (st.state === "busy") this.done = false;
@@ -262,13 +336,13 @@ export class TabPage {
   /** The state the tab shows: an AI waits for the person (a question in its console or in the chat), someone works, or
    *  something was finished while the tab was not looked at. */
   state(): "" | "busy" | "wait" | "done" {
-    if (this.called || this.waiting().length) return "wait";
-    if (this.members.here().some((m) => this.members.busy(m.id))) return "busy";
+    if (this.called || this.waiting().length || this.flow.waits.length) return "wait";
+    if (this.flow.busy || this.members.here().some((m) => this.members.busy(m.id)) || this.consults.going) return "busy";
     return this.done ? "done" : "";
   }
   private waiting(): string[] {
     const asking = this.chat.asking();
-    return this.members.here().map((m) => m.id).filter((mid) => this.asks.waiting(mid) || asking.includes(mid));
+    return this.everyone().filter((m) => !m.gone).map((m) => m.id).filter((mid) => this.asks.waiting(mid) || asking.includes(mid));
   }
   private drawState() {
     const state = this.state();
@@ -276,14 +350,15 @@ export class TabPage {
     if (state) this.tabEl.dataset.cl = state; else delete this.tabEl.dataset.cl; // the tab's lower bar takes the state color
     this.stateEl.title = state === "wait"
       ? [...(this.called ? [t("chat.callsYou", { who: this.members.name(this.called) })] : []),
-        ...this.waiting().map((mid) => t("chat.waitsYou", { who: this.members.name(mid) }))].join("\n")
-      : state ? t("cl." + state) : "";
+        ...this.flow.waits.map((square) => t("flow.waitsAt", { square })), ...this.waiting().map((mid) => t("chat.waitsYou", { who: this.nameOf(mid) }))].join("\n")
+      : state ? [t("cl." + state), ...(state === "busy" ? this.members.here().flatMap((m) => { const c = this.consults.waits(m.id); return c ? [t("cl.advice", { who: fullName(m), expert: c.expert.name })] : []; }) : [])].join("\n") : "";
     stateSummary();
   }
   /** An AI cannot go on without the person: the video pauses; with the window not in focus a system notification. */
-  private needsPerson(mid: string, text: string) {
+  private needsPerson(mid: string, text: string) { this.callAttention(t("chat.waitNotify", { who: this.nameOf(mid), title: this.title }), text); }
+  private callAttention(title: string, text: string) {
     player.pause();
-    if (!document.hasFocus()) api.notify(this.info.id, t("chat.waitNotify", { who: this.members.name(mid), title: this.title }), text, false);
+    if (!document.hasFocus()) api.notify(this.info.id, title, text, false);
   }
   /** call_user: an AI calls the person, at their word. The chat keeps the line; unless they look at this very tab, it is
    *  marked until they come and a notification stays on the screen. */
@@ -313,7 +388,7 @@ export class TabPage {
   private started = false;
   start() {
     this.started = true;
-    this.consoles.sync(this.info.members, true); // main starts their programs once the tab is ready
+    this.consoles.sync(this.everyone(), true); // main starts their programs once the tab is ready
     if (this.info.starting) { this.tabEl.classList.add("starting"); return; }
     this.up();
     this.consoles.redraw(); // up from the start: the tab was open before this page, its AIs run
@@ -383,7 +458,7 @@ export class TabPage {
       : i.repo ? t("tab.tipProject", { path: i.project }) : t("tab.tipHome", { path: i.home });
     if (this.elsewhereEl.textContent) this.tabEl.title += "\n" + this.elsewhereEl.textContent;
     this.tabEl.classList.toggle("thin", i.thin);
-    this.files.setJumpEnabled(i.thin && !this.jumping);
+    this.files.setJumpEnabled(i.thin);
   }
 
   /** The server's git tick: a branch tab's folder is on another branch ("HEAD" = detached; undefined = in order). The
@@ -400,18 +475,22 @@ export class TabPage {
     void this.files.refresh(); // its parts follow (a hidden tab's panel too)
   }
 
-  private jumping = false;
   /** The Jump button: this tab's branch goes to the project's main folder; its AIs work on. */
   private async jump() {
-    if (!this.info.thin || this.jumping) return;
+    const way = this.ownWay();
+    if (!this.info.thin || (way && way.step !== "wait")) return; // (one that waits is asked for anew)
     const r = await api.jumpTab(this.info.id).catch((e): JumpError => ({ message: words(e) }));
     if (r) void showError(r.message, r.details);
   }
-  /** Focus about this tab's jump: "run" while it moves, "" once over (an error says why it did not happen). */
-  jumpState(state: string, error: JumpError | null) {
-    this.jumping = state === "run";
-    this.describe();
-    if (error) void showError(error.message, error.details);
+  private readonly ways = new Map<number, BranchWay>(); // branches on their way that this tab has to do with
+  private ownWay() { return [...this.ways.values()].find((w) => w.tab === this.info.id); }
+  /** The chat and the git panel show one: the tab's own first. */
+  branchWay(way: BranchWay, over: "" | "done" | "not") {
+    if (over) this.ways.delete(way.id); else this.ways.set(way.id, way);
+    const now = this.ownWay() ?? [...this.ways.values()][0];
+    for (const bar of [this.wayBar, this.files.wayBar]) if (now) bar.set(now); else bar.over(over === "done");
+    this.files.setMoving(!!now && now.step !== "wait" && (now.tab === this.info.id || !this.info.thin)); // (another branch's copy stays as it is)
+    if (over) void this.files.refresh(); // git was not asked while it went on
   }
 
   /** The tab's own menu at (x, y): its look and its folder's actions (export, rename, folder…). */
@@ -454,7 +533,8 @@ export class TabPage {
     this.files.setShown(sees("git"));
     this.map.setShown(sees("map"));
     this.result.setShown(sees("result"));
-    if (sees("board")) this.board.wake();
+    this.flow.setShown(sees("workflow"));
+    this.board.setShown(sees("board"));
   }
 
   /** fade: the page comes in over the previous one (tabs of different skins); leaving: stays under it meanwhile. */
@@ -468,8 +548,9 @@ export class TabPage {
       setTimeout(() => this.root.classList.remove("leaving"), 220);
     }
     this.seen();
+    if (!on) this.alarms.close();
     if (on) {
-      requestAnimationFrame(() => { this.consoles.refit(true); this.chat.focus(); });
+      requestAnimationFrame(() => { this.consoles.refit(true); if (this.exporting.window) this.exporting.window.focus(); else this.chat.focus(); });
       api.setTitle(`${this.title} — ${this.info.project}`);
       api.tabShown(this.info.id);
     }
@@ -478,24 +559,28 @@ export class TabPage {
   /** The tab came to the front: what was finished in it is seen, the video lies over its frame. */
   looked() {
     this.done = false;
+    if (this.exporting.window && !this.exporting.window.writing) this.exporting.mark();
     this.came();
     this.drawState();
     player.show(this.frames.has("youtube") ? this.video : null);
     this.coverVideo();
   }
-  /** The console that is out covers the video too (the video's window lies over the page). */
+  /** The console that is out covers the video too (the video's window lies over the page), the export's window all of it. */
   private coverVideo() {
     if (current !== this) return;
-    player.cover(this.consoles.box());
+    player.cover(this.exporting.window ? this.root.getBoundingClientRect() : this.consoles.box());
     player.moved();
   }
 
   /** × or middle click: a red wave runs over the tab for 5 s, then it closes; a click on the tab meanwhile keeps it. With
    *  an AI at work it asks first. */
   private closeTimer = 0;
+  private atWork = () => this.everyone().filter((m) => !m.gone && (this.members.busy(m.id) || !!this.consults.waits(m.id) || (this.flow.running && this.flow.state(m.id)?.state === "busy")));
+  busyNames = () => this.atWork().map(fullName).join(", ");
   async askClose() {
     if (this.closeTimer) { this.cancelClose(); return; }
-    const busy = this.members.here().filter((m) => this.members.busy(m.id));
+    if (this.exporting.window?.writing && !(await confirmYesNo(t("transfer.closeQ"), t("transfer.closeText")))) return;
+    const busy = this.atWork();
     if (busy.length && !(await confirmYesNo(whoLine(t("tab.closeBusyQ", { who: busy.map(fullName).join(", ") }), busy), ""))) return;
     if (this.closed || this.closeTimer) return;
     this.tabEl.classList.add("closing");
@@ -528,10 +613,13 @@ export class TabPage {
     saveSoon();
   }
 
-  async close() {
+  /** The copies of branches in its folder that the user keeps. whole: its folder is about to be deleted. */
+  async close(whole = false) {
     clearTimeout(this.closeTimer);
     this.closed = true;
     if (this.chat.value.trim()) cachePut(draftKey(this.info.home), this.chat.value, 0); // the tab opened again has it
+    this.exporting.window?.close();
+    this.alarms.close();
     this.requests.dispose();
     this.files.stop();
     this.server.close();
@@ -540,11 +628,12 @@ export class TabPage {
     this.consoles.dispose();
     this.chat.dispose();
     this.result.dispose();
+    this.flow.dispose();
     this.board.dispose();
     this.root.remove();
     tabStrip.remove(this.tabEl);
     removeTab(this);
-    await api.closeTab(this.info.id);
+    return api.closeTab(this.info.id, whole);
   }
 
   /** Card badges on this tab's map, e.g. "changed x2, proposed x1" (self-test). */
