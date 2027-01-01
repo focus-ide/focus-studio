@@ -1,0 +1,35 @@
+/* Those who look on beside the way of the work, the way back to an earlier part of it, and the opinion of the one who leads. */
+.flow-xlines > path.watch { stroke-opacity: .5; stroke-width: 2.2; }
+.flow-w { --d: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 11px; min-height: 56px; padding: 9px 12px 9px 9px; border-radius: 18px; background: rgba(10, 17, 24, .78); color: #93a4b6; font-size: 13.5px; line-height: 1.35; box-shadow: inset 0 0 0 1px rgba(169, 196, 228, .14), 0 10px 24px rgba(0, 0, 0, .28); }
+.flow-wdiscs { flex: none; display: flex; } .flow-wdiscs .flow-disc + .flow-disc { margin-left: -9px; }
+.flow-wtext { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.flow-wtext b { font-weight: 600; color: #ffe0da; } .flow-wtext small { font-size: 12px; opacity: .75; }
+.flow-w.clean .flow-wtext { color: #6fe6ae; } .flow-w.looks .flow-wtext, .flow-wtext small.looks { color: #8dc0ff; opacity: 1; } .flow-w.off .flow-wtext { color: #f0c27a; }
+.flow-w.later { opacity: .6; } .flow-w.old { opacity: .5; }
+.flow-w.hand { background: linear-gradient(150deg, rgba(226, 74, 50, .3), rgba(120, 30, 24, .34)), rgba(20, 12, 14, .9); box-shadow: inset 0 0 0 1.5px rgba(255, 120, 96, .6), 0 10px 26px rgba(0, 0, 0, .35); }
+.flow-hand { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: linear-gradient(150deg, #ff6a4d, #cf3220); color: #fff; box-shadow: 0 0 0 5px rgba(255, 90, 64, .18); } .flow-hand svg { width: 21px; height: 21px; }
+.flow-w.click { cursor: pointer; } .flow-w.click:hover { filter: brightness(1.14); } .flow-w:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.flow-w.slim, .flow-xp.slim + .flow-w { font-size: 12.5px; } .flow-w.slim { --d: 26px; gap: 8px; } .flow-w.slim .flow-hand { width: 28px; height: 28px; } .flow-w.slim .flow-hand svg { width: 17px; height: 17px; }
+
+/* the parts one may go back to */
+.flow-back { display: flex; flex-direction: column; gap: 10px; min-width: 0; } .flow-back.busy { opacity: .6; pointer-events: none; }
+.flow-backbox { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; } .flow-backbox[hidden] { display: none; }
+.flow-bq { color: #9db0c4; font-size: 13.5px; }
+.flow-bparts { --d: 22px; display: flex; flex-direction: column; gap: 5px; max-height: 560px; overflow: auto; overscroll-behavior: contain; }
+.flow-bpart { box-sizing: border-box; flex: none; display: grid; grid-template-columns: 26px minmax(76px, 31%) minmax(0, 1fr); gap: 4px 10px; align-items: start; padding: 9px 11px; border-radius: 13px; background: rgba(255, 255, 255, .035); cursor: pointer; }
+.flow-bpart:hover { background: rgba(255, 255, 255, .075); } .flow-bpart:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.flow-bpart .flow-no { justify-self: end; margin: 0; color: #9fb0c2; opacity: 1; font-size: 14px; font-style: normal; font-weight: 600; line-height: 22px; } .flow-bpart > b { color: var(--text-strong); font-size: 14.5px; font-weight: 600; line-height: 22px; overflow-wrap: anywhere; }
+.flow-bpart.at { background: linear-gradient(150deg, rgba(70, 120, 220, .5), rgba(40, 70, 150, .42)); box-shadow: inset 0 0 0 1.5px #6ea4ff; } .flow-bpart.past { opacity: .42; background: none; }
+.flow-blist { display: flex; flex-direction: column; gap: 4px; min-width: 0; } .flow-bnone { color: #76879a; font-size: 13px; line-height: 22px; }
+.flow-bline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 9px; min-height: 24px; font-size: 14px; } .flow-bline > span { flex: 1; min-width: 0; color: #e6edf5; overflow-wrap: anywhere; } .flow-bline.mine > span { color: #9cc6ff; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.flow-tick { all: unset; box-sizing: border-box; flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; border: 1.5px solid #6d7f92; cursor: pointer; } .flow-tick.on { border-color: transparent; background: #6fe6ae; color: #06301c; } .flow-tick svg { width: 16px; height: 16px; stroke-width: 2.6; } .flow-tick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.flow-bmore, .flow-blink { all: unset; flex: none; color: #8dc0ff; cursor: pointer; } .flow-bmore { font-size: 12.5px; } .flow-blink { align-self: flex-start; font-size: 13.5px; text-decoration: underline; text-underline-offset: 3px; } :is(.flow-bmore, .flow-blink):hover { color: #c3dcff; } :is(.flow-bmore, .flow-blink):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.flow-bwhy { flex: 1 1 100%; padding: 8px 11px; border-radius: 10px; background: rgba(6, 11, 16, .55); color: #c4d0dc; font-size: 13px; line-height: 1.45; white-space: pre-wrap; user-select: text; cursor: text; } .flow-bwhy[hidden] { display: none; }
+.flow-bacts { display: flex; flex-direction: column; gap: 11px; }
+.flow-give.go, .flow-you .flow-give.go { background: linear-gradient(160deg, #4b8dff, #2257d0); color: #fff; } .flow-give.calm, .flow-you .flow-give.calm { background: rgba(255, 255, 255, .1); color: #dfe8f1; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .13); } .flow-give.calm.on { box-shadow: inset 0 0 0 1.5px #6ea4ff; } .flow-give:disabled { opacity: .4; cursor: default; filter: none; }
+.flow-card.back { width: min(620px, calc(100% - 16px)); max-height: min(84%, 760px); }
+
+/* the opinion of the one who leads */
+.flow-opinion { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 9px; font-size: 13.5px; } .flow-opinion button { all: unset; flex: 1; color: #c9b8ff; cursor: pointer; } .flow-opinion button:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; } .flow-opinion button:disabled { color: #8a9bae; cursor: default; } .flow-opinion button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.flow-oface { display: flex; } .flow-oface:empty { display: none; }
+.flow-osays { flex: 1 1 100%; padding: 9px 13px; border-radius: 11px; background: rgba(110, 78, 200, .24); box-shadow: inset 0 0 0 1px rgba(170, 140, 255, .45); color: #ece6ff; line-height: 1.45; white-space: pre-wrap; } .flow-osays[hidden] { display: none; }

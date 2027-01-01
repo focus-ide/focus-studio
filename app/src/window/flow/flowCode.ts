@@ -72,7 +72,7 @@ const byAi = (q: FlowSquare) => !["", "code", "each"].includes(q.who);
 /** A scheme and what leads where in it. */
 class Graph {
   private readonly by: Map<string, FlowSquare>;
-  constructor(readonly s: FlowScheme) { this.by = new Map(s.squares.map((q) => [q.id, q])); }
+  constructor(readonly s: FlowScheme) { this.by = new Map([...s.squares, ...(s.watchers ?? [])].map((q) => [q.id, q])); }
   at(id: string) { return this.by.get(id); }
   out(id: string) { return this.s.arrows.filter((a) => a.from === id); }
   /** What goes on from it, and what wakes it. */
@@ -135,6 +135,11 @@ function stepsOf(g: Graph): Step[] {
     const later = new Set(steps.slice(i + 1).flatMap(squaresOf).map((q) => q.id));
     if (squaresOf(steps[i - 1]).some((q) => g.on(q.id).some((a) => later.has(a.to)))) s.side = true;
   });
+  // who looks on stands at the step that makes what they look at
+  for (const w of g.s.watchers ?? []) {
+    const of = g.s.parcels.find((p) => p.name === w.gives)?.content.review ?? w.watches;
+    steps.find((s) => squaresOf(s).some((q) => q.each?.all === of || g.out(q.id).some((a) => a.parcel === of)))?.beside.push(w);
+  }
   const names = new Set<string>();
   for (const s of steps) {
     const own = varName(s.head.who === "each" ? s.head.what : productOf(g, s) ?? s.head.what);
@@ -306,7 +311,7 @@ export function flowCode(scheme: FlowScheme): CodeText {
       for (const q of s.beside) {
         used.add("Also");
         const l = ways(q).filter((a) => inside.has(a.to));
-        row([pad(dot), pu("."), fn("Also"), pu("("), ...judge(q), pu(")")], [q], [...l, ...beside(q)], [...(l.length ? [[...all(uniq(l.map((a) => a.parcel)), " and "), com(" to you")]] : []), ...sees(q)], { anchor: anchor(q.id) });
+        row([pad(dot), pu("."), fn("Also"), pu("("), ...judge(q), pu(")")], [q], [...l, ...beside(q)], [...(l.length ? [[...all(uniq(l.map((a) => a.parcel)), " and "), com(" to you")]] : []), ...(q.watches ? [[com("looks on, holds nobody: flags for you")]] : []), ...sees(q)], { anchor: anchor(q.id) });
         for (const a of ways(q)) jump(a, "When");
       }
       for (const { q, stuck } of s.persons) person(q, stuck, [pad(dot)], []);

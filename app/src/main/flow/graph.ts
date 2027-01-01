@@ -12,8 +12,12 @@ export const MINUTES = { least: 2, most: 25 };
 /** Who does a square, as it is told to the AIs and the user: without an AI it is Focus itself; "": the user. */
 export const doneBy = (q: Pick<FlowSquare, "who" | "team" | "expert">) => q.team?.join(" + ") ?? (q.who === CODE ? "Focus" : q.expert ? `expert ${q.expert}` : q.who);
 
-/** Every square there is, those inside of a "for each" too. */
-export const allSquares = (s: FlowScheme): FlowSquare[] => s.squares.flatMap((q) => [q, ...(q.each ? allSquares(q.each.scheme) : [])]);
+/** Every square there is, those inside of a "for each" and those who look on beside the way too. */
+export const allSquares = (s: FlowScheme): FlowSquare[] => [...s.squares.flatMap((q) => [q, ...(q.each ? allSquares(q.each.scheme) : [])]), ...(s.watchers ?? [])];
+/** The square that makes a parcel: of several the first one. */
+export const makerOf = (s: FlowScheme, parcel: string): FlowSquare | undefined => s.squares.find((q) => s.arrows.some((a) => a.from === q.id && a.parcel === parcel) || q.each?.all === parcel);
+/** The work a watcher speaks of. */
+export const watchedBy = (s: FlowScheme, w: FlowSquare): string => s.parcels.find((p) => p.name === w.gives)?.content.review ?? w.watches ?? "";
 
 // ---- where the AIs live (window/flow/flowHomes.ts tells the same) ----
 
@@ -42,7 +46,7 @@ export function seatOf(s: FlowScheme, q: Pick<FlowSquare, "stage">, name: string
   return thing && ai && thing.s.ais.includes(ai) ? `${name} @ ${thing.id} # ${thing.key}` : ai?.home ? `${name} @ ${ai.home}` : name;
 }
 /** The squares an AI works at, those inside of a "for each" too. */
-export const placesOf = (s: FlowScheme, ai: FlowAi): FlowSquare[] => s.squares
+export const placesOf = (s: FlowScheme, ai: FlowAi): FlowSquare[] => [...s.squares, ...(s.watchers ?? [])]
   .flatMap((q): [FlowSquare, FlowScheme?][] => [[q], ...(q.each?.scheme.squares ?? []).map((x): [FlowSquare, FlowScheme] => [x, q.each!.scheme])])
   .filter(([q, inner]) => (q.team ?? [q.who]).some((n) => n && aiAt(s, q, n, inner) === ai)).map(([q]) => q);
 /** The AIs of a scheme by their seats; one that each thing of a "for each" has for itself by the square alone. */

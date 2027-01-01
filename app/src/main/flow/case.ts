@@ -6,6 +6,7 @@ import type { Found, Report } from "../tools/toolReport";
 import { type Part, partsOf } from "./each";
 import { before, callOf, type Gift, givenOf, parcelOf, seesOnly, squareOf, waysOut } from "./engine";
 import { above, CODE, doneBy } from "./graph";
+import { wrongFlag } from "./watch";
 
 /** Whose case a part of the run belongs to: "" - the run's own, else that of one thing, its square and its name (no name of a thing holds a |). After a return, or with its list given anew, a thing goes
  *  through its small scheme once more: that is another run, the case goes on. */
@@ -29,12 +30,12 @@ function said(s: FlowScheme, r: FlowRun): Said[] {
     return [...given.map((g): Said => ({ on: g, w: { by: g.by ?? "", ...(g.quote ? { quote: g.quote } : {}), text: `${g.text}${marks(g)}`.trim(), ...(g.along ? { files: g.along } : {}), at: g.at, ...at(g.from), ...(g.call ? { call: g.call } : {}), given: g.no } })),
       ...Object.entries(p.r.chats ?? {}).flatMap(([id, chat]) => chat.says.filter((x) => !x.from).map((x): Said => ({ on: x, w: { by: "", text: x.text, ...(x.files ? { files: x.files } : {}), at: x.at, ...at(id), ...(x.call ? { call: x.call } : {}) } })))];
   });
-  return [...inside, ...(r.notes ?? []).map((n): Said => ({ on: n, w: { by: n.by, ...(n.quote ? { quote: n.quote } : {}), text: n.text, ...(n.files ? { files: n.files } : {}), at: n.at, thing: n.thing ?? "", ...(n.item ? { item: n.item, called: n.item } : {}) } }))];
+  return [...inside, ...(r.notes ?? []).map((n): Said => ({ on: n, w: { by: n.by, ...(n.quote ? { quote: n.quote } : {}), text: n.text, ...(n.files ? { files: n.files } : {}), at: n.at, thing: n.thing ?? "", ...(n.item ? { item: n.item, called: n.item } : {}), ...(n.stage ? { stage: n.stage } : {}) } }))];
 }
 /** All that the user said, in its order. One count for the whole run; what has no number yet gets the next one, the earlier first (so runs of an earlier Focus are read like any other). */
 export function wordsOf(s: FlowScheme, r: FlowRun): Word[] {
   const all = said(s, r).sort((a, b) => a.w.at - b.w.at);
-  let last = Math.max(0, ...all.map((x) => x.on.word ?? 0));
+  let last = Math.max(0, ...[...all.map((x) => x.on), ...(r.gone ? [...r.gone.givens, ...r.gone.notes] : [])].map((x) => x.word ?? 0));
   for (const x of all) x.on.word ??= ++last;
   return all.map((x) => ({ no: x.on.word!, ...x.w })).sort((a, b) => a.no - b.no);
 }
@@ -59,7 +60,7 @@ export const wordsAt = (s: FlowScheme, r: FlowRun, p: Part, c: FlowCall): Word[]
 /** What was said since a participant took up its call, or was told of it last. What it made without knowing that is not taken yet. (A call of an earlier Focus tells nothing of that.) */
 export const newsFor = (s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, who: string): Word[] => (c.basis ? wordsAt(s, r, p, c).filter((w) => w.no > (c.basis![who] ?? 0)) : []);
 /** Words that reach a call while it is under way: those to all, or to its thing, and those in the chat of its own square. What was said at another part of the work comes with the next call. */
-export const reaches = (p: Part, c: FlowCall, w: Word): boolean => saidThere(p, c, w) || (!seesOnly(p.s, c) && !w.square && (!w.thing || w.thing === thingOf(p)));
+export const reaches = (p: Part, c: FlowCall, w: Word): boolean => saidThere(p, c, w) || (!seesOnly(p.s, c) && !w.square && !w.stage && (!w.thing || w.thing === thingOf(p)));
 /** It has them now: with the call itself, or with the refusal that named them. Not when they were just typed to it: it may be giving at that very moment. */
 export function knows(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, who: string): number {
   const last = wordsAt(s, r, p, c).at(-1)?.no ?? 0;
@@ -171,7 +172,7 @@ function told(s: FlowScheme, r: FlowRun, out: Map<number, FlowPoint>, p: Part, g
     else if (x.steps[0].kind === "judge" && g.of !== undefined) {
       const on = lay(x.work), was = last(x);
       // (one that sees only what it was handed does not know what it said before: each time it names all it sees, and what it said of an earlier version has had its day)
-      if (q?.sees && versionAt(on) > x.version && x.state === "open") { put(x, { state: "fixed", kind: "judge", who, from: g.from, at: g.at, version: versionAt(on), look: on.at }); continue; }
+      if ((q?.sees || q?.watches) && versionAt(on) > x.version && x.state === "open") { put(x, { state: "fixed", kind: "judge", who, from: g.from, at: g.at, version: versionAt(on), look: on.at }); continue; }
       (x.quiet ??= []).push(on.at);
       if (was.kind === "judge" && was.state !== "open" && was.look === on.at && beside(was.from)) put(x, { state: "open", kind: "judge", who, from: g.from, at: g.at, version: versionAt(on), look: on.at });
     }
@@ -223,19 +224,23 @@ export const lookedAt = (s: FlowScheme, r: FlowRun, id: number, at: number): num
 /** What others say of the very version a judge looks at, while it has not spoken itself: they stand beside it, neither above nor below; what was brought together of their words too. */
 export function hiddenFrom(p: Part, c: FlowCall): (x: Part, g: FlowGiven) => boolean {
   const up = new Set(above(p.s, c.square)), had = new Set(before(p.r, c).map((g) => g.no));
-  return (x, g) => c.state !== "done" && x.r === p.r && g.of !== undefined && g.from !== c.square && !had.has(g.no) && !up.has(g.from) && !above(p.s, g.from).includes(c.square)
+  return (x, g) => c.state !== "done" && x.r === p.r && g.of !== undefined && g.from !== c.square && (!squareOf(p.s, g.from)?.watches || !!squareOf(p.s, c.square)?.watches) && !had.has(g.no) && !up.has(g.from) && !above(p.s, g.from).includes(c.square)
     && !!squareOf(p.s, g.from)?.who && (squareOf(p.s, g.from)!.who !== CODE || !!squareOf(p.s, g.from)!.code?.join) && workAt(p.r, c, givenOf(p.r, g.of)?.parcel ?? "")?.no === g.of;
 }
-/** The remarks a call has to do with: on its works, and those on the whole series that name its thing. */
+/** A remark of one who only looks on. */
+export const byWatcher = (s: FlowScheme, x: Pick<FlowPoint, "from" | "thing">): boolean => !x.thing && !!s.watchers?.some((w) => w.id === x.from);
+/** The remarks a call has to do with: on its works, and those on the whole series that name its thing. Of what those who look on remarked only the one who made that work hears; they themselves look at each version afresh. */
 export function pointsFor(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall): FlowPoint[] {
   const thing = thingOf(p), works = worksFor(p, c);
-  return pointsOf(s, r, hiddenFrom(p, c)).filter((x) => (x.thing === thing && works.includes(x.work)) || (!!thing && !x.thing && !!x.item && same(x.item, p.sub!.key)));
+  if (squareOf(p.s, c.square)?.watches) return [];
+  return pointsOf(s, r, hiddenFrom(p, c)).filter((x) => !byWatcher(s, x) || (!p.call && makes(p.s, c.square, x.work))).filter((x) => (x.thing === thing && works.includes(x.work)) || (!!thing && !x.thing && !!x.item && same(x.item, p.sub!.key)));
 }
 
 /** Why remarks cannot be taken; undefined: they can. Nobody has to speak of every one: what is not named stays as it was. parcel: with which they are given; quoted: words of the user are there for them. */
 export function wrongPoints(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, list: FlowRemark[], { parcel = "", quoted = true } = {}): string | undefined {
   if (!list.length) return undefined;
   if (seesOnly(p.s, c) && list.some((m) => m.id !== undefined)) return "You have no numbers of remarks here: a new one goes without id, what you did about the work say in the text.";
+  if (squareOf(p.s, c.square)?.watches) { for (const m of list) { const no = m.id !== undefined ? "You look at each version afresh: a remark goes without id." : wrongFlag(m.what, m.why); if (no) return no; } return judged(p, c, parcel) ? undefined : "The work you look at is not there."; }
   const seen = pointsFor(s, r, p, c), words = wordsFor(s, r, p), named = (l: FlowPoint[]) => l.map((x) => x.id).join(", ") || "none", of = judged(p, c, parcel), works = judges(p, c);
   if (!seen.length && !worksOf(p.s).length) return "This workflow keeps no remarks: say it in the text of your parcel.";
   for (const m of list) {
@@ -309,7 +314,7 @@ export function entered(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, g: Gift
   const of = judged(p, c, g.parcel), speaks = !parcelOf(p.s, g.parcel)?.content.pick && !worksOf(p.s).includes(g.parcel) && !!of, its = { ...(speaks ? { of: of!.no } : {}), ...(basis !== undefined ? { basis } : {}), ord: counted(r) };
   if (!g.points?.length) return { ...g, ...its };
   const thing = thingOf(p), old = pointsOf(s, r).filter((x) => x.key !== undefined && x.from === c.square && x.thing === thing && x.work === of?.parcel), gate = !!squareOf(p.s, c.square)!.gate;
-  let id = Math.max(0, ...partsOf(s, r).flatMap((x) => x.r.givens.flatMap((y) => y.points ?? [])).map((x) => x.id ?? 0));
+  let id = Math.max(0, ...[...partsOf(s, r).flatMap((x) => x.r.givens), ...(r.gone?.givens ?? [])].flatMap((y) => y.points ?? []).map((x) => x.id ?? 0));
   if (!of || kindOf(p, c.square, of.parcel) !== "program") return { ...g, points: g.points.map(({ hard: _, check: _c, key: _k, ...m }) => ({ ...m, id: m.id ?? ++id })), ...its };
   return { ...g, points: merged(g.points).map(({ hard, ...m }) => ({ ...m, ...(hard && gate ? { hard } : {}), id: old.find((x) => known(x) === known(m))?.id ?? ++id })), ...its };
 }

@@ -162,6 +162,28 @@ public sealed class FlowTools(TabContext ctx)
             "in the chat: name a remark only when they mean it. The user sees which ones you named, beside their words.")] int[]? allow = null) =>
         Ask("workflow_tell", new JsonObject { ["runs"] = List(runs), ["quote"] = quote, ["text"] = text, ["files"] = List(files), ["item"] = item, ["allow"] = List(allow) });
 
+    [McpServerTool(Name = "workflow_back"), Description(
+        "Send a run back to an earlier part of its work: from there on everything is made once more, and whoever makes a part again hears first what was wrong with it. Only at the user's word: message = the number of their chat message that says so " +
+        "(not needed when Focus told you that the user does not know where the mistake is and leaves it to you to find the part). Take the earliest part where it really went wrong, not the one where it is seen.")]
+    public Task<string> Back(
+        [Description("The part of the work: a stage by its name or number; workflow_state lists those that are behind.")] string to,
+        [Description("The number (#n) of the user's chat message that says so.")] int? message = null,
+        [Description("What exactly is to be mended there, as you understood the user: whoever makes it again reads this beside the user's own words.")] string? text = null,
+        [Description("The numbers of remarks of those who look on (workflow_state) that have to be mended too; the others go along for information.")] int[]? must = null,
+        [Description("true, when the user wants that: what was made, said and remarked in that part and after it is forgotten, and its AIs begin with a clean memory.")] bool forget = false,
+        [Description("The number of the run, when there are several.")] int? run = null) =>
+        Ask("workflow_back", new JsonObject { ["to"] = to, ["message"] = message, ["text"] = text, ["must"] = List(must), ["forget"] = forget, ["run"] = run });
+
+    [McpServerTool(Name = "workflow_suggest"), Description(
+        "Your opinion at a square of the user, when Focus asks you for it: what you would take there, and why. The user reads it beside their field; if nobody comes for so long as the scheme says, it goes in their place. " +
+        "Judge as they would, by the task and what they said before; look at the pictures themselves first.")]
+    public Task<string> Suggest(
+        [Description("The call's number.")] int call,
+        [Description("The parcel you would give, one of those Focus named.")] string parcel,
+        [Description("Why, in a sentence, in the user's language; of a parcel with a text: that text.")] string? text = null,
+        [Description("The numbers picked, from 1.")] int[]? pick = null) =>
+        Ask("workflow_suggest", new JsonObject { ["call"] = call, ["parcel"] = parcel, ["text"] = text, ["pick"] = List(pick) });
+
     [McpServerTool(Name = Give), McpMeta(ChatTools.AlwaysLoad, true), Description(
         "For a participant of a workflow: give the parcel of a call, the whole result at once. That closes the call; end your turn " +
         "after it. When something is missing or unclear give cannot instead of a parcel, your question to the one who leads: the call stays open and the answer comes.")]

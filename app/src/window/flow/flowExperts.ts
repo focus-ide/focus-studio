@@ -12,6 +12,7 @@ import { aiDisc, type Hue } from "./flowDiscs.js";
 import type { Box, FlowPlan, Size } from "./flowLayout.js";
 import { took } from "./flowParts.js";
 import type { Scene } from "./flowScene.js";
+import type { SideCard } from "./flowWatch.js";
 
 /** Who stands in a step an expert does (main/flow/graph.ts). */
 export const EXPERT = "expert";
@@ -114,8 +115,8 @@ export class FlowExperts {
 
   // ---- the card of one that others ask ----
 
-  /** The cards at the side and their lines, for a scheme that is being laid out. sc: which part of the drawing a step is in now (a folded stage has several). Undefined: nobody asks anybody. */
-  sides(s: FlowScheme, r: FlowRun | undefined, sc: Scene, all: Record<string, FlowExpert>): Sides | undefined {
+  /** The cards at the side and their lines, for a scheme that is being laid out. sc: which part of the drawing a step is in now (a folded stage has several); more: cards of others that stand there too. Undefined: nobody stands there. */
+  sides(s: FlowScheme, r: FlowRun | undefined, sc: Scene, all: Record<string, FlowExpert>, more: SideCard[] = []): Sides | undefined {
     const part = new Map<string, string>(), put = (q: FlowSquare, id: string): void => { part.set(q.id, id); for (const y of q.each?.scheme.squares ?? []) put(y, id); };
     for (const x of sc.items.values()) for (const q of x.stage?.squares ?? (x.q ? [x.q] : [])) put(q, x.id);
     const squares = (y: FlowScheme): FlowSquare[] => y.squares.flatMap((q) => [q, ...(q.each ? squares(q.each.scheme) : [])]), links = new Map<string, Map<string, { must: boolean; on: boolean }>>(), running = r?.state === "running";
@@ -127,7 +128,7 @@ export class FlowExperts {
       const own = links.get(expert) ?? new Map<string, { must: boolean; on: boolean }>(), was = own.get(at);
       links.set(expert, own.set(at, { must: !!must || !!was?.must, on: now.has(`${q.id}\n${expert}`) || !!was?.on }));
     }
-    if (!links.size) return undefined;
+    if (!links.size && !more.length) return undefined;
     const asked = askedIn(r).filter((x) => x.by), svg = document.createElementNS(NS, "svg"), defs = document.createElementNS(NS, "defs");
     svg.setAttribute("class", "flow-xlines");
     svg.append(defs);
@@ -159,12 +160,13 @@ export class FlowExperts {
       });
       return { el, ways };
     });
-    return new Sides(cards, svg, sc);
+    for (const x of more) svg.append(...x.ways.map((w) => w.p), ...(x.chain ? [x.chain] : []));
+    return new Sides([...cards, ...more], svg, sc);
   }
 }
 
 export class Sides {
-  constructor(private readonly cards: { el: HTMLElement; ways: { at: string; p: SVGPathElement }[] }[], readonly svg: SVGSVGElement, private readonly sc: Scene) {}
+  constructor(private readonly cards: SideCard[], readonly svg: SVGSVGElement, private readonly sc: Scene) {}
   get els(): HTMLElement[] { return this.cards.map((c) => c.el); }
   /** Beside the steps that ask, clear of everything that lies there. lies: the names on the lines, lines: the drawing's own. Tells how much the whole takes with them. */
   place(plan: FlowPlan, view: number, lies: Box[], lines: SVGElement): Size {
@@ -193,6 +195,8 @@ export class Sides {
         }
       });
     });
+    let above: number | undefined; // (those who look on hang on one thread, from the first to the last)
+    for (const i of order) if (this.cards[i].ways.some((y) => y.p.classList.contains("watch"))) { const c = this.cards[i], from = above, to = top.get(i)!; above = to + high[i]; if (c.chain) c.chain.setAttribute("d", from === undefined || to <= from ? "" : `M${x + 26},${from + 3}L${x + 26},${to - 3}`); }
     const w = Math.max(plan.w, x + wide + 20), h_ = Math.max(plan.h, low);
     this.svg.setAttribute("width", String(w));
     this.svg.setAttribute("height", String(h_));

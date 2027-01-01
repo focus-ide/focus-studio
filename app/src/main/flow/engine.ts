@@ -6,11 +6,11 @@ import { above, circleOf, CODE, EACH, EXPERT, seatOf, stagesAround } from "./gra
 /** What a participant gives. picked: which files of the parcel it chose from, from 1; what else a parcel keeps for the case of the run is put to it there (case.ts). */
 export interface Gift extends Partial<Pick<FlowGiven, "of" | "term" | "by" | "quote" | "basis" | "points" | "checked" | "missed" | "ord" | "unadvised" | "absent">> { parcel: string; text?: string; files?: FlowFile[]; picked?: number[]; along?: FlowFile[] }
 
-export const squareOf = (s: FlowScheme, id: string): FlowSquare | undefined => s.squares.find((q) => q.id === id);
+export const squareOf = (s: FlowScheme, id: string): FlowSquare | undefined => s.squares.find((q) => q.id === id) ?? s.watchers?.find((q) => q.id === id);
 /** The AIs a square needs, the one who gives first; none: the user's, one of code, a "for each", that of an expert. */
 export const castOf = (q: FlowSquare): string[] => q.team ?? (q.who && ![CODE, EACH, EXPERT].includes(q.who) ? [q.who] : []);
 export const parcelOf = (s: FlowScheme, name: string): FlowParcel | undefined => s.parcels.find((p) => p.name === name);
-export const givenOf = (r: FlowRun, no: number): FlowGiven | undefined => r.givens.find((g) => g.no === no) ?? r.above?.find((g) => g.no === no);
+export const givenOf = (r: FlowRun, no: number): FlowGiven | undefined => r.givens.find((g) => g.no === no) ?? r.above?.find((g) => g.no === no) ?? r.gone?.givens.find((g) => g.no === no);
 export const lastOf = (r: FlowRun, parcel: string): FlowGiven | undefined => r.givens.filter((g) => g.parcel === parcel).at(-1) ?? r.above?.find((g) => g.parcel === parcel);
 export const callOf = (r: FlowRun, id: number): FlowCall | undefined => r.calls.find((c) => c.id === id);
 /** The parcels a square may give, each once, with the arrow that names its button. */
@@ -20,6 +20,8 @@ export function waysOut(s: FlowScheme, square: string): { parcel: FlowParcel; bu
     const has = out.get(a.parcel);
     if (!has) out.set(a.parcel, { parcel: parcelOf(s, a.parcel)!, ...(a.button ? { button: a.button } : {}) }); else has.button ??= a.button;
   }
+  const gives = s.watchers?.find((w) => w.id === square)?.gives;
+  if (gives) out.set(gives, { parcel: parcelOf(s, gives)! });
   return [...out.values()];
 }
 
@@ -37,8 +39,8 @@ export const roundOf = (r: FlowRun, parcel: string, from: string) => r.givens.fi
 /** The numbers of a run's calls go on from it, so that an answer to a call of another run finds none here: run 3 has 301, 302... */
 const firstCall = (r: FlowRun) => r.first ?? r.no * 100 + 1;
 /** ... up to the first one of the next run, which may be at work beside it: then far above. */
-function nextCall(r: FlowRun): number {
-  const last = r.calls.at(-1)?.id, next = last === undefined ? firstCall(r) : last + (r.step ?? 1);
+export function nextCall(r: FlowRun): number {
+  const all = [...r.calls, ...(r.gone?.calls ?? [])], last = all.length ? Math.max(...all.map((c) => c.id)) : undefined, next = last === undefined ? firstCall(r) : last + (r.step ?? 1);
   return r.first === undefined && next === (r.no + 1) * 100 + 1 ? r.no * 100_000 + 101 : next;
 }
 
@@ -51,9 +53,11 @@ export function overtaken(s: FlowScheme, r: FlowRun, g: FlowGiven): boolean {
 /** The last givings of every name that were overtaken. */
 const staleIn = (s: FlowScheme, r: FlowRun, l: FlowGiven[]) => { const all = [...new Map(l.map((g) => [g.parcel, g])).values()].filter((g) => overtaken(s, r, g)).map((g) => g.no); return all.length ? { stale: all } : {}; };
 
-/** A parcel goes by every arrow of its name. */
+/** The number of the last parcel there was, of what is forgotten too: no number comes twice. */
+export const lastNo = (r: FlowRun) => Math.max(0, ...r.givens.map((g) => g.no), ...(r.gone?.givens ?? []).map((g) => g.no));
+/** A parcel goes by every arrow of its name, and calls those who look on. */
 function hand(s: FlowScheme, r: FlowRun, g: Omit<FlowGiven, "no" | "round" | "at">, now: number): FlowGiven {
-  const given: FlowGiven = { ...g, no: (r.givens.at(-1)?.no ?? 0) + 1, round: roundOf(r, g.parcel, g.from), at: now };
+  const given: FlowGiven = { ...g, no: lastNo(r) + 1, round: roundOf(r, g.parcel, g.from), at: now };
   r.givens.push(given);
   for (const a of s.arrows) if (a.from === g.from && a.parcel === g.parcel) {
     let to = [a.to], over: number | undefined;
@@ -63,7 +67,7 @@ function hand(s: FlowScheme, r: FlowRun, g: Omit<FlowGiven, "no" | "round" | "at
     }
     for (const x of to) if (x === "end") { r.state = "done"; r.endAt = now; } else (r.boxes[x] ??= []).push({ given: given.no, arrow: a.id, ...(over ? { over } : {}) });
   }
-  if (r.state === "done") Object.assign(r, staleIn(s, r, r.givens));
+  if (r.state === "done") Object.assign(r, staleIn(s, r, r.givens)); else for (const w of s.watchers ?? []) if (w.watches === given.parcel) watch(s, r, w, given, now);
   return given;
 }
 
@@ -71,9 +75,22 @@ const arrowOf = (s: FlowScheme, id: string): FlowArrow | undefined => s.arrows.f
 /** What came wakes its square: it is not just brought along. */
 export const arrives = (s: FlowScheme, c: FlowCame) => c.over !== undefined || !arrowOf(s, c.arrow)?.context;
 
+/** What lies before a square that is called now. */
+function laid(s: FlowScheme, r: FlowRun, q: FlowSquare): Pick<FlowCall, "shows" | "old" | "stale"> {
+  const shows = [...new Set([...(q.showsAll ?? []).flatMap((p) => r.givens.filter((g) => g.parcel === p)), ...q.shows.flatMap((p) => lastOf(r, p) ?? [])])];
+  const old = shows.filter((g) => !q.showsAll?.includes(g.parcel) && g.from !== "start" && above(s, g.from).some((u) => r.givens.some((x) => x.from === u && x.no > g.no)));
+  return { shows: shows.map((g) => g.no), ...(old.length ? { old: old.map((g) => g.no) } : {}), ...staleIn(s, r, r.givens) };
+}
+export const callFor = (s: FlowScheme, r: FlowRun, q: FlowSquare, came: FlowCame[], now: number): FlowCall => ({ id: nextCall(r), square: q.id, n: [...(r.gone?.calls ?? []), ...r.calls].filter((c) => c.square === q.id).length + 1, came, ...laid(s, r, q), state: "waiting", at: now });
+/** One who looks on is called with a new version of what it watches. One that waits for its turn still gets the newest: nobody looks at what is not there any more. */
+function watch(s: FlowScheme, r: FlowRun, w: FlowSquare, g: FlowGiven, now: number) {
+  const came = [{ given: g.no, arrow: "" }], was = r.calls.find((c) => c.square === w.id && c.state === "waiting");
+  if (was) { delete was.old; delete was.stale; delete was.trouble; Object.assign(was, laid(s, r, w), { came, at: now }); } else r.calls.push(callFor(s, r, w, came, now));
+}
+
 /** Calls every square whose time has come: something that wakes it lies before it, and above it nobody works or is about to, so all
  *  that could come in this round has come. */
-function settle(s: FlowScheme, r: FlowRun, now: number) {
+export function settle(s: FlowScheme, r: FlowRun, now: number) {
   if (r.state !== "running") return;
   const busy = (id: string) => r.calls.some((c) => c.square === id && c.state !== "done"), due = (id: string) => (r.boxes[id] ?? []).some((c) => arrives(s, c));
   const ready = s.squares.filter((q) => due(q.id) && !busy(q.id) && !above(s, q.id).some((u) => busy(u) || due(u)));
@@ -88,10 +105,7 @@ function settle(s: FlowScheme, r: FlowRun, now: number) {
       const beside = (x: { over: boolean; a: FlowArrow }) => { const own = x.a.rounds !== undefined && !x.over ? circleOf(s, x.a) : undefined; return !!own && [...circle].some((id) => !own.has(id)); };
       if (circle.has(q.id) && by.some((x) => (!circle.has(x.a.from) && !beside(x)) || (v.to === q.id && (x.over || x.a.rounds === undefined)))) delete r.counts[v.id];
     }
-    const shows = [...new Set([...(q.showsAll ?? []).flatMap((p) => r.givens.filter((g) => g.parcel === p)), ...q.shows.flatMap((p) => lastOf(r, p) ?? [])])];
-    const old = shows.filter((g) => !q.showsAll?.includes(g.parcel) && g.from !== "start" && above(s, g.from).some((u) => r.givens.some((x) => x.from === u && x.no > g.no)));
-    r.calls.push({ id: nextCall(r), square: q.id, n: r.calls.filter((c) => c.square === q.id).length + 1, came,
-      shows: shows.map((g) => g.no), ...(old.length ? { old: old.map((g) => g.no) } : {}), ...staleIn(s, r, r.givens), state: "waiting", at: now });
+    r.calls.push(callFor(s, r, q, came, now));
   }
 }
 
@@ -174,6 +188,7 @@ function wrongSeries(s: FlowScheme, r: FlowRun, p: FlowParcel, files: FlowFile[]
 export function refusal(s: FlowScheme, r: FlowRun, call: FlowCall | undefined, g: Gift): string | undefined {
   if (r.state !== "running") return "The run is over: nothing more is taken.";
   if (!call) return `There is no such call. Open: ${r.calls.filter((c) => c.state === "open").map((c) => c.id).join(", ") || "none"}.`;
+  if (call.off) return `Call ${call.id} was called off: the user went back to an earlier part of the work. Nothing of it is taken. End your turn; if you are needed again, a new call comes by itself.`;
   if (call.state === "done") return `Call ${call.id} is closed: [${givenOf(r, call.gave ?? 0)?.parcel ?? "?"}] was taken already. End your turn.`;
   if (call.state !== "open") return `Call ${call.id} has not been made yet: wait for it.`;
   const outs = waysOut(s, call.square), p = outs.find((o) => o.parcel.name === g.parcel)?.parcel;

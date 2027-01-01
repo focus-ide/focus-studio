@@ -1,15 +1,16 @@
 // What a participant of a workflow is told: its rules at the start, each call, a reminder.
 import * as path from "path";
-import type { FlowAi, FlowArrow, FlowCall, FlowCame, FlowFile, FlowGiven, FlowRun, FlowSay, FlowScheme } from "../../flowTypes";
+import type { FlowAi, FlowArrow, FlowCall, FlowCame, FlowFile, FlowGiven, FlowRun, FlowSay, FlowScheme, FlowSquare } from "../../flowTypes";
 import type { LimitKind, MemberKind } from "../../tabTypes";
 import { asked, before as laid, givenOf, holds, pickFrom, squareOf, thingAs, waysOut } from "./engine";
 import { beside, textOf } from "./files";
 import { mayStart } from "../tools/toolSpec";
 import { BEFORE } from "./apart";
-import { aiAt, doneBy, placesOf } from "./graph";
+import { aiAt, doneBy, placesOf, watchedBy } from "./graph";
 import { against, left, silent } from "./talk";
 import { COPY } from "./microskills";
 import { label } from "./words";
+import { watchWords } from "./watch";
 
 /** How each of them handles pictures. home: its program's own folder. */
 const PICTURES: Record<MemberKind, (home: string) => string> = {
@@ -131,10 +132,11 @@ export function questionWords(s: FlowScheme, r: FlowRun, call: FlowCall, { cover
     ...(many ? ["YOUR ANSWER DECIDES where the work goes, ONE of these ways:", ...ways] : ["Your answer goes on as this:", ...ways])].join("\n");
 }
 
+const watches = (s: FlowScheme, q: FlowSquare, called = (p: string) => p) => (q.watches ? [watchWords(called(watchedBy(s, q)))] : []);
 /** A call as its participant reads it. dir: the folder for its files; note, refs: what the scheme's own code and the one who leads add; past:
  *  for one that remembers nothing of the run; skills: the microskills of the square, whole; all, me: those who do it and the one who reads this; news: what was written in the chat before the call; cover: what holds for everybody (caseWords.ts); place: where the project lies; advice: of the experts it may ask (advice.ts). */
-export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string, { note = "", refs = [], past = [], all = [], me = "", news = [], cover = "", place = "", skills = "", advice = "", held = "" }:
-  { cover?: string; advice?: string; held?: string; skills?: string; place?: string; note?: string; refs?: string[]; past?: FlowGiven[]; all?: string[]; me?: string; news?: FlowSay[] } = {}, whole = s): string {
+export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string, { note = "", refs = [], past = [], all = [], me = "", news = [], cover = "", place = "", skills = "", advice = "", held = "", again: anew = "" }:
+  { cover?: string; advice?: string; held?: string; /** What the user went back for, and what those who look on noted (goBack.ts). */ again?: string; skills?: string; place?: string; note?: string; refs?: string[]; past?: FlowGiven[]; all?: string[]; me?: string; news?: FlowSay[] } = {}, whole = s): string {
   const q = squareOf(s, call.square)!, { came, before, again, lies } = laidBefore(s, r, call, held);
   const lost = past.filter((g) => !came.some((x) => x.g.no === g.no) && !before.some((x) => x.no === g.no));
   const ways = waysOut(s, q.id).map(({ parcel: p }) => {
@@ -143,33 +145,33 @@ export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string
     return `- [${p.name}]: ${again ? `${again.keys.length} file(s), those that were returned, named as they were: ${again.keys.join(", ")}. The other ${again.was.files.length - again.keys.length} stand: give one of them anew only when what the user said holds for it too` : holds(p)}.${more ? ` The numbers are those of the newest [${of.parcel}], round ${of.round}.` : ""}` + (valve ? ` It returns the work; this would be return ${n} of ${valve.rounds}${n! >= valve.rounds! ? `, the last one: it goes to ${[valve.then!, ...(valve.thenAlso ?? [])].map((x) => label(s, x)).join(" and ")} instead` : ""}.` : "");
   });
   return [`[Focus workflow] Call ${call.id}: ${q.what}.${again.length ? ` ${again.join(" ")}` : ""}`,
-    ...(skills ? [skills] : []), ...(cover ? [cover] : []), ...(skills || cover ? ["THE CALL:"] : []),
+    ...(anew ? [anew] : []), ...(skills ? [skills] : []), ...(cover ? [cover] : []), ...(anew || skills || cover ? ["THE CALL:"] : []),
     ...(lost.length ? ["Your earlier conversation of this run is lost. What it was about, the task and the last thing you gave:", ...lost.map((g) => parcel(s, g)), "What came now:"] : []),
     ...came.map((x) => parcel(s, x.g)),
     ...lies,
     ...(note ? [note] : []), ...(refs.length ? [`Look at these too:\n${refs.map((f) => `  ${f}`).join("\n")}`] : []),
     ...(news.length ? [`Written in the chat of this square since you were here last:\n${sayLines(news)}`] : []),
     ...(all.length > 1 ? [togetherWords(whole, s, call, all, me)] : []),
-    ...(advice ? [advice] : []),
+    ...(advice ? [advice] : []), ...watches(s, q),
     ...(all.length > 1 && me !== all[0] ? [`${all[0]} gives ${ways.length > 1 ? "ONE of these" : "this"}:`] : [`Give ${ways.length > 1 ? "ONE of these" : "this"} with workflow_give(call=${call.id}, parcel=...):`]), ...ways,
     ...(place ? [place] : []), `The folder for your files of this call: ${dir}`, "Tries, shots for yourself and caches go into tmp of this folder, it is gone once the parcel is taken; what you will need for changes later keep beside it, outside of tmp."].join("\n");
 }
 
 /** A call as one reads it who sees only what it was handed. stuff: that, in its order, with the words and the copies as it gets them, named: the parcel's name, when its own job speaks of it by that; own: its last work, when it is
  *  called again, before: where lies what it had kept beside it; said: what the user said to it; news: of a team, what the others wrote. */
-export function onlyWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string, o: { stuff: OnlyPart[]; own?: OnlyPart; before?: string; said: FlowSay[]; news: FlowSay[]; note: string; refs: string[]; all: string[]; me: string; skills?: string }, whole = s): string {
+export function onlyWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string, o: { stuff: OnlyPart[]; own?: OnlyPart; before?: string; said: FlowSay[]; news: FlowSay[]; note: string; refs: string[]; all: string[]; me: string; skills?: string; again?: string }, whole = s): string {
   const q = squareOf(s, call.square)!, part = (x: OnlyPart) => [x.text, x.files.length ? `  files:\n${files(x.files)}` : ""].filter(Boolean).join("\n") || "(it holds nothing but its name)", called = (parcel: string) => { const i = o.stuff.map((x) => x.g.parcel).lastIndexOf(parcel); return i >= 0 ? `MATERIAL ${i + 1}` : o.own?.g.parcel === parcel ? "your work so far" : "the work"; };
   const ways = waysOut(s, q.id).map(({ parcel: p }) => {
     const again = asked(s, r, p, call), names = again?.keys.map((k) => thingAs(s, call, again.was, k));
     return `- [${p.name}]: ${names ? `${names.length} file(s), those that came back, named as they are here: ${names.join(", ")}. The others stand: give one of them anew only when what the user said holds for it too` : holds(p, called)}.`;
   });
   return [`[Focus workflow] Call ${call.id}: ${q.what}.`,
-    ...(o.skills ? [o.skills, "THE CALL:"] : []),
+    ...(o.again ? [o.again] : []), ...(o.skills ? [o.skills] : []), ...(o.again || o.skills ? ["THE CALL:"] : []),
     ...(o.own ? [`YOUR WORK so far, you made it in an earlier call; it came back to you:\n${part(o.own)}`, ...(o.before ? [`  What you had kept beside it lies in ${o.before}`] : [])] : []),
     ...o.stuff.map((x, i) => `MATERIAL ${i + 1}${x.named ? `, [${x.g.parcel}]` : ""}:\n${part(x)}`),
     ...(o.note ? [o.note] : []), ...(o.refs.length ? [`Look at these too:\n${o.refs.map((f) => `  ${f}`).join("\n")}`] : []),
     ...(o.said.length ? [`What the user said to you, in this order; a later word outweighs an earlier one and the job:\n${sayLines(o.said)}`] : []), ...(o.news.length ? [`Written in the chat of this call:\n${sayLines(o.news)}`] : []),
-    ...(o.all.length > 1 ? [togetherWords(whole, s, call, o.all, o.me)] : []),
+    ...(o.all.length > 1 ? [togetherWords(whole, s, call, o.all, o.me)] : []), ...watches(s, q, called),
     ...(o.all.length > 1 && o.me !== o.all[0] ? [`${o.all[0]} gives ${ways.length > 1 ? "ONE of these" : "this"}:`] : [`Give ${ways.length > 1 ? "ONE of these" : "this"} with workflow_give(call=${call.id}, parcel=...):`]), ...ways,
     `Your folder: ${dir}`].join("\n");
 }

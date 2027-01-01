@@ -1,7 +1,8 @@
 // A scheme and its run told in words, for the AIs: they do not see the Workflow frame.
 import type { FlowAi, FlowArrow, FlowBuild, FlowCall, FlowCopy, FlowFault, FlowGiven, FlowPlaces, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes";
 import { begin, give, givenOf, holds, squareOf, toAsk, waysOut } from "./engine";
-import { above, allAis, allSquares, doneBy, seatOf, stagesAround, stagesInOrder } from "./graph";
+import { above, allAis, allSquares, doneBy, seatOf, stagesAround, stagesInOrder, watchedBy } from "./graph";
+import { partNames } from "./goBack";
 
 const KIND = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
 export const SORT = { ...KIND, program: "programs" };
@@ -30,6 +31,8 @@ export function schemeWords(s: FlowScheme): string {
     ...allSquares(s).flatMap((q) => (q.advice ?? []).map((x) => `${label_(q)} ${x.must ? `HAS TO ask the expert "${x.expert}" in every call: nothing is taken before its answer is there` : `may ask the expert "${x.expert}"`}.`)),
     ...allSquares(s).flatMap((q) => (q.microskills ? [`"${doneBy(q)}: ${q.what}" is handed with every call the microskill${q.microskills.length > 1 ? "s" : ""} ${q.microskills.join(", ")}.`] : [])),
     ...allSquares(s).flatMap((q) => (q.team ? [`"${q.team.join(" + ")}: ${q.what}" is done together: they talk it over in a chat of their own, up to ${q.says} messages a call, ${q.who} gives the common result.${q.enough ? ` ${q.enough} of them do when the others are at their limits for more than ten minutes: it goes on by itself then, and the parcel names who was missing.` : ""}${q.blind ? " First each says what it sees alone, then all of that is opened to all." : ""}`] : [])),
+    ...(s.watchers?.length ? [`${s.watchers.length} look on beside the way, they hold nobody and send nothing back: ${s.watchers.map((w) => `${label_(w)}, called with every [${w.watches}], remarks on [${watchedBy(s, w)}]`).join("; ")}. What they find stands beside the step as a flag for the user, who may go back to any earlier part of the work (workflow_back).`] : []),
+    ...s.squares.flatMap((q) => (q.lead ? [`At "user: ${q.what}" you give your opinion as it opens (workflow_suggest); when the user does not come, it goes in their place ${Math.round(q.lead.ms / 1000)} seconds later.`] : [])),
     ...s.squares.flatMap((q) => (q.each ? [`Inside "for each: ${q.what}", for every file or line of [${q.each.of}], ${q.each.atOnce} at once; one of them is [${q.each.item}]; all that comes out is [${q.each.all}]${q.each.scheme.ais.length ? `; each has AIs of its own: ${aiWords(q.each.scheme.ais)}` : ""}:`,
       ...q.each.scheme.arrows.map((a) => `  ${arrowLine(q.each!.scheme, a)}`)] : []))].join("\n");
 }
@@ -70,7 +73,8 @@ export function runWords(s: FlowScheme, r: FlowRun): string {
     return `${x.no}. ${x.name}: ${!all.length ? "its turn has not come" : old ? "of an earlier round, the work above it has begun anew" : !on.length ? "done" : on.some((c) => c.trouble || c.subs?.some((y) => y.run?.calls.some((z) => z.state !== "done" && z.trouble))) ? "stands" : on.every((c) => c.state === "open" && !squareOf(s, c.square)!.who) ? "waits for the user" : "at work"}`;
   });
   return [head, ...(stages ? [`Stages: ${stages.join("; ")}.`] : []), "Calls:", ...r.calls.flatMap((c) => [line(s, r, c), ...inside(c)]),
-    "Parcels:", ...r.givens.map((g) => `- ${g.from === "start" ? "" : `${label(s, g.from)}: `}${givenWords(g)}`), ...(valves.length ? ["Valves:", ...valves] : [])].join("\n");
+    "Parcels:", ...r.givens.map((g) => `- ${g.from === "start" ? "" : `${label(s, g.from)}: `}${givenWords(g)}`), ...(valves.length ? ["Valves:", ...valves] : []),
+    ...(r.seeks ? [`The user does not know where the mistake is and left it to you to find the part (#${r.seeks.word}): workflow_back.`] : []), ...(r.state === "running" ? [`Parts of the work that are behind, the user may have any of them made once more, with all that follows (workflow_back): ${partNames(s, r)}.`] : [])].join("\n");
 }
 
 const MOST = 60; // calls of a trial

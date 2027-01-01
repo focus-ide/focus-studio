@@ -231,6 +231,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   flowSay: (id: string, no: number, square: string, call: number | undefined, text: string, files: unknown) => ipcRenderer.invoke("flow-say", id, no, square, call, text, files), // into a square's chat
   flowTell: (id: string, runs: number[], text: string, files: unknown) => ipcRenderer.invoke("flow-tell", id, runs, text, files), // to all who work in these runs
   flowLet: (id: string, a: unknown) => ipcRenderer.invoke("flow-let", id, a), // the user lets a remark be
+  flowBack: (id: string, a: unknown) => ipcRenderer.invoke("flow-back", id, a), // back to an earlier part of the work
   flowPast: (id: string, on: boolean) => ipcRenderer.send("flow-past", id, on), // the history of the run is looked at
   templateList: () => ipcRenderer.invoke("template-list"),
   templateFolder: () => ipcRenderer.send("template-folder"),

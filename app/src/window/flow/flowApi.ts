@@ -1,6 +1,6 @@
 // What the Workflow frame asks of Focus (types only).
 import type { ExpertInfo } from "../../expertTypes.js";
-import type { FlowAnswer, FlowCarried, FlowLet, FlowLetAnswer, FlowPut, FlowShot, FlowSlot, FlowTime, FlowTold } from "../../flowTypes.js";
+import type { FlowAnswer, FlowCarried, FlowLet, FlowLetAnswer, FlowPut, FlowReturn, FlowShot, FlowSlot, FlowTime, FlowTold } from "../../flowTypes.js";
 import type { AttachApi } from "../attached.js";
 import type { VoiceApi } from "../voiceModels.js";
 import type { FlowPartsApi } from "./flowParts.js";
@@ -27,6 +27,8 @@ export interface FlowApi extends FlowPartsApi, AttachApi, VoiceApi {
   flowTell(id: string, runs: number[], text: string, files: FlowPut[]): Promise<FlowTold[]>;
   /** The user lets a remark be, as it is before them, or takes it up again. */
   flowLet(id: string, a: FlowLet): Promise<FlowLetAnswer>;
+  /** The user goes back to an earlier part of the work: "" when it is done, else why not. */
+  flowBack(id: string, a: FlowReturn): Promise<string>;
   /** The history of the run is looked at, or not any more: only then it is sent. */
   flowPast(id: string, on: boolean): void;
   /** The calls of an interrupted run that would be made again, with the files they had made. */

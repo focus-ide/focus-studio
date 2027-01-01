@@ -1,6 +1,6 @@
 // The case of a run (case.ts) as its participants read it: the cover that every call begins with, and the whole of it, for a file they may open.
 import type { FlowCall, FlowGiven, FlowPoint, FlowRun, FlowSay, FlowScheme } from "../../flowTypes";
-import { hiddenFrom, isUsers, knewBefore, pointsFor, pointsOf, thingOf, type Version, versionsOf, type Word, wordsFor, wordsOf, workAt, worksFor, worksOf } from "./case";
+import { byWatcher, hiddenFrom, isUsers, knewBefore, pointsFor, pointsOf, thingOf, type Version, versionsOf, type Word, wordsFor, wordsOf, workAt, worksFor, worksOf } from "./case";
 import { type Part, partsOf } from "./each";
 import { before, squareOf } from "./engine";
 import { beside, textOf } from "./files";
@@ -18,7 +18,7 @@ const line = (t: string, n = LINE) => { const x = t.replace(/\s+/g, " ").trim();
 /** Where something was said: `at "Turn the model" (Model)`. */
 function place(s: FlowScheme, w: Word): string {
   const cut = w.thing.lastIndexOf("|"), inner = w.thing ? squareOf(s, w.thing.slice(0, cut))?.each?.scheme : s, q = w.square && inner ? squareOf(inner, w.square) : undefined;
-  return [q ? `at "${q.what}"${w.stage ? ` (${w.stage})` : ""}` : w.thing ? "" : w.item ? `of "${w.item}"` : "to all", ...(w.thing ? [`of "${w.called ?? w.thing.slice(cut + 1)}"`] : [])].filter(Boolean).join(", ");
+  return [q ? `at "${q.what}"${w.stage ? ` (${w.stage})` : ""}` : w.thing ? "" : w.item ? `of "${w.item}"` : w.stage ? `as they went back to "${w.stage}"` : "to all", ...(w.thing ? [`of "${w.called ?? w.thing.slice(cut + 1)}"`] : [])].filter(Boolean).join(", ");
 }
 const speaker = (w: Word) => (!w.by ? "THE USER" : w.quote ? `THE USER, passed on by ${w.by}, who leads the run` : `${w.by}, who leads the run (not the user's own words)`);
 const spoken = (w: Word) => [w.quote ? `"${w.quote}"${w.text.trim() && w.text.trim() !== w.quote.trim() ? ` - ${w.text}` : ""}` : w.text, w.files?.length ? `files with it:\n${beside(w.files)}` : ""].filter(Boolean).join("\n  ");
@@ -50,7 +50,7 @@ export const looksFirst = (s: FlowScheme, r: FlowRun, p: Part, c: FlowCall): boo
 /** What every call begins with: what holds for everybody who works at it, however far from them it was said. Empty when there is nothing of that. who: the participant; anew: it begins a new
  *  conversation, so nothing is before it; news: what the call itself tells of the chat of its square; told: parcels it tells besides those that came; file: where the whole case lies. */
 export function coverOf(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, who: string, { anew = false, file = "", news = [] as FlowSay[], told = [] as FlowGiven[] } = {}): string {
-  const words = wordsFor(s, r, p), works = worksFor(p, c), points = pointsFor(s, r, p, c), knew = anew ? 0 : knewBefore(p.r, c, who), stage = squareOf(p.s, c.square)?.stage;
+  const words = wordsFor(s, r, p), works = worksFor(p, c), points = pointsFor(s, r, p, c).filter((x) => !byWatcher(s, x)), knew = anew ? 0 : knewBefore(p.r, c, who), stage = squareOf(p.s, c.square)?.stage;
   const lies = [...before(p.r, c), ...told], laid = new Set(lies.map((g) => g.no)), heard = new Set(news.flatMap((x) => x.word ?? [])), here = (w: Word) => heard.has(w.no) || (w.thing === thingOf(p) && w.given !== undefined && laid.has(w.given));
   // what was said to all, of this thing and at this part of the work stands whole every time: the one who heard it may have it no more
   const held = !!file && looksFirst(s, r, p, c);
@@ -71,7 +71,7 @@ export function coverOf(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, who: st
     ...(held ? [`There are ${open.length} open remarks from the rounds before: ${ids(open)}. Look at the work for yourself first, without them: what they say, and what its maker says is mended, lies in ${file}. Read it once you have said what you see, then answer each of them.`] : open.length ? ["Open remarks:", ...open.slice(0, MOST).map((x) => `  ${x.id}. ${x.by}: ${pointLine(x)}${x.hard ? " [a fact: only its check closes it, or the user]" : ""}${unseen(x)}${x.state === "disputed" ? `\n     ${why(x, "disputed")}` : x.claim ? `\n     The author says it is mended${x.claim === "-" ? "" : `: ${x.claim}`}. Nobody has looked yet.` : ""}`), ...(open.length > MOST ? [`  ... and ${open.length - MOST} more, they stand in the case.`] : [])] : []),
     ...(of("allowed").length ? ["The user lets these be, for as long as they get no worse; do not raise them again:", ...of("allowed").map((x) => `  ${x.id}. ${pointLine(x)}${allowedBy(x, words)}`)] : []),
     ...(of("nofault").length || of("fixed").length ? [`Settled, not to be raised again: ${(["nofault", "fixed"] as const).flatMap((f) => (of(f).length ? [`${FATE[f]}: ${ids(of(f))}`] : [])).join("; ")}.`] : []),
-    ...(works.length || points.length ? [answers(p, c, open)] : []),
+    ...((works.length || points.length) && !squareOf(p.s, c.square)?.watches ? [answers(p, c, open)] : []),
     ...(file && !held ? [`All of it, with every version and remark: ${file}. Open it when you need more than this.`] : []),
   ].filter(Boolean).join("\n");
 }

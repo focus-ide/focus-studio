@@ -29,6 +29,8 @@ import { panByHand } from "../pan.js";
 import { PersonSquare } from "./flowPerson.js";
 import { ResultBox } from "./flowResult.js";
 import { mainAt } from "./flowOutcome.js";
+import { BackList, type BackDeeds, watchCards } from "./flowWatch.js";
+import { FlowField } from "./flowField.js";
 import { bundles, type Head, type Line, type Name, roadsOf, type Scene, sceneOf } from "./flowScene.js";
 import { Places, waitsFor } from "./flowSlots.js";
 import { reasonOf } from "./flowRemarks.js";
@@ -660,7 +662,7 @@ export class FlowFrame {
     const zones = new Map(sc.heads.map((x) => [x.stage.name, this.groundOf(x)])), grounds = [...zones.values()];
     const top = inner ? undefined : this.crewOf(s), lines = svg("svg", { class: "flow-lines" });
     // (the result is not taken out and put in again: a page in it would load anew)
-    const sides = inner ? undefined : this.experts.sides(s, r, sc, this.shot!.experts);
+    const sides = inner ? undefined : this.experts.sides(s, r, sc, this.shot!.experts, s.watchers ? watchCards(s, r, sc, this.shot!.flags ?? [], (w, c) => this.watcherDisc(w, c), (at, all) => this.openWatch(at, all)) : undefined);
     const all = [...grounds.map((x) => x.el), ...(sides ? [sides.svg] : []), lines, ...(top ? [top] : []), ...titles.values(), ...parts.values(), ...(sides?.els ?? []), ...names.values(), ...grounds.map((x) => x.side), ...(inner ? [] : this.sparks.values())], stays = inner ? undefined : this.result?.el;
     for (const x of Array.from(canvas.childNodes)) if (x !== stays) x.remove();
     if (stays?.parentNode === canvas) { const at = all.indexOf(stays); stays.before(...all.slice(0, at)); stays.after(...all.slice(at + 1)); } else canvas.append(...all);
@@ -1192,6 +1194,31 @@ export class FlowFrame {
     return this.result.el;
   }
 
+  // ---- those who look on, and the way back ----
+
+  private watcherDisc(w: FlowSquare, c?: FlowCall): HTMLElement { const [x] = this.castAt(w, c), y = this.who(x); return aiDisc(y.info, `${y.name}: ${w.what}`, (at) => this.openAi(x, at), "small"); }
+  private get backDeeds(): Omit<BackDeeds, "onSize"> {
+    const s = this.shot!.scheme!, no = this.at;
+    return { me: () => youDisc("small"), mark: (from) => { const w = s.watchers?.find((x) => x.id === from); return w ? this.watcherDisc(w) : signDisc("micro", CODE, "", "small"); }, send: (a) => this.api.flowBack(this.id, { run: no, ...a }) };
+  }
+  /** What those at one step found, whole; while the run goes on the user may go back there from here. */
+  private openWatch(at: HTMLElement, all: FlowSquare[]) {
+    const passed = this.shot!.passed ?? [], ids = new Set(all.map((w) => w.id)), part = passed.find((p) => p.points.some((x) => ids.has(x.from))), points = part?.points.filter((x) => ids.has(x.from)) ?? [];
+    if (this.shot!.run?.state !== "running" || !points.length) {
+      const said = all.flatMap((w) => { const g = this.shot!.run!.givens.filter((x) => x.from === w.id).at(-1); return g ? [{ w, g }] : []; }), body: HTMLElement[] = [];
+      for (const { w, g } of said) { const own = points.filter((x) => x.from === w.id), one = h("div", "flow-came"); one.append(h("div", "flow-by", `${this.called(this.castAt(w, undefined)[0])}: ${w.what}`), ...(g.text ? [h("div", "flow-text", g.text)] : []), ...own.map((x) => h("div", "flow-text", [x.what, x.where, x.why].filter(Boolean).join("\n")))); body.push(one); }
+      this.openCard(at, h("b", "", t("flow.wSaid")), body);
+      return;
+    }
+    const field = new FlowField(this.api, this.page, 2, 160, (x) => { why.textContent = x; why.hidden = !x; }), why = h("div", "flow-why"), list = new BackList(field, { ...this.backDeeds, send: async (a) => { const no = await this.backDeeds.send(a); if (!no && !a.seek) this.closeCard(); return no; }, onSize: () => undefined }, part!.to);
+    why.hidden = true;
+    field.input.placeholder = t("flow.backText");
+    list.set(passed);
+    this.openCard(at, h("b", "", part!.name), [...field.parts, why, list.root], "back");
+    const { close } = this.card!;
+    this.card!.close = () => { field.dispose(); close(); };
+  }
+
   /** What was said, in quotes: so much of it as the card has room for (tell). */
   private readonly said = new WeakMap<HTMLElement, string>();
   private saying(text: string): HTMLElement { const el = h("span", "flow-saying"); this.said.set(el, text); return el; }
@@ -1220,7 +1247,7 @@ export class FlowFrame {
     if (part) { const x = h("div", "flow-q plain part", typeof part === "string" ? `${t("flow.checkedPart")}: ${part}` : t("flow.checkedPart")); x.title = x.textContent!; body.append(x); }
     const words_ = !low && !waits ? say?.text ?? gave?.text : undefined;
     if (words_?.trim()) { const line = h("div", "flow-q"); line.append(this.saying(words_)); if (say && cast.length > 1) line.prepend(h("b", "", `${this.who(this.hand(q, say.from, thing)).name}: `)); body.append(line); }
-    else if (!q.who && mine.length && !waits) { const g = mine.at(-1)!; body.append(h("div", "flow-q plain", [s.arrows.find((a) => a.from === q.id && a.parcel === g.parcel && a.button)?.button ?? g.parcel, ...(g.term ? [t("flow.byTerm")] : [])].join(" · "))); }
+    else if (!q.who && mine.length && !waits) { const g = mine.at(-1)!; body.append(h("div", "flow-q plain", [s.arrows.find((a) => a.from === q.id && a.parcel === g.parcel && a.button)?.button ?? g.parcel, ...(g.term ? [t(g.by ? "flow.byLead" : "flow.byTerm")] : [])].join(" · "))); }
     else if (!q.who && !q.each && r && !c) body.append(h("div", "flow-q plain", t("flow.youLater")));
     // (what the user decided upon stands at their step when they gave no files themselves)
     const made = mine.filter((g) => g.files.length && !hidden(g)).at(-1) ?? (about?.files.length ? about : undefined);
@@ -1288,6 +1315,7 @@ export class FlowFrame {
       let y = this.you.get(key);
       if (!y) { y = new PersonSquare(this.id, this.page, this.api, s, r!, q, on!, this.drafts.get(key), (d) => this.keepAnswer(key, on!.id, d)); this.you.set(key, y); } else y.renew(on!);
       y.points(this.at, this.pointsOf(on!.id), { let: this.letBe, drafts: this.drafts, begun: this.timeStands, by: (who) => this.named([who]).nodes });
+      if (!thing && this.shot!.passed?.some((p) => !p.now || p.points.length)) y.back(this.shot!.passed, this.backDeeds);
       y.onSize = () => { if (!this.coded) this.fit(); }; // (beside the code it takes the room it needs)
       el.classList.add("wait");
       el.classList.toggle("timed", !!q.wait);

@@ -1,14 +1,14 @@
 // The window's calls about the tab's workflow: the Workflow frame, the user's answer at their square, "Stop".
 import { ipcMain, shell } from "electron";
 import * as fs from "fs";
-import type { FlowAnswer, FlowFate, FlowLet, FlowPut, FlowSlot } from "../../flowTypes";
+import type { FlowAnswer, FlowFate, FlowLet, FlowPut, FlowReturn, FlowSlot } from "../../flowTypes";
 import { inFolder } from "../core/folders";
 import { tabs } from "../tabs/tabs";
 import { takeOver } from "../experts/cards";
 import { expertsChanged } from "../experts/expertIpc";
 import { carriedWords } from "./flowExperts";
 import { prepareOwn } from "./places";
-import { answerBegun, cutCalls, flowClose, flowFolder, flowHold, flowMicroskill, flowPast, flowSeen, flowShot, flowShow, giveByPerson, letByPerson, resumeRun, sayByPerson, setPlaces, stopRun, swapExpert, tellByPerson } from "./run";
+import { answerBegun, cutCalls, flowClose, flowFolder, flowHold, flowMicroskill, flowPast, flowSeen, flowShot, flowShow, giveByPerson, letByPerson, resumeRun, returnByPerson, sayByPerson, setPlaces, stopRun, swapExpert, tellByPerson } from "./run";
 
 /** Files put beside the user's words, as the window tells of them. */
 const puts = (v: unknown): FlowPut[] => (Array.isArray(v) ? v as FlowPut[] : []).map((f) => ({ path: String(f?.path ?? ""), ...(Number(f?.sec) > 0 ? { sec: Number(f.sec) } : {}),
@@ -34,6 +34,8 @@ export function registerFlowIpc() {
   // to all who work in these runs; a remark is let be, or taken up again
   ipcMain.handle("flow-tell", (_e, id: string, runs: unknown, text: string, files: unknown) => tellByPerson(String(id), (Array.isArray(runs) ? runs : []).map(Number), String(text ?? ""), puts(files)));
   ipcMain.handle("flow-let", (_e, id: string, a: FlowLet) => letByPerson(String(id), { run: Number(a?.run), point: Number(a?.point), state: String(a?.state) as FlowFate, version: Number(a?.version), value: a?.value === undefined ? undefined : Number(a.value), count: a?.count === undefined ? undefined : Number(a.count), allow: a?.allow === true, why: String(a?.why ?? "") }));
+  // back to an earlier part of the work
+  ipcMain.handle("flow-back", (_e, id: string, a: FlowReturn) => returnByPerson(String(id), { run: Number(a?.run), to: String(a?.to ?? ""), text: String(a?.text ?? ""), files: puts(a?.files), must: (a?.must ?? []).map(Number), words: (a?.words ?? []).map(Number), forget: a?.forget === true, seek: a?.seek === true }));
   ipcMain.on("flow-past", (_e, id: string, on: boolean) => flowPast(String(id), on === true));
   // the first lines of a text of the tab, for its small picture in a step
   ipcMain.handle("flow-lines", (_e, id: string, file: string) => { const t = tabs.get(String(id)); return t && inFolder(t.home, String(file)) ? firstLines(String(file)) : []; });

@@ -90,6 +90,7 @@ block.arrow(from, to, parcel, options?)
 block.each(name, { of, item?, atOnce?, sees? }, (one) => { ... })   // the same small scheme for every thing of a parcel, see "For each"
 
 participant.does(what, { shows?, sees?, microskills?, asks?, mustAsk? }): Square   // one thing it does; microskills: ["3d-concept"]: see "Microskills"; asks, mustAsk: experts it may or has to ask, see "Experts"; an AI may have several squares where it lives, it remembers all its calls; sees: "only": see "A step that sees only what it is handed"
+ai.watches(parcel, what, { of?, shows?, sees?, microskills? })   // it only looks on at every giving of that parcel: holds nobody, returns nothing, see "Those who look on"
 square.onCall(async (call) => note)             // your code before the call; squares of AIs only
 square.onGive(async (call, given) => complaint) // your code on what was given, by an AI or by the user
 
@@ -157,6 +158,9 @@ The file has one `export default (flow) => { ... }`: no `import`, not `async`. I
 - The one who leads is told of an open square of the user's only for the record. Does the scheme want something of it there (to lay the pictures side by side, to say what to look at)? `block.person.does("Accepts", { shows: [model], tells: true })`
   wakes it when the square opens. What it is to do then stands in the task or in the words of the template.
 - The user may be away: `block.person.does("Accepts", { shows: [patch], wait: "12h", then: later })`: without an answer for so long the bare parcel [later] goes on by itself. Their square shows how much time is left and what goes then. Once they have begun to answer (words, a file, a choice that is not sent yet) the time stands still. What the time decided is told as that, not as their word.
+- Is it a matter of taste (which of three sketches), and should the work not stand for long while nobody is there? `block.person.does("Choose a sketch", { shows: [sketches], lead: "1m" })`: the one who leads is asked for its opinion as the square
+  opens (`workflow_suggest`); it stands beside the field, and a minute after it came it goes in the user's place. One movement at the square stops that for good: from then on it waits for them alone. `true` is one minute. Not together with `wait`, and
+  not at a square that ends the work: the last word is the user's own. It is told as the choice of the one who leads, not as the user's word.
 - What the user has written, marked on a picture or attached at their square goes along with any button they press, a bare parcel too: its `text` and the files beside it reach the next participants as the user's words.
 
 ## Where an AI lives
@@ -341,6 +345,32 @@ export default (flow) => {
   block.result({ main: data });
 };
 ```
+
+## Those who look on
+
+Checks that send the work back cost it time, and much of what they send back the user would have let be, or would have thrown away together with the whole. So there are two ways to check, and a scheme may have both:
+
+- **one after the other**: a checker stands on the way and returns the work (`block.arrow` back with `rounds`, a gate, a join): "The case" above. For facts, and where a fault would spoil all that comes after it;
+- **side by side**: the work goes on at once, and somebody looks at it beside the way:
+
+```ts
+const form = block.stage("Form"), maker = form.ai("codex", { name: "Maker", prompt: "..." }), eye = form.ai("claude", { name: "Eye", prompt: "You look at a 3D form as its future owner would." });
+const makes = maker.does("builds the form", { shows: [sketch] });
+eye.watches(shape, "compares the form with the sketch", { shows: [sketch] });
+```
+
+- `watches` is no square on the way: no arrow leads to it or from it, and it gives one thing alone, its remarks. It is called with every giving of the parcel, looks only at the newest, and takes a place among those at work only when the work itself
+  needs none. Of what it is called with a program may have made pictures first: `eye.watches(pictures, "...", { of: shape })` - called by the pictures, its remarks are on [Shape].
+- Focus tells it how to remark, its prompt need not: a flag for the user of at most six words ("square steering wheel"; longer ones are not taken), and apart from it, for the one who mends it, all that is needed to do it right. In the scheme
+  a small card beside the step shows who looks there and the flags, with a raised hand; a click opens the whole.
+- Who looks on does nothing else in the scheme, and begins anew at every call. Take another kind of AI than the one that made the work, one or two to a step, and none where the user looks at once anyway (sketches).
+- Nobody who makes a later part is told of the flags: whether the work goes back is the user's to decide.
+
+**Going back.** In a scheme with those who look on every square of the user's has the button "Go back…", and so has every raised hand: a list of all the stages behind, each with its flags and with what the user said there. They tick what is to be mended, write what
+is wrong, choose the stage, and everything from it on is made once more; no arrow of the scheme is needed for that. What is not made anew yet stands pale, as it was the last time. Whoever makes a part again reads first of all: what the user says now, what was wrong there and must
+be mended (what they ticked, and their own earlier words), and the other flags for information. "Redo and forget the later stages" does away with all that was made, said and remarked from that stage on, and its AIs begin with a clean memory: for when the
+remarks themselves led astray. "I don't know where the mistake is" leaves it to the one who leads to find the stage. So do not build long ways back through a scheme with `button`s; a way back to the maker of the same stage ("Draw others") is fine.
+A stage is where one goes back to: one thing that is made, and all that belongs to it.
 
 ## Stages
 
@@ -633,6 +663,10 @@ const builds = block.code.does("builds the page", {
   nothing. Those at work read it at once, and nothing made without knowing it is taken; the others read it with their next call. `item`: one thing of a "for each". `allow`: the numbers of the remarks (`workflow_state` lists them) they let be with these words; for what a gate found that is the only way but mending. What the words mean you say, Focus only looks whether the user wrote
   them; the user sees in the chat which remarks you named. An interrupted run is told only when `runs` names it. Do not
   make a number of a soft word.
+- **Back to an earlier part**: `workflow_back(to, message, text, must, forget, run)` makes everything from that stage on once more. Only at the user's word, `message` is their chat message that says so; `workflow_state` lists the stages behind and the
+  flags of those who look on, `must` names those that have to be mended. When the user pressed "I don't know where the mistake is", Focus wakes you with what they wrote: look at what came out of each stage, find the earliest one where it went wrong, and go
+  back there without asking. It works in every scheme that has stages, those without anybody who looks on too.
+- **Your opinion**: at a square with `lead` Focus asks you as it opens. Look at the pictures yourself, hold them against the task and the user's words, then `workflow_suggest(call, parcel, pick, text)`: what you would take, and why in a sentence. Do it at once: the time begins with it.
 - You are woken when the run ends, is stopped or a call stands, and when a square of the user's opens that says `tells: true`: get ready what the scheme or the task wants for it. Then the reason says what to do:
   - the participant cannot go on or gave nothing: `workflow_answer(call, text)` tells it how to go on. Participants are told to ask you for whatever they miss or do not understand, and they see only their calls: a thing from another tab, an earlier
     version, what the user meant. Find it yourself and answer with the full paths of the files (`text`), or put them into the folder of the call; ask the user only when you cannot find it;

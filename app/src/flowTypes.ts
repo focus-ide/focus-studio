@@ -31,8 +31,10 @@ export interface FlowAi {
  *  tells: of the user's square, the one who leads is woken when it opens, not only told for the record.
  *  main: of the user's square, the parcel it is about: shown first and large; without it the window finds it itself (window/flow/flowOutcome.ts).
  *  expert: it is done by this expert (who: "expert"): it is handed what came and what is in shows, thinks it over and gives one parcel of words.
- *  advice: whom its AIs may ask on the way; must: without the answer to a question put in this very call nothing is taken. */
-export interface FlowSquare { id: string; who: string; what: string; shows: string[]; stage?: string; main?: string; team?: string[]; says?: number; enough?: number; tells?: true; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; showsAll?: string[]; wait?: { ms: number; then: string }; gate?: { back: string; on: string }; blind?: true; sees?: "only"; /** What its AIs are handed with every call, by name (microskills.ts). */ microskills?: string[]; expert?: string; /** ... in so many minutes at most. */ minutes?: number; advice?: { expert: string; must?: true }[]; at: FlowAt }
+ *  advice: whom its AIs may ask on the way; must: without the answer to a question put in this very call nothing is taken.
+ *  lead: of the user's square, the one who leads gives its opinion as it opens; when the user does not touch the square for so long (ms) after that, the opinion goes in their place.
+ *  watches: of one who only looks on (FlowScheme, watchers): every giving of this parcel calls it, gives: its remarks, its only parcel. */
+export interface FlowSquare { lead?: { ms: number }; watches?: string; gives?: string; id: string; who: string; what: string; shows: string[]; stage?: string; main?: string; team?: string[]; says?: number; enough?: number; tells?: true; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; showsAll?: string[]; wait?: { ms: number; then: string }; gate?: { back: string; on: string }; blind?: true; sees?: "only"; /** What its AIs are handed with every call, by name (microskills.ts). */ microskills?: string[]; expert?: string; /** ... in so many minutes at most. */ minutes?: number; advice?: { expert: string; must?: true }[]; at: FlowAt }
 /** A square that does its own small scheme for each thing (who: "each"): of - the parcel whose files, or lines of text, are the things; item - what
  *  the inner scheme calls one of them, its input; atOnce: so many side by side; all: the parcel with what came out of every one, in order. */
 export interface FlowEach { of: string; item: string; atOnce: number; all: string; scheme: FlowScheme }
@@ -58,10 +60,11 @@ export interface FlowJoin { some: string; none: string; reject?: string[]; pass?
 export interface FlowArrow {
   id: string; from: string; to: string; parcel: string; rounds?: number; then?: string; thenAlso?: string[]; button?: string; context?: true; back?: true; backThen?: true; at: FlowAt;
 }
-/** stages: the parts of the work in their order; in: the one it lies in. The work goes along the arrows; a stage is where its squares are drawn and its AIs live.
+/** watchers: those who look at the work beside its way. No arrow leads to them or from them: they hold nobody and send nothing back, what they find stands beside the step for the user.
+ *  stages: the parts of the work in their order; in: the one it lies in. The work goes along the arrows; a stage is where its squares are drawn and its AIs live.
  *  Every square is in one of them, or there are none.
  *  result: which parcels the Workflow frame shows at the end; without it, it finds them itself (window/flow/flowOutcome.ts). */
-export interface FlowScheme { block: string; input: string; parcels: FlowParcel[]; ais: FlowAi[]; squares: FlowSquare[]; arrows: FlowArrow[]; stages?: { name: string; in?: string; at: FlowAt }[]; result?: { main: string; also?: string[] } }
+export interface FlowScheme { block: string; input: string; parcels: FlowParcel[]; ais: FlowAi[]; squares: FlowSquare[]; watchers?: FlowSquare[]; arrows: FlowArrow[]; stages?: { name: string; in?: string; at: FlowAt }[]; result?: { main: string; also?: string[] } }
 
 /** What is wrong in a scheme's file, or worth a look (warn). */
 export interface FlowFault extends Partial<FlowAt> { text: string; warn?: true }
@@ -104,6 +107,10 @@ export interface FlowCall {
   basis?: Record<string, number>;
   /** Of the user's square with a time for the answer. from: it is counted from here (the computer slept, or they took back what they had begun to answer); held: they have begun to answer, it stands meanwhile; no: what was to go on by itself was not taken, for this reason, so it waits for the user alone. */
   term?: { from?: number; no?: string; held?: true };
+  /** Of the user's square where the one who leads may choose in their place (lead): what it would give. */
+  opinion?: { parcel: string; text: string; picked?: number[]; by: string; kind: MemberKind; at: number };
+  /** It was called off: the user went back to an earlier part of the work. Nothing was given in it. */
+  off?: true;
   /** What an AI was told in it beside the parcels, by the scheme's code and by the one who leads. */
   told?: { note?: string; refs?: { path: string }[] };
   askedAt?: number; doneAt?: number; gave?: number; trouble?: { k: "cannot" | "silent" | "limit" | "failed" | "most"; text: string; at: number; /** Of a team: with whom. */ who?: string };
@@ -128,6 +135,9 @@ export interface FlowSay { n: number; from: string; text: string; at: number; ca
 export interface FlowChat { says: FlowSay[]; heard: Record<string, number> }
 
 /** cut: Focus was closed while it went on; it can be gone on with. most: so many calls of its AIs at most. stale: at its end, the last givings of a name that newer work should have replaced. */
+/** The user went back to an earlier part of the work: from there on everything is made once more. to: a stage by its name, or a square; squares: all that is made anew; upto: the last parcel there was then;
+ *  word: the number of what they said with it; must: the remarks they want mended, words: what they had said before that holds; forget: what was given, said and found in these squares is gone for everybody at work. */
+export interface FlowBack { at: number; to: string; squares: string[]; upto: number; word?: number; must: number[]; words: number[]; forget?: true }
 /** How long there was work, in ms: in all, in each stage by its name, at each step by its id; go: at the present call of a step, or its last (its number, how long). The
  *  user's time to answer is not in it, nor the time Focus is closed. */
 export interface FlowTime { all: number; stages: Record<string, number>; steps: Record<string, number>; go: Record<string, [call: number, ms: number]> }
@@ -148,6 +158,12 @@ export interface FlowRun {
   chats?: Record<string, FlowChat>;
   /** What was said to the whole run, or of one thing of it, outside of the parcels and the chats. */
   notes?: FlowNote[];
+  /** When the user went back in it, and where to. */
+  backs?: FlowBack[];
+  /** What they wanted forgotten as they went back: nobody at work knows of it, its files stay. */
+  gone?: { givens: FlowGiven[]; calls: FlowCall[]; notes: FlowNote[] };
+  /** They do not know in which part the fault lies: the one who leads is to find it and goes back there. word: what they said. */
+  seeks?: { at: number; word: number };
   /** The experts the user put in the place of those the scheme names, as the run began. */
   swaps?: Record<string, string>;
   /** What was taken and said in it is counted, so that its order is known whatever the clock says: up to here. */
@@ -159,8 +175,8 @@ export interface FlowRun {
 /** What becomes of a remark. disputed: the author does not agree; allowed: the user lets it be; nofault: it is none. */
 export type FlowFate = "open" | "disputed" | "fixed" | "allowed" | "nofault";
 /** Words to the whole run while it goes on. by: "" - the user, else the AI that leads it; quote: the user's own words it passes on; item: of one thing of a "for each" alone;
- *  thing: whose case it belongs to, when that is known (case.ts); on: what the user decides of remarks with them, version: of the work they had before them, why: their own reason, when it was asked for apart. */
-export interface FlowNote { word?: number; by: string; text: string; at: number; ord?: number; quote?: string; files?: FlowFile[]; item?: string; thing?: string; on?: { id: number; state: "allowed" | "open"; version?: number; why?: string }[] }
+ *  thing: whose case it belongs to, when that is known (case.ts); stage: said to one part of the work as they went back to it; on: what the user decides of remarks with them, version: of the work they had before them, why: their own reason, when it was asked for apart. */
+export interface FlowNote { word?: number; by: string; text: string; at: number; ord?: number; quote?: string; files?: FlowFile[]; item?: string; thing?: string; stage?: string; on?: { id: number; state: "allowed" | "open"; version?: number; why?: string }[] }
 /** One remark in a parcel. Without id it is a new one (it gets a number when the parcel is taken); with it, what its giver says of that one: state, why, word - the number of the
  *  user's words that allow it. item: of a series, which thing. Of a program: check - which of its checks; key - a name of the place that stays from version to version; value, limit, unit:
  *  the number and what it was held against; worse: which way it gets worse; count: so many such things at that place; cause: of a thing without a number, the first line of the error.
@@ -198,6 +214,8 @@ export interface FlowCase { points: FlowCasePoint[]; yours: Record<number, numbe
 /** The user's decision on a remark: of which run, and how it stood before their eyes when they took it. The answer: why not, or how it stands by now when that is something else - then nothing is decided. */
 export interface FlowLet { run: number; point: number; state: FlowFate; version: number; value?: number; count?: number; allow: boolean; why: string }
 export interface FlowLetAnswer { why?: string; now?: Pick<FlowCasePoint, "state" | "version" | "value" | "count" | "unit"> }
+/** The user goes back to an earlier part of the work. must, words: what they ticked; forget: with all that came after it forgotten; seek: they do not know where the fault lies, the one who leads finds it. */
+export interface FlowReturn { run: number; to: string; text: string; files: FlowPut[]; must: number[]; words: number[]; forget?: boolean; seek?: boolean }
 /** What became of words said to a run: their number there, or why they are not in it. */
 export interface FlowTold { no: number; word?: number; why?: string }
 
@@ -230,6 +248,12 @@ export interface FlowShot {
   microskills: Record<string, { name: string; about: string }>;
   /** The experts the scheme names, by those names. */
   experts: Record<string, FlowExpert>;
+  /** Of a run with those who look on: the parts of the work that are behind, in their order. */
+  passed?: FlowPassed[];
+  /** ... and all that they found and nobody has settled, of what is to be made anew too. from: which of them. */
+  flags?: { id: number; from: string; what: string }[];
 }
+/** A part of the work the user may go back to, with what was said of it. no: its number, as the scheme shows it; now: the work is at it; points: what those who look on found in it (from: which of them), words: what the user said there. */
+export interface FlowPassed { to: string; no: string; name: string; now?: true; points: { id: number; what: string; where?: string; why: string; by: string; from: string }[]; words: { no: number; text: string }[] }
 /** The user's answer at their square. files: paths; picked: numbers from 1; along: files beside the text of a parcel that holds none. */
 export interface FlowAnswer { parcel: string; text?: string; files?: string[]; picked?: number[]; along?: FlowPut[] }

@@ -1,7 +1,7 @@
 // The user's square of a scheme while it waits for them: first and large what they decide upon (flowOutcome.ts, mainAt), a model turned right here, or
 // pictures with a line for a remark under each; what is done with one of them has its button under that very one, so no mark has to say what is meant. Right
 // after it what they answer with: a field for words, files to add, one button per parcel it gives. All that was said and given besides stands below, folded. It is put together from the parcels alone, no scheme draws it.
-import type { FlowCall, FlowCasePoint, FlowFile, FlowGiven, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes.js";
+import type { FlowCall, FlowCasePoint, FlowFile, FlowGiven, FlowPassed, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes.js";
 import { cacheGet, cachePut } from "../cache.js";
 import { h, named, words } from "../helpers.js";
 import { lang, t } from "../i18n.js";
@@ -18,6 +18,7 @@ import { FlowField } from "./flowField.js";
 import { handAt } from "./flowHomes.js";
 import { lastWords, mainAt, sameAgain, wordsOf } from "./flowOutcome.js";
 import { RemarkList, type RemarkDeeds } from "./flowRemarks.js";
+import { type BackDeeds, BackList } from "./flowWatch.js";
 import { filesBox, fileTile, fileTiles, openSkins, openThing, packOf, seeRow, sign, thingPicture, took } from "./flowParts.js";
 
 /** The rows the user has opened, by the square and the parcel: they are open the next time too. */
@@ -142,10 +143,66 @@ export class PersonSquare {
     this.adds();
     this.note.hidden = true;
     if (q.wait) ask.append(this.waits(q.wait, ways.get(q.wait.then)?.button ?? q.wait.then));
+    if (q.lead) ask.append(this.leads(q.lead.ms, (parcel) => ways.get(parcel)?.button ?? parcel));
     if (!this.ticks && from && outs.some((o) => o.content.revise && o.content.of === from.parcel)) { ask.append(this.goes = h("div", "flow-goes")); this.tellGoes(); }
-    ask.append(this.note, row);
+    ask.append(this.note, this.gives = row);
     this.root.append(...below);
   }
+  private readonly gives: HTMLElement;
+  /** The way back to an earlier part of the work: its button beside the others, the list under them. */
+  private list?: BackList;
+  back(passed: FlowPassed[], deeds: Omit<BackDeeds, "onSize">) {
+    if (!this.list) {
+      const own = this.field ? undefined : this.fieldOfBack = new FlowField(this.api, this.page, 2, 160, (x) => this.say(x)), b = h("button", "flow-give calm", t("flow.back")), box = h("div", "flow-backbox");
+      if (own) { own.input.placeholder = t("flow.backText"); own.onSize = () => this.onSize?.(); box.append(...own.parts); }
+      const list = this.list = new BackList(this.field ?? own!, { ...deeds, send: async (a) => { const why = await deeds.send({ ...a, text: [this.under(), a.text].filter(Boolean).join("\n\n") }); if (!why && !a.seek) { this.gone = true; this.keep(); } return why; }, onSize: () => this.onSize?.() });
+      box.append(list.root);
+      box.hidden = true;
+      b.setAttribute("aria-expanded", "false");
+      b.addEventListener("click", () => { box.hidden = !box.hidden; b.classList.toggle("on", !box.hidden); b.setAttribute("aria-expanded", String(!box.hidden)); this.onSize?.(); if (!box.hidden) requestAnimationFrame(() => { own?.fit(); box.scrollIntoView({ block: "nearest", behavior: "smooth" }); }); });
+      this.gives.append(b);
+      this.ask.append(box);
+    }
+    this.list.set(passed);
+  }
+  private fieldOfBack?: FlowField;
+  /** What stands under the pictures, each with its number. */
+  private under() { return [...this.notes.values()].filter((n) => n.field.input.value.trim()).map((n) => `${n.name}: ${n.field.input.value.trim()}`).join("\n"); }
+
+  /** The opinion of the one who leads: a line beside the field, to read under the mouse, a click takes it over. While nobody has touched the square it counts down to the moment it goes in their place. */
+  private leads(ms: number, button: (parcel: string) => string): HTMLElement {
+    const el = h("div", "flow-opinion"), face = h("span", "flow-oface"), b = h("button", "", "") as HTMLButtonElement, left = h("span", "flow-soon"), box = h("div", "flow-osays"), picked = () => this.call.opinion?.picked ?? [], what = () => { const o = this.call.opinion!; return [[button(o.parcel), ...(picked().length ? [picked().map((n) => `№${n}`).join(", ")] : [])].join(": "), o.text].filter(Boolean).join("\n"); };
+    const show = (on: boolean) => { if (box.hidden === !on || !this.call.opinion) return; box.hidden = !on; this.onSize?.(); };
+    const tell = () => {
+      const o = this.call.opinion, rest = o ? Math.max(0, Math.ceil((o.at + ms - Date.now()) / 1000)) : 0;
+      b.textContent = t(o ? "flow.opinion" : "flow.opinionSoon");
+      b.disabled = !o;
+      if (o && !face.childElementCount) face.append(aiMark({ kind: o.kind }));
+      if (o) box.textContent = what();
+      left.textContent = !o || this.call.term?.held || this.here ? "" : this.call.term?.no !== undefined ? t("flow.waitNot", { parcel: button(o.parcel), why: this.call.term.no }) : t("flow.opinionGoes", { time: `${Math.floor(rest / 60)}:${String(rest % 60).padStart(2, "0")}` });
+    };
+    box.hidden = true;
+    b.addEventListener("pointerenter", () => show(true));
+    b.addEventListener("focus", () => show(true));
+    for (const e of ["pointerleave", "blur"]) b.addEventListener(e, () => show(false));
+    b.addEventListener("click", () => {
+      const o = this.call.opinion;
+      if (!o) return;
+      if (o.text && this.field && !this.field.input.value.includes(o.text)) { this.field.input.value = [this.field.input.value.trim(), o.text].filter(Boolean).join("\n"); this.field.fit(); }
+      const of = this.s.parcels.find((p) => p.name === o.parcel)?.content.of;
+      if (of && this.ticks && picked().length) for (const m of Array.from(this.root.querySelectorAll<HTMLElement>(".flow-pick > .flow-mark"))) { const no = Number(m.parentElement!.querySelector("i")?.textContent); if (picked().includes(no) !== (m.getAttribute("aria-pressed") === "true")) m.click(); }
+      this.store();
+    });
+    // they are here: from the first movement on it waits for them alone (a hand that is not there moves nothing: a card that slides under a resting mouse is no movement)
+    const came = (e: Event) => { if (this.here || (e instanceof PointerEvent && e.type === "pointermove" && !e.movementX && !e.movementY)) return; this.here = true; this.api.flowBegun(this.id, this.call.id, true); tell(); };
+    for (const e of ["pointermove", "pointerdown", "keydown", "input", "wheel", "dragover"]) this.root.addEventListener(e, came, { capture: true, passive: true });
+    tell();
+    this.tick = tell;
+    this.clock = window.setInterval(tell, 1000);
+    el.append(face, b, left, box);
+    return el;
+  }
+  private here = false;
   /** Those to be made again: the marked ones and those something is written under; all of them when something is said to all. */
   private again(): number[] {
     const noted = [...this.notes.values()].filter((n) => n.field.written).map((n) => n.no);
@@ -474,7 +531,7 @@ export class PersonSquare {
     if (!why) { this.gone = true; this.keep(); }
     return why;
   }
-  dispose() { clearInterval(this.clock); this.field?.dispose(); for (const n of this.notes.values()) n.field.dispose(); this.seenWide.disconnect(); this.box?.dispose(); }
+  dispose() { clearInterval(this.clock); this.field?.dispose(); this.fieldOfBack?.dispose(); for (const n of this.notes.values()) n.field.dispose(); this.seenWide.disconnect(); this.box?.dispose(); }
 }
 /** All of it are pictures. */
 const pictures = (g: FlowGiven) => g.files.length > 0 && g.files.every((f) => f.kind === "image");
