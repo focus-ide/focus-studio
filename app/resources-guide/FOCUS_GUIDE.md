@@ -161,7 +161,7 @@ own hooks and session files: it costs no tokens and nothing of it reaches the AI
   Codex, the Antigravity CLI and Grok Build when their program file is replaced by a newer version. When one is waiting, an arrow `↑` stands after the
   AI's name and its menu has "Restart with the update": the same conversation goes on in the new version (a busy AI restarts
   once it is free). Focus restarts an AI by itself only after the autopause switched it off.
-- **Colours**: Claude is orange, GPT is green, Gemini is violet, Grok is silver: their buttons above the chat and their names in it (the activity icons are white); within a family each AI's
+- **Colours**: Claude is orange, GPT is green, Gemini is violet, Grok is turquoise: their buttons above the chat and their names in it (the activity icons are white); within a family each AI's
   messages have their own shade of background.
 
 **Console.** The AI's real program (Claude Code, Codex, the Antigravity CLI, Grok Build) in a terminal: right click on its name → "Open the console". It slides out

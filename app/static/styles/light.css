@@ -18,10 +18,10 @@
 [data-light] .fam-gemini.tint-1 { --m-mark: #8c2f97; --m-line: #bd63c6; --m-base: #fef8fe; --m-glow: #f3d4f6; --m-soft: #fbeafc; --m-edge: #e3b6e7; }
 [data-light] .fam-gemini.tint-2 { --m-mark: #3f49a6; --m-line: #7a86dc; --m-base: #f8f9ff; --m-glow: #d7dbf9; --m-soft: #ebedfc; --m-edge: #b9bfee; }
 [data-light] .fam-gemini.tint-3 { --m-mark: #6b4a80; --m-line: #a384b8; --m-base: #fcfafd; --m-glow: #e6d9ee; --m-soft: #f3edf7; --m-edge: #d0bddb; }
-[data-light] .fam-grok { --m-name: #3f4651; --m-mark: #3f4651; --m-oval: #5b626e; --m-line: #8b94a3; --m-base: #fbfbfc; --m-glow: #dfe3ea; --m-soft: #eff1f4; --m-edge: #c5cbd5; }
-[data-light] .fam-grok.tint-1 { --m-mark: #6f5a2f; --m-line: #a98f5c; --m-base: #fdfcf8; --m-glow: #efe4cc; --m-soft: #f7f2e6; --m-edge: #d9c9a4; }
-[data-light] .fam-grok.tint-2 { --m-mark: #34586f; --m-line: #6b90aa; --m-base: #f8fbfd; --m-glow: #d3e2ec; --m-soft: #eaf2f7; --m-edge: #b3cad9; }
-[data-light] .fam-grok.tint-3 { --m-mark: #7a434e; --m-line: #b07a86; --m-base: #fefafa; --m-glow: #f0d9dd; --m-soft: #f9eef0; --m-edge: #dfbcc3; }
+[data-light] .fam-grok { --m-name: #0a6577; --m-mark: #0a6577; --m-oval: #0c7f93; --m-line: #2aa9bf; --m-base: #f4fcfd; --m-glow: #c3eaf1; --m-soft: #e1f4f8; --m-edge: #9dd5df; }
+[data-light] .fam-grok.tint-1 { --m-mark: #3f6870; --m-line: #7ba6af; --m-base: #f8fbfc; --m-glow: #d8e7ea; --m-soft: #ecf3f5; --m-edge: #b7cdd2; }
+[data-light] .fam-grok.tint-2 { --m-mark: #0f5573; --m-line: #3f8cab; --m-base: #f5fafd; --m-glow: #c6dfeb; --m-soft: #e4f0f6; --m-edge: #a3c8da; }
+[data-light] .fam-grok.tint-3 { --m-mark: #14707f; --m-line: #55c3d6; --m-base: #f6fdfe; --m-glow: #d3f2f7; --m-soft: #e9f9fb; --m-edge: #afe0e8; }
 /* Grok's mark is white: dark on a light ground (an oval, a disc and the scheme's own ground are dark: there it stays white) */
 [data-light] .llm[src$="llm/grok.png"]:not(.oval .llm, .chat-waits-ai .llm, :is(.flow-copies, .flow-strip-bar, .flow-scroll, .flow-cside, .flow-case, .flow-tellcard) .llm) { filter: brightness(0) opacity(.8); }
 [data-light] .chat-msg { color: var(--text); box-shadow: 0 3px 10px color-mix(in srgb, var(--m-line, transparent) 14%, transparent); }

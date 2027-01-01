@@ -15,10 +15,10 @@
 .fam-gemini.tint-1 { --m-mark: #eaa3ee; --m-line: #bd63c6; --m-base: #1c131d; --m-glow: #5c2562; --m-soft: #2a1f2c; --m-edge: #4e2d53; }
 .fam-gemini.tint-2 { --m-mark: #b4bcf5; --m-line: #7a86dc; --m-base: #14161f; --m-glow: #2e3670; --m-soft: #20222f; --m-edge: #353b60; }
 .fam-gemini.tint-3 { --m-mark: #d9c2e6; --m-line: #a384b8; --m-base: #1a171d; --m-glow: #4a3658; --m-soft: #28232c; --m-edge: #443650; }
-.fam-grok { --m-name: #d9dee7; --m-mark: #d9dee7; --m-oval: #5b626e; --m-line: #959eac; --m-base: #16181c; --m-glow: #3a404a; --m-soft: #23262c; --m-edge: #3d434d; }
-.fam-grok.tint-1 { --m-mark: #e6d2ae; --m-line: #b39a6c; --m-base: #1b1813; --m-glow: #4d4128; --m-soft: #29251d; --m-edge: #4a4029; }
-.fam-grok.tint-2 { --m-mark: #b7d0e2; --m-line: #7699b3; --m-base: #12181d; --m-glow: #294455; --m-soft: #1e262c; --m-edge: #31454f; }
-.fam-grok.tint-3 { --m-mark: #e5c0c7; --m-line: #b28590; --m-base: #1c1517; --m-glow: #4d2f36; --m-soft: #2a2123; --m-edge: #4b3339; }
+.fam-grok { --m-name: #63e0f0; --m-mark: #63e0f0; --m-oval: #0c7f93; --m-line: #22b6cf; --m-base: #0b191e; --m-glow: #0d4f5e; --m-soft: #16282d; --m-edge: #1a4650; }
+.fam-grok.tint-1 { --m-mark: #b4e4ea; --m-line: #6fa9b3; --m-base: #121a1c; --m-glow: #2b4a52; --m-soft: #20292b; --m-edge: #34484d; }
+.fam-grok.tint-2 { --m-mark: #5cc0e0; --m-line: #1f86a8; --m-base: #0b161d; --m-glow: #0b3f57; --m-soft: #15242d; --m-edge: #17394b; }
+.fam-grok.tint-3 { --m-mark: #c9f6ff; --m-line: #4fd3ea; --m-base: #0e1b20; --m-glow: #1b6a7c; --m-soft: #1a2c32; --m-edge: #26545f; }
 /* its middle is the middle of its capital letters, whatever the skin's font: every font has its own room above and below them */
 .oval { --h: 23px; display: inline-block; max-width: 100%; box-sizing: border-box; padding: calc(var(--h) / 2 - .5cap) 11px; text-box: trim-both cap alphabetic; border-radius: 20px; background: var(--m-oval, #55565c); color: #fff;
   font: 600 14px/1.45 var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
