@@ -1,7 +1,8 @@
 # Focus for the Mac: not signed by Apple, without updates. A push to the branch "mac" builds the disk images, for Apple
 # silicon and for Intel, and tries the program; the images and the pictures of it running are kept with the run. Both are
 # made on an Intel Mac: GitHub is often short of the others, and of these too, so two kinds are asked for and one is enough.
-# Images are kept only when the program started there; the one for Apple silicon is tried on such a Mac afterwards.
+# Images are kept only when the program started there; the one for Apple silicon is tried on such a Mac afterwards, again on
+# whichever of two kinds comes.
 # mac-release.yml puts the images out.
 name: Mac trial
 on:
@@ -91,7 +92,12 @@ jobs:
   apple-silicon:
     needs: build
     if: always() # one of the two kinds above may never have come
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
@@ -119,3 +125,4 @@ jobs:
         with:
           path: build/mac-check/check-arm64.html
           archive: false
+          overwrite: true

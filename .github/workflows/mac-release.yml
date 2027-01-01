@@ -20,8 +20,8 @@ jobs:
       - run: |
           run=$(gh api "repos/$GH_REPO/actions/workflows/mac.yml/runs?head_sha=$GITHUB_SHA&per_page=1" --jq '.workflow_runs[0].id // empty')
           test -n "$run" || { echo "::error::Mac trial has not run for this commit"; exit 1; }
-          tried=$(gh api "repos/$GH_REPO/actions/runs/$run/jobs" --jq '.jobs[] | select(.name == "apple-silicon") | .conclusion')
-          test "$tried" = success || { echo "::error::Run $run: the program was not seen working on Apple silicon ($tried)"; exit 1; }
+          tried=$(gh api "repos/$GH_REPO/actions/runs/$run/jobs" --jq '.jobs[] | select(.name | startswith("apple-silicon")) | .conclusion')
+          grep -qx success <<< "$tried" || { echo "::error::Run $run: the program was not seen working on Apple silicon ($(echo $tried))"; exit 1; }
           gh run download "$run" -n focus-mac-x64 -n focus-mac-arm64 -D dmg
           find dmg -name '*.dmg'
           mv "$(find dmg -name '*-arm64.dmg')" Focus-mac-arm64.dmg
