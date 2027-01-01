@@ -8,7 +8,7 @@ import * as zlib from "zlib";
 import type { FlowFile, FlowRun, FlowScheme } from "../../flowTypes";
 import { inFolder, manyNamed, projectKey } from "../core/folders";
 import { newest } from "../core/safeFile";
-import { filesOf, partsOf } from "./each";
+import { filesOf, withGone } from "./each";
 import { carryTo } from "./putAway";
 import { becomes, lockedNow, seal } from "./store";
 
@@ -107,7 +107,7 @@ async function tmpOf(f: Lying, known: Known): Promise<number[] | undefined> {
  *  name of another file is not to be written to). */
 export async function planTidy(dir: string, s: FlowScheme, r: FlowRun, told: Spoken, copies = false, known: Known = {}): Promise<Tidy> {
   const there = await lying(dir), plan: Tidy = { stamp: stampOf(dir, there), free: [], held: 0, same: [] }, tmps = new Map<number, Tmp>();
-  for (const p of partsOf(s, r)) for (const c of p.r.calls) if (c.state === "done" && c.gave !== undefined) { const at = path.join(dir, `call-${c.id}`, TRIES), files = there.filter((f) => inFolder(at, f.at)); if (files.length) tmps.set(c.id, { at, files }); }
+  for (const p of withGone(s, r)) for (const c of p.r.calls) if (c.state === "done" && (c.gave !== undefined || c.off)) { const at = path.join(dir, `call-${c.id}`, TRIES), files = there.filter((f) => inFolder(at, f.at)); if (files.length) tmps.set(c.id, { at, files }); }
   const free = new Map([...tmps].filter(([, x]) => !meant(dir, x, told))), callOf = (f: string) => Number(/^call-(\d+)[\\/]/.exec(path.relative(dir, f))?.[1] ?? 0);
   // all that stays is looked into, what stays because of that too
   const left = new Set(there.filter((f) => !/^run\.json/.test(path.relative(dir, f.at))));

@@ -82,9 +82,11 @@ function laid(s: FlowScheme, r: FlowRun, q: FlowSquare): Pick<FlowCall, "shows" 
   return { shows: shows.map((g) => g.no), ...(old.length ? { old: old.map((g) => g.no) } : {}), ...staleIn(s, r, r.givens) };
 }
 export const callFor = (s: FlowScheme, r: FlowRun, q: FlowSquare, came: FlowCame[], now: number): FlowCall => ({ id: nextCall(r), square: q.id, n: [...(r.gone?.calls ?? []), ...r.calls].filter((c) => c.square === q.id).length + 1, came, ...laid(s, r, q), state: "waiting", at: now });
-/** One who looks on is called with a new version of what it watches. One that waits for its turn still gets the newest: nobody looks at what is not there any more. */
+/** One who looks on is called with a new version of what it watches. One that waits for its turn still gets the newest: nobody looks at what is not there any more. One that came to grief over the last one leaves it be:
+ *  nobody comes to help it, and it would look at nothing more. (At a limit it goes on by itself.) */
 function watch(s: FlowScheme, r: FlowRun, w: FlowSquare, g: FlowGiven, now: number) {
-  const came = [{ given: g.no, arrow: "" }], was = r.calls.find((c) => c.square === w.id && c.state === "waiting");
+  const came = [{ given: g.no, arrow: "" }], was = r.calls.find((c) => c.square === w.id && c.state === "waiting"), stuck = r.calls.find((c) => c.square === w.id && c.state === "open" && c.trouble && c.trouble.k !== "limit");
+  if (stuck) Object.assign(stuck, { state: "done", off: true, doneAt: now, trouble: undefined, place: undefined });
   if (was) { delete was.old; delete was.stale; delete was.trouble; Object.assign(was, laid(s, r, w), { came, at: now }); } else r.calls.push(callFor(s, r, w, came, now));
 }
 

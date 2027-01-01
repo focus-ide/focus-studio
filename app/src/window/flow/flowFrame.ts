@@ -1215,6 +1215,7 @@ export class FlowFrame {
     field.input.placeholder = t("flow.backText");
     list.set(passed);
     this.openCard(at, h("b", "", part!.name), [...field.parts, why, list.root], "back");
+    for (const { q, c } of this.yours()) if (q.lead && !c.term?.held) this.api.flowBegun(this.id, c.id, true); // (they are at it: nothing is decided in their place meanwhile)
     const { close } = this.card!;
     this.card!.close = () => { field.dispose(); close(); };
   }

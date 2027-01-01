@@ -3,7 +3,7 @@
 // plain data, like engine.ts; its words for the AIs are in caseWords.ts.
 import type { FlowCall, FlowChecked, FlowFile, FlowGiven, FlowMeasure, FlowNote, FlowPoint, FlowRemark, FlowRun, FlowScheme, FlowStep } from "../../flowTypes";
 import type { Found, Report } from "../tools/toolReport";
-import { type Part, partsOf } from "./each";
+import { type Part, partsOf, withGone } from "./each";
 import { before, callOf, type Gift, givenOf, parcelOf, seesOnly, squareOf, waysOut } from "./engine";
 import { above, CODE, doneBy } from "./graph";
 import { wrongFlag } from "./watch";
@@ -35,7 +35,7 @@ function said(s: FlowScheme, r: FlowRun): Said[] {
 /** All that the user said, in its order. One count for the whole run; what has no number yet gets the next one, the earlier first (so runs of an earlier Focus are read like any other). */
 export function wordsOf(s: FlowScheme, r: FlowRun): Word[] {
   const all = said(s, r).sort((a, b) => a.w.at - b.w.at);
-  let last = Math.max(0, ...[...all.map((x) => x.on), ...(r.gone ? [...r.gone.givens, ...r.gone.notes] : [])].map((x) => x.word ?? 0));
+  let last = Math.max(r.gone?.word ?? 0, ...all.map((x) => x.on.word ?? 0));
   for (const x of all) x.on.word ??= ++last;
   return all.map((x) => ({ no: x.on.word!, ...x.w })).sort((a, b) => a.no - b.no);
 }
@@ -314,7 +314,7 @@ export function entered(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, g: Gift
   const of = judged(p, c, g.parcel), speaks = !parcelOf(p.s, g.parcel)?.content.pick && !worksOf(p.s).includes(g.parcel) && !!of, its = { ...(speaks ? { of: of!.no } : {}), ...(basis !== undefined ? { basis } : {}), ord: counted(r) };
   if (!g.points?.length) return { ...g, ...its };
   const thing = thingOf(p), old = pointsOf(s, r).filter((x) => x.key !== undefined && x.from === c.square && x.thing === thing && x.work === of?.parcel), gate = !!squareOf(p.s, c.square)!.gate;
-  let id = Math.max(0, ...[...partsOf(s, r).flatMap((x) => x.r.givens), ...(r.gone?.givens ?? [])].flatMap((y) => y.points ?? []).map((x) => x.id ?? 0));
+  let id = Math.max(0, ...withGone(s, r).flatMap((x) => x.r.givens).flatMap((y) => y.points ?? []).map((x) => x.id ?? 0));
   if (!of || kindOf(p, c.square, of.parcel) !== "program") return { ...g, points: g.points.map(({ hard: _, check: _c, key: _k, ...m }) => ({ ...m, id: m.id ?? ++id })), ...its };
   return { ...g, points: merged(g.points).map(({ hard, ...m }) => ({ ...m, ...(hard && gate ? { hard } : {}), id: old.find((x) => known(x) === known(m))?.id ?? ++id })), ...its };
 }

@@ -44,10 +44,10 @@ import { caseView } from "./caseView";
 import { caseText, coverOf, looksFirst, pointLine, pointShort, wordLines } from "./caseWords";
 import { filled, handed, runCommand, told, usesFolder } from "./command";
 import { copyOf, freeNumber, nameIn, onlyWaits, titleOf, waitsOf } from "./copies";
-import { callIn, feed, filesOf, gathered, openEach, type Part, partOf, partsOf, readWith } from "./each";
+import { callIn, feed, filesOf, gathered, openEach, type Part, partOf, partsOf, readWith, withGone } from "./each";
 import { beside, drop, dropMade, keep, keepAlong, kindOf, lookOver, wholeWords } from "./files";
 import { expertNow, expertsAway, expertsNow, lacking as lackingExperts, lackWords, setSwap, swapped, type Swaps, swapsOf } from "./flowExperts";
-import { aiAt, allAis, allSquares, CODE, EACH, EXPERT, expertsIn, placesOf, seatOf, seatsIn } from "./graph";
+import { aiAt, aiOfSeat, allAis, allSquares, CODE, EACH, EXPERT, expertsIn, placesOf, seatOf, seatsIn } from "./graph";
 import { againWords, goBack, handsUp, partNames, passedIn } from "./goBack";
 import { joined } from "./join";
 import { away, calledSo, COPY, microskill, microskillsOf, microskillWords, textsOf } from "./microskills";
@@ -91,6 +91,8 @@ export interface Live {
   procs: Set<ChildProcess>;
   /** Ends the precise tools that work for them. */
   off: AbortController;
+  /** Ends what runs for one call: its program, its tool. */
+  ends: Map<number, () => void>;
   /** It goes on by itself once its tab is open again (wakeRuns). woke: when it did, for as long as it is not sure that Focus stands that. */
   sleeps?: true; woke?: number;
   /** Which copy it is, the number its AIs have after their names, and what it is about. closed: the user took it off the view. */
@@ -320,7 +322,7 @@ export function pastRuns(t: Tab, name: string): string {
   const span = (l: number[]) => (Math.min(...l) === Math.max(...l) ? `${l[0]}` : `${Math.min(...l)} to ${Math.max(...l)}`);
   return `Finished runs of it in this tab: ${all.length}; calls of its AIs: ${span(calls)}; minutes, the user's answers included: ${span(mins)}.`;
 }
-const idle = () => ({ workers: new Map<string, Member>(), asks: new Map<number, Ask>(), taking: new Set<number>(), coming: new Set<Promise<unknown>>(), notes: new Map<number, string>(), unheard: new Set<number>(), procs: new Set<ChildProcess>(), off: new AbortController() });
+const idle = () => ({ workers: new Map<string, Member>(), asks: new Map<number, Ask>(), taking: new Set<number>(), coming: new Set<Promise<unknown>>(), notes: new Map<number, string>(), unheard: new Set<number>(), procs: new Set<ChildProcess>(), off: new AbortController(), ends: new Map<number, () => void>() });
 const runNumbers = (t: Tab): number[] => {
   try { return fs.readdirSync(runsDir(t)).filter((n) => /^\d+$/.test(n)).map(Number).sort((a, b) => a - b); } catch { return []; }
 };
@@ -506,7 +508,7 @@ function lacking(l: Live, c: FlowCall, since?: number): FlowSlot | undefined {
   return lacks(mine, (k) => mostOf(k, set, needs), sum(all.filter((x) => works(x.l, x.c)).map((x) => takes(x.l, x.c))), before.map((x) => takes(x.l, x.c)));
 }
 /** Somebody is at work in a run, of any tab, who gives memory back when done. (One that waits for the user, or stands, may take long.) */
-const someWork = () => [...flows.values()].some((f) => callsNow(f).some(({ l, c }) => c.state === "open" && !c.trouble && works(l, c) && whoOf(l, c) !== EACH && !castNow(l, c).some(asksPerson)));
+const someWork = () => [...flows.values()].some((f) => callsNow(f).some(({ l, c }) => c.state === "open" && !c.trouble && !looksOn(l, c) && works(l, c) && whoOf(l, c) !== EACH && !castNow(l, c).some(asksPerson)));
 /** Why a call is not made now: no place of a sort, or too little memory for one more beside those at work (beside). What goes alone goes, all that begins together with it too; so does one whose programs are open already. */
 function hinders(l: Live, c: FlowCall, since: number | undefined, beside: boolean): Pick<NonNullable<FlowCall["place"]>, "kind" | "free"> | undefined {
   const kind = lacking(l, c, since), cast = castNow(l, c);
@@ -699,7 +701,7 @@ async function wake(t: Tab, f: Flow, l: Live, by = "", itself = false): Promise<
     const who = whoOf(live, c);
     if (who === EACH) { if (c.state === "open") things(live, c); continue; } // (Focus may have closed as the last of them was through)
     if (c.state !== "open") { if (c.state === "waiting") { live.asks.delete(c.id); if (!itself && c.trouble?.k !== "failed") c.trouble = undefined; } continue; }
-    if (!who) { if (squareOfCall(live, c).wait) c.term = { ...c.term, from: Date.now() }; continue; } // (they get their time anew: Focus was closed)
+    if (!who) { if (squareOfCall(live, c).wait) c.term = { ...c.term, from: Date.now() }; if (c.opinion) c.opinion.at = Date.now(); continue; } // (they get their time anew: Focus was closed)
     if (who === CODE) { c.state = "waiting"; c.trouble = undefined; live.asks.delete(c.id); continue; } // worked out anew
     // (what became of its question look() hears; it is not put a second time by itself)
     if (who === EXPERT) { if (c.advice?.at(-1)?.state === "asked") live.asks.set(c.id, live.asks.get(c.id) ?? {}); else { c.state = "waiting"; live.asks.delete(c.id); } continue; }
@@ -864,6 +866,7 @@ function step(l: Live) {
   if (l.r.state !== "running") return;
   if (l.unsaved) save(l); // what is not written down cannot be gone on with: no new call before that
   if (l.unsaved) return;
+  for (const c of allCalls(l)) if (c.off && l.asks.has(c.id)) ceased(l, c, castNow(l, c).filter((m) => !openOf(l, m))); // (one who looked on and came to grief: engine.watch)
   const next = todo(l), beside = someWork();
   for (const c of allCalls(l)) if (!next.includes(c)) c.place = undefined;
   for (const c of next) {
@@ -922,7 +925,8 @@ function step(l: Live) {
   save(l);
   show(l.tab.id);
 }
-const madeCalls = (l: Live) => allCalls(l).reduce((n, c) => n + (c.askedAt ? allOf(l, c).length : 0), 0);
+/** (Those who look on are not of the work, however many versions they see.) */
+const madeCalls = (l: Live) => allCalls(l).reduce((n, c) => n + (c.askedAt && !looksOn(l, c) ? allOf(l, c).length : 0), 0);
 
 /** What was given is written down first, what follows from it comes after that. When it cannot be written nobody is called: look() tries again. */
 function settled(l: Live) {
@@ -975,14 +979,15 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
     let p: ChildProcess | undefined;
     if (l.place.repo) while (moving.has(projectKey(l.place.repo))) { await sleep(500); if (gone()) return; } // (branches change their folders right now)
     const cwd = cwdOf(l, q, dir), done = commandAt(cwd, titleOf_(t), `Workflow (${q.what})`);
-    ran = await runCommand(filled(q.code!.argv, dir, ownFolder(l), last), cwd, q.code!.timeout!, path.join(dir, "output.txt"), (x) => { p = x; l.procs.add(x); }).finally(() => { done(); if (p) l.procs.delete(p); });
+    ran = await runCommand(filled(q.code!.argv, dir, ownFolder(l), last), cwd, q.code!.timeout!, path.join(dir, "output.txt"), (x) => { p = x; l.procs.add(x); l.ends.set(c.id, () => { if (x.pid) killAll(x.pid, () => undefined); }); }).finally(() => { done(); if (p) l.procs.delete(p); l.ends.delete(c.id); });
     if (gone()) return;
     if (q.gate && ran.timedOut) throw new Error(tr("flow.gateLate", { seconds: q.code!.timeout! })); // it says nothing of the work, so that is not sent back
   }
   if (q.code!.tool) {
-    const x = q.code!.tool, own = ownFolder(l), of = (words: string[]) => handed({ ...x, files: words }, own, last);
+    const x = q.code!.tool, own = ownFolder(l), its_ = new AbortController(), of = (words: string[]) => handed({ ...x, files: words }, own, last);
     // the numbers of the project, then those that go with the scheme, then what the square says
-    ran = await runTool({ tool: x.name, files: of(x.files), set: x.set, sheets: [path.join(projectOf(l), SHEET), path.join(own, SHEET)], out: dir, lang: uiLang(), stop: l.off.signal, waits: (why) => { if (!gone()) { c.queue = why; show(t.id); } } });
+    l.ends.set(c.id, () => its_.abort());
+    ran = await runTool({ tool: x.name, files: of(x.files), set: x.set, sheets: [path.join(projectOf(l), SHEET), path.join(own, SHEET)], out: dir, lang: uiLang(), stop: AbortSignal.any([l.off.signal, its_.signal]), waits: (why) => { if (!gone()) { c.queue = why; show(t.id); } } }).finally(() => l.ends.delete(c.id));
     if (gone()) return;
     if (x.pass) {
       const given = of(x.files.filter((w) => !w.includes("{folder}"))).map((f) => f.replace(/^[a-z][a-z0-9]*=/, "")), { along, ...g } = byAnswer(x, ran, (n) => parcelOf(at(l, c).s, n)?.content ?? {}, dir, given);
@@ -1493,6 +1498,7 @@ function look(l: Live) {
   }
   for (const c of allCalls(l)) { // nobody came to the square: the opinion of the one who leads goes in their place
     const ms = c.state === "open" ? squareOfCall(l, c).lead?.ms : undefined, o = c.opinion;
+    if (ms && l.r.seeks && !c.term?.held) { c.term = { ...c.term, held: true }; save(l); show(l.tab.id); } // (they are there: they have just sent the one who leads to look for the mistake)
     if (!ms || !o || c.term?.held || c.term?.no !== undefined || l.taking.has(c.id) || Date.now() - o.at <= ms) continue;
     const square = squareName(l, c), parcel = `${onButton(at(l, c).s, c.square, o.parcel)}${o.picked?.length ? `: ${o.picked.join(", ")}` : ""}`, not = (why: string) => { if (c.state !== "open" || l.r.state !== "running") return; c.term = { ...c.term, no: why }; tell(l, "flow.waitedNot", { square, parcel, why }, { quiet: true, chat: true }); save(l); show(l.tab.id); };
     void take(l, c, { parcel: o.parcel, text: o.text, picked: o.picked, by: o.by, term: true }, { taken: () => tell(l, "flow.leadChose", { square, parcel }, { quiet: true, chat: true }) }).then((why) => { if (why) not(why); }, (e) => not(e instanceof Error ? e.message : String(e)));
@@ -1562,7 +1568,7 @@ function rest(l: Live) {
 /** The folders apart of calls that are over are deleted, once no program stands in them; what was made there beside the parcel is kept in the folder of the call. */
 function clearApart(l: Live): boolean {
   let some = false;
-  for (const c of allCalls(l)) {
+  for (const c of withGone(l.s, l.r).flatMap((p) => p.r.calls)) {
     if (!c.apart || (c.state !== "done" && !ended(l)) || l.taking.has(c.id)) continue;
     const dir = apartDir(c);
     if ([...l.workers.values()].some((m) => m.pty && m.worker!.home === dir) || !dissolve(c, callDir(l, c))) continue;
@@ -1574,7 +1580,7 @@ function clearApart(l: Live): boolean {
 /** ... of a run that has ended: its programs let go of them in a moment. */
 function clearLast(l: Live, times = 20) {
   if (clearApart(l)) save(l);
-  if (times && allCalls(l).some((c) => c.apart)) setTimeout(() => clearLast(l, times - 1), 1500).unref?.();
+  if (times && withGone(l.s, l.r).some((p) => p.r.calls.some((c) => c.apart))) setTimeout(() => clearLast(l, times - 1), 1500).unref?.();
 }
 /** The program of a participant runs and has got the call; else that is seen to. */
 function atIt(l: Live, c: FlowCall, m: Member, a: Ask): boolean {
@@ -1848,20 +1854,26 @@ export async function answerByAi(id: string, by: string, a: { call: number; mess
 
 // ---- back to an earlier part of the work, and the choice of the one who leads ----
 
+/** A call was called off: those at it stop, what runs for it ends, what it asked is dropped. One that stands at a question of its program does not hear a stop: it is switched off, the next call starts it again. */
+function ceased(l: Live, c: FlowCall, cast: Member[]) {
+  for (const m of cast) { m.inbox = []; if (asksPerson(m)) stopMember(m); else if (isBusy(m)) autoStop(m); }
+  for (const y of c.advice ?? []) if (y.state === "asked" || (y.by && y.state === "answered")) dropFlowAsk(l.tab, y.no, tr("expertWhy.callOver"));
+  l.ends.get(c.id)?.();
+  for (const x of [l.ends, l.asks, l.notes, l.unheard]) x.delete(c.id);
+}
 /** Everything from a part of the work on is made once more. "" or why not. */
 function returned(l: Live, to: string, o: Parameters<typeof goBack>[3]): string {
-  const cast = new Map(allCalls(l).filter((c) => c.state !== "done").map((c) => [c.id, castNow(l, c)])), x = goBack(l.s, l.r, to, o);
+  const cast = new Map(allCalls(l).filter((c) => c.state === "open").map((c) => [c.id, castNow(l, c)])), x = goBack(l.s, l.r, to, o);
   if (typeof x === "string") return x;
-  for (const c of x.off) {
-    for (const m of cast.get(c.id) ?? []) { m.inbox = []; if (isBusy(m)) autoStop(m); }
-    for (const y of c.advice ?? []) if (y.by && ["asked", "answered"].includes(y.state)) dropFlowAsk(l.tab, y.no, tr("expertWhy.callOver"));
-    l.asks.delete(c.id);
-    l.notes.delete(c.id);
-    l.unheard.delete(c.id);
-  }
+  for (const c of x.off) ceased(l, c, cast.get(c.id) ?? []);
   if (o?.forget) { // who works there begins with a clean memory
     const on = new Set(x.squares), ais = new Set([...l.s.squares, ...(l.s.watchers ?? [])].filter((q) => on.has(q.id)).flatMap((q) => [...castOf(q).map((n) => aiAt(l.s, q, n)), ...(q.each?.scheme.squares ?? []).flatMap((y) => castOf(y).map((n) => aiAt(l.s, q, n, q.each!.scheme)))]));
-    for (const [seat, m] of l.workers) if (ais.has(m.worker!.ai) && !openOf(l, m)) { stopMember(m); m.session = undefined; if (l.talks) delete l.talks[seat]; forgets(l, m); }
+    for (const [, m] of l.workers) if (ais.has(m.worker!.ai) && !openOf(l, m)) { stopMember(m); m.session = undefined; forgets(l, m); }
+    for (const seat of Object.keys(l.talks ?? {})) if (ais.has(aiOfSeat(l.s, seat)) && !(l.workers.get(seat) && openOf(l, l.workers.get(seat)!))) delete l.talks![seat]; // (those of before Focus was closed: not all of them sit here again)
+    for (const q of l.s.squares) if (on.has(q.id)) {
+      const inside = l.r.gone!.calls.filter((c) => c.square === q.id).flatMap((c) => c.subs ?? []).flatMap((y) => q.each!.scheme.squares.filter((z) => z.expert).map((z) => `${q.id} ${z.id} # ${y.key}`));
+      for (const seat of new Set([...(q.expert ? [` ${q.id}`] : []), ...inside])) releaseFlow(l.tab.id, l.r.no, tr("expertWhy.callOver"), askerKey(l, seat));
+    }
   }
   log(`workflow [${l.tab.id}]: run ${l.r.no} goes back to "${to}"${o?.forget ? ", what came after is forgotten" : ""}: ${x.off.length} call(s) off`);
   numbered(l.s, l.r);

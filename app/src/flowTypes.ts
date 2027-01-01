@@ -160,8 +160,8 @@ export interface FlowRun {
   notes?: FlowNote[];
   /** When the user went back in it, and where to. */
   backs?: FlowBack[];
-  /** What they wanted forgotten as they went back: nobody at work knows of it, its files stay. */
-  gone?: { givens: FlowGiven[]; calls: FlowCall[]; notes: FlowNote[] };
+  /** What they wanted forgotten as they went back: nobody at work knows of it, its files stay. word: the highest number of their words there was. */
+  gone?: { givens: FlowGiven[]; calls: FlowCall[]; notes: FlowNote[]; word?: number };
   /** They do not know in which part the fault lies: the one who leads is to find it and goes back there. word: what they said. */
   seeks?: { at: number; word: number };
   /** The experts the user put in the place of those the scheme names, as the run began. */

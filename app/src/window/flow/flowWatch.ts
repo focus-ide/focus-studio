@@ -9,19 +9,19 @@ import type { Scene } from "./flowScene.js";
 import { overtaken } from "./flowStages.js";
 
 const NS = "http://www.w3.org/2000/svg";
-/** So many remarks stand on a card, the others by their number. */
-const FEW = 3;
+/** So many remarks stand on a card, the others by their number; so many things they look at, before there is a run. */
+const FEW = 3, TASKS = 2;
 /** A card at the side of the drawing (flowExperts.ts, Sides). chain: a line from the one above it. */
 export interface SideCard { el: HTMLElement; ways: { at: string; p: SVGPathElement }[]; chain?: SVGPathElement }
 
 /** The square that makes a parcel. */
 const makerOf = (s: FlowScheme, parcel: string) => s.squares.find((q) => q.each?.all === parcel || s.arrows.some((a) => a.from === q.id && a.parcel === parcel));
 /** Who looks on, by the part of the drawing whose work they look at. */
-function beside(s: FlowScheme, sc: Scene): Map<string, { maker: FlowSquare; all: FlowSquare[] }> {
-  const out = new Map<string, { maker: FlowSquare; all: FlowSquare[] }>();
+function beside(s: FlowScheme, sc: Scene): Map<string, { makers: FlowSquare[]; all: FlowSquare[] }> {
+  const out = new Map<string, { makers: FlowSquare[]; all: FlowSquare[] }>();
   for (const w of s.watchers ?? []) {
     const maker = makerOf(s, s.parcels.find((p) => p.name === w.gives)?.content.review ?? w.watches!), at = maker && [...sc.items.values()].find((x) => x.q?.id === maker.id || x.stage?.squares.some((q) => q.id === maker.id))?.id;
-    if (maker && at) { const has = out.get(at); if (has) has.all.push(w); else out.set(at, { maker, all: [w] }); }
+    if (maker && at) { const has = out.get(at); if (has) { has.all.push(w); if (!has.makers.includes(maker)) has.makers.push(maker); } else out.set(at, { makers: [maker], all: [w] }); }
   }
   return out;
 }
@@ -31,19 +31,22 @@ const path = (cls: string) => { const p = document.createElementNS(NS, "path"); 
 export function watchCards(s: FlowScheme, r: FlowRun | undefined, sc: Scene, flags: NonNullable<FlowShot["flags"]>, disc: (w: FlowSquare, c?: FlowCall) => HTMLElement, open: (at: HTMLElement, all: FlowSquare[]) => void): SideCard[] {
   const behind = overtaken(s, r);
   let chained = false;
-  return [...beside(s, sc)].map(([at, { maker, all }]) => {
+  return [...beside(s, sc)].map(([at, { makers, all }]) => {
     const ids = new Set(all.map((w) => w.id)), points = flags.filter((x) => ids.has(x.from)), last = (id: string) => r?.calls.filter((c) => c.square === id && !c.off).at(-1), calls = all.map((w) => last(w.id)), on = r?.state === "running" ? calls.filter((c) => c && c.state !== "done") : [];
     // the work they spoke of is being made once more
-    const made = last(maker.id), anew = r?.state === "running" && !!made && made.state !== "done" && calls.some((c) => c?.state === "done");
+    const anew = r?.state === "running" && makers.some((q) => { const made = last(q.id); return !!made && made.state !== "done"; }) && calls.some((c) => c?.state === "done"), old = makers.every((q) => behind.has(q.id));
     const stuck = on.find((c) => c!.trouble), looks = on.some((c) => c!.state === "open" && !c!.trouble), state = points.length ? "hand" : stuck ? "off" : looks ? "looks" : on.length ? "soon" : anew ? "anew" : calls.some(Boolean) ? "clean" : "later";
-    const el = h("div", `flow-w ${state}${(anew && points.length) || behind.has(maker.id) ? " old" : ""}`), discs = h("div", "flow-wdiscs"), text = h("div", "flow-wtext");
-    discs.append(...all.map((w, i) => disc(w, calls[i])));
+    const el = h("div", `flow-w ${r ? state : "plan"}${(anew && points.length) || old ? " old" : ""}`), discs = h("div", "flow-wdiscs"), text = h("div", "flow-wtext");
+    // (of several of one kind one face, the one at work first)
+    const faces = new Map<string, HTMLElement>();
+    for (const [w, c] of all.map((w, i) => [w, calls[i]] as const).sort((a, b) => Number(b[1]?.state === "open") - Number(a[1]?.state === "open"))) { const kind = s.ais.find((a) => a.name === w.who)?.kind ?? w.who; if (all.length < 3 || !faces.has(kind)) faces.set(all.length < 3 ? w.id : kind, disc(w, c)); }
+    discs.append(...faces.values());
     if (points.length) text.append(...points.slice(0, FEW).map((x) => h("b", "", x.what)), ...(points.length > FEW ? [h("small", "", t("flow.wMore", { n: points.length - FEW }))] : []), ...(looks ? [h("small", "looks", t("flow.wLooks"))] : []));
     else if (r) { const word = { off: stuck?.trouble?.k === "limit" ? "flow.wLimit" : "flow.wStands", looks: "flow.wLooks", soon: "flow.wSoon", anew: "flow.wAnew", clean: "flow.wClean", later: "flow.wLater", hand: "" }[state]; text.append(h("span", "", t(word, { time: stuck?.trouble?.text ?? "" }))); if (stuck) el.title = stuck.trouble!.text; }
-    else text.append(...all.map((w) => h("span", "", w.what)));
+    else { text.append(...all.slice(0, TASKS).map((w) => h("span", "task", w.what)), ...(all.length > TASKS ? [h("small", "", t("flow.wMore", { n: all.length - TASKS }))] : [])); el.title = all.map((w) => `${w.who}: ${w.what}`).join("\n"); }
     el.append(discs, text);
     if (points.length) { const hand = h("i", "flow-hand"); hand.innerHTML = sign("hand"); el.append(hand); }
-    el.dataset.part = `watch ${maker.id}`;
+    el.dataset.part = `watch ${at}`;
     if (r && (points.length || calls.some((c) => c?.state === "done"))) { el.classList.add("click"); el.tabIndex = 0; el.setAttribute("role", "button"); el.addEventListener("click", (e) => { e.stopPropagation(); open(el, all); }); el.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.stopPropagation(); open(el, all); } }); }
     const p = path("may watch"), card: SideCard = { el, ways: [{ at, p }], ...(chained ? { chain: path("may watch") } : {}) };
     chained = true;

@@ -90,11 +90,13 @@ test("back with the later parts forgotten: no remark and no memory of them is le
   await give("Eye", "Eye/looks at the shape", { parcel: "Seen by Eye: Shape", text: "one", points: [{ what: "no handle", why: "add one" }] });
   await accept("/Accept the shape", "Fine");
   who("Maker").session = "s1";
+  l.talks = { "Maker @ Form": { session: "s1" }, "Painter @ Colour": { session: "s2" }, "Nobody": { session: "s3" } }; // (those of before Focus was closed)
   await run.tellByPerson("b3", [1], "make it taller");
   const calls = l.r.calls.length, top = Math.max(...l.r.calls.map((c) => c.id));
   assert.equal(await run.returnByPerson("b3", { run: 1, to: "Form", text: "a plain cup", files: [], must: [1], words: [], forget: true }), "");
   await turn();
   assert.deepEqual([who("Maker").session, l.r.gone.calls.length, l.r.calls.length, l.r.givens.map((g) => g.parcel)], [undefined, calls, 1, ["Task"]]);
+  assert.deepEqual(Object.keys(l.talks), ["Nobody"]);
   assert.ok(l.r.calls[0].id > top);
   const text = last("Maker");
   assert.match(text, /a plain cup/);
@@ -147,4 +149,66 @@ test("words of a scheme about those who look on that cannot be meant so are told
   assert.match(faults('  eye.watches(fine, "looks at a word");')[0], /its name alone/);
   assert.match(faults('  eye.watches(block.parcel("Nobody", { text: true }), "waits for ever");')[0], /nobody gives it/);
   assert.match(build(SCHEME.replace('{ shows: [paint] }', '{ shows: [paint], lead: true }')).faults[0].text, /the last word is the user's own/);
+});
+
+// ---- the plain rules, without a tab ----
+
+const PLAIN = `export default (flow) => {
+  const block = flow.block("Plain"), task = block.input("Task", { text: true });
+  const plan = block.parcel("Plan", { text: true }), look = block.parcel("Look", { text: true }), form = block.parcel("Form", { text: true }), all = block.parcel("All", { text: true }), other = block.parcel("Other", { text: true }), again = block.parcel("Again", { text: true }), done = block.parcel("Done");
+  const one = block.stage("One"), a = one.ai("claude", { name: "Ann", prompt: "a" }), eye = one.ai("claude", { name: "Eye", prompt: "e" });
+  const plans = a.does("plans");
+  const two = block.stage("Two"), b = two.ai("codex", { name: "Ben", prompt: "b" }), forms = b.does("forms"), also = two.ai("codex", { name: "Bea", prompt: "b" }).does("does it otherwise");
+  const three = block.stage("Three"), c = three.ai("gemini", { name: "Cid", prompt: "c" }), joins = c.does("joins"), decides = block.person.does("Decide", { shows: [all] });
+  eye.watches(plan, "looks at the plan");
+  block.arrow(block.start, plans, task); block.arrow(plans, forms, plan); block.arrow(plans, joins, look, { context: true }); block.arrow(plans, also, other); block.arrow(forms, joins, form); block.arrow(also, joins, form); block.arrow(joins, decides, all); block.arrow(decides, plans, again, { back: true }); block.arrow(decides, block.end, done);
+};`;
+const engine = main("flow/engine"), { goBack, passedIn } = main("flow/goBack"), cases = main("flow/case");
+function plain() {
+  const { scheme, faults: no } = build(PLAIN), s = scheme, r = engine.begin(s, 1, { text: "t", files: [] }, 1), find = (square) => r.calls.find((c) => c.square === square && c.state !== "done");
+  assert.deepEqual(no.filter((f) => !f.warn).map((f) => f.text), []);
+  let now = 1;
+  const gives = (square, parcel) => { const c = find(square); c.state = "open"; engine.give(s, r, c, { parcel, text: parcel, files: [] }, ++now); };
+  return { s, r, find, gives, later: () => ++now };
+}
+
+test("what had come to a later part from before the one that is made anew comes to it again, and only once", () => {
+  for (const forget of [false, true]) {
+    const { s, r, find, gives, later } = plain(), ann = find("Ann/plans");
+    r.boxes["Cid/joins"] = [{ given: 1, arrow: s.arrows.find((x) => x.context).id }]; // (as if it had been brought along)
+    gives("Ann/plans", "Plan"); gives("Ben/forms", "Form");
+    const was = find("Cid/joins").came.length;
+    find("Cid/joins").state = "done"; // it has answered: nothing of it waits any more
+    assert.ok(was === 2 && ann);
+    assert.notEqual(typeof goBack(s, r, "Two", { forget }, later()), "string");
+    gives("Ben/forms", "Form");
+    assert.deepEqual(find("Cid/joins").came.map((x) => s.arrows.find((y) => y.id === x.arrow).parcel), ["Look", "Form"]);
+  }
+});
+
+test("a part of a way the work did not take this time is no way back, nor one it has not come to again", () => {
+  const { s, r, gives } = plain(), names = () => passedIn(s, r).map((p) => p.to);
+  gives("Ann/plans", "Other"); gives("Bea/does it otherwise", "Form"); gives("Cid/joins", "All"); gives("/Decide", "Again");
+  assert.deepEqual(names(), ["One"]); // returned by an arrow: the later ones are to come anew
+  gives("Ann/plans", "Plan");
+  const x = goBack(s, r, "Two", {}, 99);
+  assert.deepEqual(x.off.map((c) => c.square), ["Ben/forms"]); // not Bea, who stood in the other way
+});
+
+test("one who looks on and came to grief is called with the next version all the same", () => {
+  const { s, r, find, gives } = plain(), eye = "Eye/looks at the plan";
+  gives("Ann/plans", "Plan");
+  const first = find(eye);
+  Object.assign(first, { state: "open", trouble: { k: "failed", why: "x" } });
+  gives("Ben/forms", "Form"); gives("Cid/joins", "All"); gives("/Decide", "Again"); gives("Ann/plans", "Plan");
+  assert.deepEqual([first.state, first.off, find(eye).state, find(eye).came[0].given], ["done", true, "waiting", r.givens.at(-1).no]);
+});
+
+test("the numbers of the user's words go on after what was forgotten", () => {
+  const { s, r, gives } = plain();
+  gives("Ann/plans", "Plan");
+  (r.chats ??= {})["Ben/forms"] = { says: [{ n: 1, at: 50, text: "rounder" }] };
+  const last = cases.tell(s, r, { by: "", text: "and smaller" }, 60);
+  goBack(s, r, "Two", { forget: true }, 70);
+  assert.deepEqual([last, cases.tell(s, r, { by: "", text: "flat" }, 80)], [2, 3]);
 });

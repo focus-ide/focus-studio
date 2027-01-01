@@ -4,6 +4,7 @@
 .flow-wdiscs { flex: none; display: flex; } .flow-wdiscs .flow-disc + .flow-disc { margin-left: -9px; }
 .flow-wtext { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .flow-wtext b { font-weight: 600; color: #ffe0da; } .flow-wtext small { font-size: 12px; opacity: .75; }
+.flow-wtext .task { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .flow-w.clean .flow-wtext { color: #6fe6ae; } .flow-w.looks .flow-wtext, .flow-wtext small.looks { color: #8dc0ff; opacity: 1; } .flow-w.off .flow-wtext { color: #f0c27a; }
 .flow-w.later { opacity: .6; } .flow-w.old { opacity: .5; }
 .flow-w.hand { background: linear-gradient(150deg, rgba(226, 74, 50, .3), rgba(120, 30, 24, .34)), rgba(20, 12, 14, .9); box-shadow: inset 0 0 0 1.5px rgba(255, 120, 96, .6), 0 10px 26px rgba(0, 0, 0, .35); }

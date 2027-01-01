@@ -1,6 +1,6 @@
 // Going back: from any place of a run the user returns to an earlier part of the work, and everything from there on is made once more. No arrow of the scheme tells of it. What was remarked there is not lost: whoever makes
 // that part again hears first what was wrong the last time. Or all of it is forgotten, when the remarks themselves led astray. Plain rules over plain data, like engine.ts.
-import type { FlowCall, FlowGiven, FlowPassed, FlowPoint, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes";
+import type { FlowArrow, FlowCall, FlowCame, FlowGiven, FlowPassed, FlowPoint, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes";
 import { isUsers, pointsOf, type Word, wordsOf } from "./case";
 import { beside } from "./files";
 import { arrives, callFor, givenOf, lastNo, settle, squareOf } from "./engine";
@@ -9,15 +9,15 @@ import { CODE, EACH, makerOf, reach, stagesAround, stagesInOrder, watchedBy, wit
 const forward = (s: FlowScheme) => withThen(s.arrows.filter((a) => !a.context)).filter((a) => !a.back);
 /** The squares of a part of the work: of a stage those in it, else the one of this id. */
 const within = (s: FlowScheme, to: string): string[] => (s.stages?.some((x) => x.name === to) ? s.squares.filter((q) => stagesAround(s, q.stage).includes(to)).map((q) => q.id) : s.squares.some((q) => q.id === to) ? [to] : []);
+/** Whether what a square did still stands: nothing above it was called since. Else the work went back there, or took another way, and has not come to it again. */
+function stands(r: FlowRun, up: FlowArrow[], id: string): boolean {
+  const last = Math.max(0, ...r.calls.filter((c) => c.square === id && !c.off).map((c) => c.id)), over = reach(up, id);
+  return !!last && !r.calls.some((c) => c.id > last && c.square !== id && over.has(c.square));
+}
 /** Where the work entered a part of it. */
 function entries(s: FlowScheme, r: FlowRun, to: string): string[] {
-  const ways = forward(s), here = within(s, to).filter((id) => r.calls.some((c) => c.square === id && !c.off));
+  const ways = forward(s), up = ways.map((a) => ({ ...a, from: a.to, to: a.from })), here = within(s, to).filter((id) => stands(r, up, id));
   return here.filter((id) => !here.some((x) => x !== id && reach(ways, x).has(id)));
-}
-/** The squares that stand as they were before the user went back: the work has not come to them again. */
-export function pastOf(r: FlowRun): Set<string> {
-  const last = (id: string) => Math.max(0, ...r.givens.filter((g) => g.from === id).map((g) => g.no));
-  return new Set((r.backs ?? []).flatMap((b) => b.squares.filter((id) => last(id) <= b.upto)));
 }
 /** Who looks on at what these squares make. */
 const watching = (s: FlowScheme, squares: Set<string>) => (s.watchers ?? []).filter((w) => s.squares.some((q) => squares.has(q.id) && (q.each?.all === w.watches || s.arrows.some((a) => a.from === q.id && a.parcel === w.watches)))).map((w) => w.id);
@@ -37,21 +37,23 @@ export function goBack(s: FlowScheme, r: FlowRun, to: string, o: { must?: number
   const below = new Set([...first, ...first.flatMap((id) => [...reach(ways, id)])]);
   below.delete("end");
   const squares = [...below, ...watching(s, below)], all = new Set(squares), upto = lastNo(r), outside = (c: { given: number }) => !all.has(givenOf(r, c.given)?.from ?? "");
-  // with what the work came to the beginning of that part the last time, not by a return
-  const came = new Map(first.map((id) => {
-    const on = (c: FlowCall) => c.came.filter((x) => { const a = s.arrows.find((y) => y.id === x.arrow); return !a || !(x.over !== undefined ? a.backThen : a.back); }), calls = r.calls.filter((c) => c.square === id), its = calls.filter((c) => on(c).some((x) => arrives(s, x))).at(-1);
-    return [id, its ? on(its) : calls.at(-1)!.came] as const;
-  }));
+  /** What came to a call, not by a return. */
+  const on = (c: FlowCall) => c.came.filter((x) => { const a = s.arrows.find((y) => y.id === x.arrow); return !a || !(x.over !== undefined ? a.backThen : a.back); });
+  // with what the work came to the beginning of that part the last time
+  const came = new Map(first.map((id) => { const calls = r.calls.filter((c) => c.square === id), its = calls.filter((c) => on(c).some((x) => arrives(s, x))).at(-1); return [id, its ? on(its) : calls.at(-1)!.came] as const; }));
   const open = r.calls.filter((c) => all.has(c.square) && c.state !== "done"), since = Math.min(...r.calls.filter((c) => first.includes(c.square)).map((c) => c.at));
-  // what had come to them from elsewhere waits for them once more
+  // what had come to them from elsewhere waits for them once more: nobody gives it again. Of what earlier calls had, the last by every arrow
   for (const id of below) {
-    const left = [...(r.boxes[id] ?? []), ...(first.includes(id) ? [] : open.filter((c) => c.square === id).flatMap((c) => c.came))].filter(outside);
+    const has = [...(first.includes(id) ? [] : open.filter((c) => c.square === id).flatMap((c) => c.came)), ...(r.boxes[id] ?? [])].filter(outside), had = new Map<string, FlowCame[]>();
+    if (!first.includes(id)) for (const c of r.calls) if (c.square === id && !open.includes(c)) { const its = on(c).filter(outside); for (const { arrow } of its) had.set(arrow, its.filter((x) => x.arrow === arrow)); }
+    const left = [...[...had].flatMap(([arrow, its]) => (has.some((x) => x.arrow === arrow) ? [] : its)), ...has];
     if (left.length) r.boxes[id] = left; else delete r.boxes[id];
   }
   const off = open.flatMap((c) => callOff(c, now));
   for (const a of s.arrows) if (below.has(a.from)) delete r.counts[a.id];
   if (o.forget) {
     const gone = (r.gone ??= { givens: [], calls: [], notes: [] }), its = (g: FlowGiven) => all.has(g.from);
+    gone.word = Math.max(gone.word ?? 0, ...wordsOf(s, r).map((w) => w.no));
     gone.givens.push(...r.givens.filter(its));
     gone.calls.push(...r.calls.filter((c) => all.has(c.square)));
     gone.notes.push(...(r.notes ?? []).filter((n) => n.at >= since && n.word !== o.word));
@@ -78,11 +80,11 @@ const watcherOf = (s: FlowScheme, x: FlowPoint): FlowSquare | undefined => s.wat
 export const handsUp = (s: FlowScheme, r: FlowRun, all = pointsOf(s, r)): FlowPoint[] => all.filter((x) => !x.thing && (x.state === "open" || x.state === "disputed") && !!watcherOf(s, x));
 /** All of it that is behind, in its order. */
 export function passedIn(s: FlowScheme, r: FlowRun): FlowPassed[] {
-  const past = pastOf(r), points = handsUp(s, r), words = wordsOf(s, r).filter((w) => isUsers(w) && !w.thing), at = (x: FlowPoint) => { const w = watcherOf(s, x)!; return makerOf(s, watchedBy(s, w)); };
+  const points = handsUp(s, r), words = wordsOf(s, r).filter((w) => isUsers(w) && !w.thing), at = (x: FlowPoint) => { const w = watcherOf(s, x)!; return makerOf(s, watchedBy(s, w)); };
   const parts = s.stages ? stagesInOrder(s).map(({ name, no }) => ({ to: name, name, no, own: s.squares.filter((q) => q.stage === name) })) : s.squares.filter((q) => q.who && !q.code).map((q, i) => ({ to: q.id, name: q.what, no: String(i + 1), own: [q] }));
   return parts.flatMap((p) => {
     const ids = p.own.map((q) => q.id), calls = r.calls.filter((c) => ids.includes(c.square) && !c.off), first = entries(s, r, p.to)[0];
-    if (!p.own.some((q) => q.who) || !calls.length || !first || (past.has(first) && !calls.some((c) => c.state !== "done"))) return [];
+    if (!p.own.some((q) => q.who) || !first) return [];
     return [{ to: p.to, no: p.no, name: p.name, ...(calls.some((c) => c.state !== "done") ? { now: true as const } : {}),
       points: points.filter((x) => ids.includes(at(x)?.id ?? "")).map((x) => ({ id: x.id, what: x.what, ...(x.where ? { where: x.where } : {}), why: x.steps[0].why ?? "", by: x.by, from: x.from })),
       words: words.filter((w) => w.square && ids.includes(w.square) && (w.quote ?? w.text).trim()).map((w) => ({ no: w.no, text: (w.quote ?? w.text).trim() })) }];

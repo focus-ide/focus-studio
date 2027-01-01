@@ -9,6 +9,8 @@ import { checkedBy } from "./graph";
 export interface Part { s: FlowScheme; r: FlowRun; call?: FlowCall; sub?: FlowSub }
 /** The run and everything that goes on inside of its calls. */
 export const partsOf = (s: FlowScheme, r: FlowRun): Part[] => [{ s, r }, ...r.calls.flatMap((c) => (c.subs ?? []).flatMap((sub) => (sub.run ? [{ s: squareOf(s, c.square)!.each!.scheme, r: sub.run, call: c, sub }] : [])))];
+/** ... and of what the user wanted forgotten too: for numbers that must not come twice, and for what lies in its folders. */
+export const withGone = (s: FlowScheme, r: FlowRun): Part[] => [...partsOf(s, r), ...(r.gone ? partsOf(s, { ...r, calls: r.gone.calls, givens: r.gone.givens }) : [])];
 export const partOf = (s: FlowScheme, r: FlowRun, c: FlowCall): Part => (r.calls.includes(c) ? { s, r } : partsOf(s, r).find((p) => p.r.calls.includes(c)) ?? { s, r });
 export const callIn = (s: FlowScheme, r: FlowRun, id: number): FlowCall | undefined => { for (const p of partsOf(s, r)) { const c = callOf(p.r, id); if (c) return c; } return undefined; };
 
