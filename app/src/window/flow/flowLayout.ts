@@ -190,7 +190,8 @@ function once({ rows, items, heads, lines, tags, trunks, forks }: Scene, m: Mann
   /** The upper and the lower edges of the grounds. */
   const edges = heads.map((x) => ({ x, up: headAt.get(x.stage.name)!.y - ZONE.over, down: low[lastRow(x)] + under_(x) }));
   const across = (b: Box) => edges.some(({ up, down }) => [up, down].some((y) => b.y - 4 < y && y < b.y + b.h + 4));
-  const crossed = (b: Box, by: number, own?: string[]) => ways.some((w) => touch(w.reach, b, by) && !own?.includes(w.l.key) && w.points.some((p) => inside(p, b, by)));
+  const crosses = (w: (typeof ways)[number], b: Box, by: number) => touch(w.reach, b, by) && w.points.some((p) => inside(p, b, by));
+  const crossed = (b: Box, by: number, own?: string[]) => ways.some((w) => !own?.includes(w.l.key) && crosses(w, b, by));
   const free = (b: Box, own?: string[]) => !across(b) && !cards.some((c) => touch(b, c, 7)) && !taken.some((t) => touch(b, t, 5)) && !crossed(b, 5, own);
   for (const t of tags) {
     const mine = t.lines.map(wayOf);
@@ -350,8 +351,13 @@ function once({ rows, items, heads, lines, tags, trunks, forks }: Scene, m: Mann
   for (const { x } of grounds) {
     const spot = headAt.get(x.stage.name)!, s = m.head(x.stage.name);
     // (what comes back from below may pass there)
-    spot.x = from.get(x.stage.name)! + ZONE.left;
-    for (let k = 0; k < 40 && (crossed({ ...spot, ...s }, 6) || taken.some((b) => touch(b, { ...spot, ...s }, 4))); k++) spot.x += 12;
+    // and where no place is free, the one where the least lies under it, a line sooner than the name of a parcel
+    const x0 = from.get(x.stage.name)! + ZONE.left, best = { hits: Infinity, x: x0 };
+    for (let k = 0; k < 40 && best.hits; k++) {
+      const b = { ...spot, ...s, x: x0 + k * 12 }, hits = taken.filter((o) => touch(o, b, 4)).length * 10 + ways.filter((w) => crosses(w, b, 6)).length;
+      if (hits < best.hits) Object.assign(best, { hits, x: b.x });
+    }
+    spot.x = best.x;
   }
 
   // ---- everything into its place ----

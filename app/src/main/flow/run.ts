@@ -435,7 +435,7 @@ export async function flowSeen(id: string): Promise<FlowShot | undefined> {
 
 // ---- a run ----
 
-const program = { claude: () => findExecutable("claude", commonBinDirs), codex: findCodex, gemini: findGemini, grok: findGrok }, PROGRAMS = Object.keys(program) as MemberKind[];
+const program = { claude: () => findExecutable("claude", commonBinDirs), codex: () => findCodex(), gemini: () => findGemini(), grok: () => findGrok() }, PROGRAMS = Object.keys(program) as MemberKind[];
 export const installed = (): MemberKind[] => PROGRAMS.filter((k) => !!program[k]());
 /** Which of these AIs have no program on this computer, by their names; "": none. */
 const notHere = (of: Takes) => PROGRAMS.filter((k) => of[k] && !program[k]()).map((k) => SORT[k]).join(", ");
