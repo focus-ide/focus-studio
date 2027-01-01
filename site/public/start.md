@@ -8,8 +8,8 @@ Focus has no AI of its own. It runs AI command-line programs installed on the co
 
 - Claude Code. Check: `claude` in a terminal starts and does not ask to sign in.
 - Codex: the Codex app, or `npm i -g @openai/codex`. Check: `codex` in a terminal, the same.
-- Gemini: Google's Antigravity CLI. In PowerShell: `irm https://antigravity.google/cli/install.ps1 | iex`. Check: `agy` in a new terminal, the same.
-- Grok: xAI's Grok Build. In PowerShell: `irm https://x.ai/cli/unified/install.ps1 | iex`. Check: `grok` in a new terminal, the same.
+- Gemini: Google's Antigravity CLI. In PowerShell: `irm https://antigravity.google/cli/install.ps1 | iex`; on a Mac: `curl -fsSL https://antigravity.google/cli/install.sh | bash`. Check: `agy` in a new terminal, the same.
+- Grok: xAI's Grok Build. In PowerShell: `irm https://x.ai/cli/unified/install.ps1 | iex`; on a Mac: `curl -fsSL https://x.ai/cli/unified/install.sh | bash`. Check: `grok` in a new terminal, the same.
 
 The others can be added at any time.
 
