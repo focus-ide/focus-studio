@@ -60,8 +60,10 @@ function allowed(m: Member): string[] {
   return ["MCPTool(focus__*)", ...[guideDir(), builtinPluginsDir()].map((d) => `Read(${grokDir(d)})`), ...workDirs(m).flatMap((d) => [`Read(${grokDir(d)})`, `Edit(${grokDir(d)})`]),
     ...(m.worker?.allow ?? []).flatMap((x) => (x === "web" ? ["WebSearch", "WebFetch"] : [`Bash(${x})`, `Bash(${x} *)`]))].flatMap((r) => ["--allow", r]);
 }
+/** Its own folder but for agent-host/projects/<folder>/assets: the pictures it draws are saved there, and a ban holds for those too. ("*": within one folder) */
+const OWN = ["*", "[!a]*/**", "agents/**", "agent-host/*", "agent-host/[!p]*/**", "agent-host/projects/*/*"].map((x) => `**/.grok/${x}`);
 /** What its tools never write, whatever is let: the folders that tell programs what to start (a command in its terminal may, there it asks), and what a run keeps as it was. */
-const barred = (m: Member): string[] => { const frozen = frozenOf(m); return [...GUARDED.map((g) => `**/${g}/**`), ...(frozen ? [grokDir(frozen)] : [])].flatMap((d) => ["--deny", `Edit(${d})`]); };
+export const barred = (m: Member): string[] => { const frozen = frozenOf(m); return [...GUARDED.flatMap((g) => (g === ".grok" ? OWN : [`**/${g}/**`])), ...(frozen ? [grokDir(frozen)] : [])].flatMap((d) => ["--deny", `Edit(${d})`]); };
 
 /** It has said nothing of a conversation by then: it stands before a question of its own (the sign-in, the first run, the trust in a folder). */
 const START_MS = 25_000;
