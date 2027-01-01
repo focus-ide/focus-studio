@@ -8,8 +8,9 @@ const path = require("node:path");
 const out = path.join(__dirname, "..", "out");
 if (!fs.existsSync(path.join(out, "main.js"))) throw new Error("The tests run on the compiled app: npm run build first.");
 
-/** A folder of this test file, gone when it ends. */
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "focus-test-"));
+/** A folder of this test file, gone when it ends. By its long name: Windows may give the folder of temporary files by a short one (RUNNER~1), git and links
+ *  tell the long one. */
+const tmp = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "focus-test-"));
 process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const data = path.join(tmp, "data");
