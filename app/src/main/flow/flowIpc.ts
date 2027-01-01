@@ -8,7 +8,7 @@ import { takeOver } from "../experts/cards";
 import { expertsChanged } from "../experts/expertIpc";
 import { carriedWords } from "./flowExperts";
 import { prepareOwn } from "./places";
-import { answerBegun, cutCalls, flowClose, flowFolder, flowHold, flowMicroskill, flowPast, flowSeen, flowShot, flowShow, giveByPerson, letByPerson, resumeRun, returnByPerson, sayByPerson, setPlaces, stopRun, swapExpert, tellByPerson } from "./run";
+import { answerBegun, cutCalls, flowClose, flowFolder, flowHold, flowMicroskill, flowPast, flowSeen, flowShot, flowShow, giveByPerson, letByPerson, openByPerson, resumeRun, returnByPerson, sayByPerson, setPlaces, stopRun, swapExpert, tellByPerson } from "./run";
 
 /** Files put beside the user's words, as the window tells of them. */
 const puts = (v: unknown): FlowPut[] => (Array.isArray(v) ? v as FlowPut[] : []).map((f) => ({ path: String(f?.path ?? ""), ...(Number(f?.sec) > 0 ? { sec: Number(f.sec) } : {}),
@@ -45,6 +45,7 @@ export function registerFlowIpc() {
   ipcMain.handle("flow-expert-add", (_e, id: string, expert: string) => { const why = takeOver(flowFolder(String(id)), String(expert)); expertsChanged(); return why; });
   ipcMain.handle("flow-expert-swap", (_e, id: string, expert: string, by?: string) => swapExpert(String(id), String(expert), by ? String(by) : undefined));
   ipcMain.on("flow-reveal", (_e, id: string, file: string) => { const t = tabs.get(String(id)); if (t && inFolder(t.home, String(file))) shell.showItemInFolder(String(file)); });
+  ipcMain.on("flow-open", (_e, id: string, name: string) => openByPerson(String(id), String(name)));
   ipcMain.on("flow-show", (_e, id: string, no: number) => flowShow(String(id), Number(no)));
   ipcMain.on("flow-close", (_e, id: string, no: number) => flowClose(String(id), Number(no)));
   ipcMain.on("flow-hold", (_e, id: string, ids: unknown) => flowHold(String(id), (Array.isArray(ids) ? ids : []).map(String)));

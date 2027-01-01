@@ -30,10 +30,15 @@ export const waitsOf = (s: FlowScheme, r: FlowRun): FlowCopy["waits"] => (r.stat
   const q = squareOf(s_, c.square);
   return q && !q.who && c.state === "open" ? [{ call: c.id, what: thing ? `${thing}: ${q.what}` : q.what, since: c.askedAt ?? c.at, ...(thing ? { square: q.what } : {}) }] : [];
 }));
+/** A "for each" does something by itself as soon as the run goes on: it has room for a thing nobody has begun, or all of them are through and what came of them is given. */
+const moves = (s: FlowScheme, r: FlowRun): boolean => r.calls.some((c) => {
+  const each = c.state === "done" ? undefined : squareOf(s, c.square)?.each, subs = c.subs ?? [], going = subs.filter((x) => x.run?.state === "running");
+  return !!each && (c.state !== "open" || !going.length || (going.length < each.atOnce && subs.some((x) => !x.run)) || going.some((x) => moves(each.scheme, x.run!)));
+});
 /** All that is open in a run waits for the user: when it goes on, nobody is started and no limit is spent. (Not one with a time set for the answer: when that is over, others begin.) */
 export function onlyWaits(s: FlowScheme, r: FlowRun): boolean {
   const all = open(s, r).flatMap(({ s: s_, c }) => squareOf(s_, c.square) ?? []).filter((q) => !q.each);
-  return (r.state === "running" || r.state === "cut") && all.length > 0 && all.every((q) => !q.who && !q.wait && !q.lead);
+  return (r.state === "running" || r.state === "cut") && all.length > 0 && all.every((q) => !q.who && !q.wait && !q.lead) && !moves(s, r);
 }
 /** How a run stands, in the few words of its tab. */
 export function copyOf(s: FlowScheme, r: FlowRun, copy: number, title: string, workers: string[]): FlowCopy {

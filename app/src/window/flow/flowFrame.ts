@@ -9,7 +9,7 @@ import { cacheGet, cachePut } from "../cache.js";
 import { h, named, words } from "../helpers.js";
 import { t } from "../i18n.js";
 import { familyName } from "../llmIcons.js";
-import { doingText, familyClass } from "../members.js";
+import { doingText, familyClass, menuRows, popup } from "../members.js";
 import { type Desk, withLine } from "../remarks.js";
 import { aiMark } from "../subs.js";
 import type { FlowApi } from "./flowApi.js";
@@ -104,6 +104,8 @@ function moveTo(to: HTMLElement & { moveBefore?(x: Node, before: Node | null): v
 
 interface Eye { x: number; y: number }
 
+/** So many schemes of a tab stand side by side in the head at most. */
+const NAMES = 4;
 export class FlowFrame {
   readonly root = h("section", "flow-pane");
   private readonly head = h("div", "frame-head flow-head");
@@ -120,6 +122,9 @@ export class FlowFrame {
   /** The scheme's height as it is seen. */
   private high = 0;
   private readonly nameEl = h("span", "flow-name");
+  /** The schemes of the tab side by side, when there are several: in place of the name. */
+  private readonly namesEl = h("span", "flow-looks flow-names");
+  private namesAre = "";
   private readonly stateEl = h("span", "flow-state");
   private readonly changedEl = h("span", "flow-changed", t("flow.changed"));
   private readonly stopBtn = h("button", "flow-stop", t("chat.stop"));
@@ -221,7 +226,7 @@ export class FlowFrame {
       picture: (given, no) => fileTile(id, page, api, given.files[no], packOf(this.shot!.scheme!, given, this.shot!.run!.givens)),
     });
     this.code.root.addEventListener("click", () => this.closeCard());
-    this.head.append(h("span", "frame-title", "Workflow"), this.stateEl, nameBox, this.places.root, this.changedEl, this.looks, this.goOnBtn, this.stopBtn);
+    this.head.append(h("span", "frame-title", "Workflow"), this.stateEl, this.namesEl, nameBox, this.places.root, this.changedEl, this.looks, this.goOnBtn, this.stopBtn);
     this.ground.append(this.canvas);
     this.scroll.append(this.ground);
     this.strip = new TellStrip(id, page, api, this.drafts, () => this.showCase(this.kase.root.hidden));
@@ -463,8 +468,9 @@ export class FlowFrame {
     const f = this.shot, r = f?.run, wakes = !!f?.copies.some((c) => c.no === r?.no && c.wakes), stuck = !!r && openCalls(r).some((c) => c.trouble), asks = (mid: string) => { const s = this.states.get(mid); return !!s?.running && s.state === "wait"; }, mine = this.yours().length > 0 || this.here.some((m) => asks(m.id));
     const [cls, text] = !f ? ["", ""] : r?.state === "running" ? (mine ? ["you", "flow.waitsYou"] : stuck ? ["stuck", "flow.stands"] : ["on", "flow.runs"])
       : wakes ? ["", "flow.wakes"] : r?.state === "cut" ? ["stuck", "flow.isCut"] : f.faults.some((x) => !x.warn) ? ["bad", "flow.bad"] : r ? [r.state === "done" ? "done" : "off", r.state === "done" ? "flow.isDone" : "flow.isStopped"] : ["", ""];
-    this.nameEl.textContent = f?.name ?? "";
+    this.nameEl.textContent = f && !f.schemes ? f.name : "";
     this.nameEl.title = f?.file ?? "";
+    this.drawNames();
     this.stateEl.className = `flow-state ${cls}`.trim();
     this.stateEl.textContent = this.stateEl.title = text ? t(text) : "";
     this.changedEl.hidden = !f?.changed;
@@ -474,6 +480,29 @@ export class FlowFrame {
     this.copies.set(f?.copies ?? [], f?.scheme?.stages?.map((x) => x.name) ?? [], this.at, (c) => c.state === "running" && c.workers.some(asks));
     this.root.classList.toggle("running", r?.state === "running");
     this.drawCase();
+  }
+
+  private drawNames() {
+    const f = this.shot, all = f?.schemes ?? [], key = JSON.stringify([all, f?.name, f?.held, f?.file]);
+    if (key === this.namesAre) return;
+    this.namesAre = key;
+    this.namesEl.hidden = !f || !all.length;
+    if (!f) return;
+    // as many as stand there without crowding the rest, the open one among them; the others in a menu
+    const near = all.length > NAMES ? [...new Set([...all.slice(0, NAMES - 1), f.name])].slice(-(NAMES - 1)) : all, rest = all.filter((n) => !near.includes(n)), tip = (n: string) => (n === f.name ? f.file : t(f.held ? "flow.schemeHeld" : "flow.schemeTip", { name: f.held ? f.name : n }));
+    const open = (n: string) => { if (n !== f.name && !f.held) this.api.flowOpen(this.id, n); };
+    this.namesEl.replaceChildren(...near.map((n) => {
+      const b = h("button", n === f.name ? "on" : f.held ? "held" : "", n);
+      b.title = tip(n);
+      b.setAttribute("aria-pressed", String(n === f.name));
+      b.setAttribute("aria-disabled", String(n !== f.name && !!f.held));
+      b.addEventListener("click", () => open(n));
+      return b;
+    }));
+    if (!rest.length) return;
+    const more = named(h("button", "", `+${rest.length}`), t("flow.schemesMore"));
+    more.addEventListener("click", () => { const at = more.getBoundingClientRect(); popup(at.left, at.bottom + 4, (close) => menuRows(rest.map((n) => ({ text: n, tip: tip(n), grey: !!f.held, run: () => open(n) })), close)); });
+    this.namesEl.append(more);
   }
 
   /** So many steps stand side by side at most, for a drawing of these parts in a frame of this width; are: so many do. */
@@ -1001,7 +1030,7 @@ export class FlowFrame {
   private foldedStage(x: Stage, s: FlowScheme, r: FlowRun | undefined, { state, tells, why, gave, past }: StageLook): HTMLElement {
     const el = h("div", `flow-sq fold mid ${state}${past ? " past" : ""}`), discs = h("div", "flow-discs"), all = x.squares.flatMap((q) => (q.each ? q.each.scheme.squares.flatMap((y) => this.castAt(y, undefined, { id: q.id, s: q.each!.scheme, key: "" })) : this.castAt(q, undefined)));
     const faces = [...new Map(all.map((n) => { const w = this.who(n); return [`${w.info.kind} ${w.info.sub ?? ""}`, { ...w, info: { ...w.info, tint: 0 }, names: all.filter((y) => { const o = this.who(y); return o.info.kind === w.info.kind && o.info.sub === w.info.sub; }).map((y) => this.called(y)) }]; })).values()];
-    discs.append(...faces.slice(0, 3).map((w) => aiDisc(w.info, [...new Set(w.names)].join(", "))), ...(x.squares.some((q) => q.who === "") ? [youDisc()] : []));
+    discs.append(...faces.slice(0, 5).map((w) => aiDisc(w.info, [...new Set(w.names)].join(", "))), ...(faces.length > 5 ? [h("small", "", `+${faces.length - 5}`)] : []), ...(x.squares.some((q) => q.who === "") ? [youDisc()] : []));
     if (!discs.childElementCount && x.squares.some((q) => q.expert)) discs.append(signDisc("expert", GOLD, t("flow.expert")));
     if (!discs.childElementCount) discs.append(signDisc("program", CODE));
     if (state === "done" && !past) discs.append(tick());

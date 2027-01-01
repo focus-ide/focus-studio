@@ -137,7 +137,8 @@ export interface FlowChat { says: FlowSay[]; heard: Record<string, number> }
 /** cut: Focus was closed while it went on; it can be gone on with. most: so many calls of its AIs at most. stale: at its end, the last givings of a name that newer work should have replaced. */
 /** The user went back to an earlier part of the work: from there on everything is made once more. to: a stage by its name, or a square; squares: all that is made anew; upto: the last parcel there was then;
  *  word: the number of what they said with it; must: the remarks they want mended, words: what they had said before that holds; forget: what was given, said and found in these squares is gone for everybody at work. */
-export interface FlowBack { at: number; to: string; squares: string[]; upto: number; word?: number; must: number[]; words: number[]; forget?: true }
+/** msg: the message of the chat by which the one who leads went back. */
+export interface FlowBack { at: number; to: string; squares: string[]; upto: number; word?: number; msg?: number; must: number[]; words: number[]; forget?: true }
 /** How long there was work, in ms: in all, in each stage by its name, at each step by its id; go: at the present call of a step, or its last (its number, how long). The
  *  user's time to answer is not in it, nor the time Focus is closed. */
 export interface FlowTime { all: number; stages: Record<string, number>; steps: Record<string, number>; go: Record<string, [call: number, ms: number]> }
@@ -235,6 +236,8 @@ export interface FlowPlaces { kind: FlowSlot; most: number; least: number; block
  *  counts from the next one. workers: the AIs of the run that were started, by their seats (window/flow/flowHomes.ts). */
 export interface FlowShot {
   name: string; file: string; scheme?: FlowScheme; faults: FlowFault[]; run?: FlowRun; copy?: number; copies: FlowCopy[]; others: MemberInfo[]; changed?: true;
+  /** The schemes of the tab when there are several, this one among them; held: a run of it is at work, so no other can be opened now. */
+  schemes?: string[]; held?: true;
   workers: Record<string, MemberInfo>;
   /** The case of the run that is looked at; who of each run at work would hear a word at once: the ids of its AIs; deaf: those of them who see only what they were handed, what is said to all does not reach them; heard: up to which word each of these has them. */
   case?: FlowCase; hears: Record<number, string[]>; deaf: Record<number, string[]>; heard: Record<number, Record<string, number>>;

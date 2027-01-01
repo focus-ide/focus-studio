@@ -3,12 +3,14 @@ import { type ChildProcess, spawn } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import type { FlowCode, FlowTool } from "../../flowTypes";
-import { commonBinDirs, findExecutable, killAll } from "../core/processes";
+import { commonBinDirs, findExecutable, isWin, killAll } from "../core/processes";
 import type { Ran } from "./build";
 import { TRIES } from "./tidy";
 
 /** So much of what a program says goes to the scheme's code; so much of that into a parcel; so much is kept in its file. */
 const TAIL = 1_000_000, TOLD = 12_000, MOST_KEPT = 5_000_000;
+/** A program that is over may leave one behind that holds its output open (a build server): so long after its last word it is not waited for. */
+const GRACE_MS = 2000;
 
 /** A parcel's text with all that a program said in it: the end is enough, the whole lies in its file. */
 export const told = (text: string, said: string, file: string) => (said.length > TOLD ? text.split(said).join(`(the beginning is in ${file})\n${said.slice(-TOLD)}`) : text);
@@ -39,14 +41,19 @@ export async function runCommand(argv: string[], cwd: string, seconds: number, o
   const batch = /\.(cmd|bat)$/i.test(exe), odd = batch ? [exe, ...args].find((w) => /["%^&|<>!\r\n]/.test(w)) : undefined;
   if (odd) throw new Error(`"${name}" is a batch file: a word with one of " % ^ & | < > ! cannot be handed to it: ${odd}`);
   const p = batch ? spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `"${[exe, ...args].map((w) => `"${w}"`).join(" ")}"`], { cwd, env, windowsHide: true, windowsVerbatimArguments: true, stdio: ["ignore", "pipe", "pipe"] })
-    : spawn(exe, args, { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    : spawn(exe, args, { cwd, env, windowsHide: true, detached: !isWin, stdio: ["ignore", "pipe", "pipe"] });
   started(p);
   const from = Date.now(), file = fs.createWriteStream(out);
-  let tail = "", kept = 0, all = 0, timedOut = false;
-  const say = (d: Buffer) => { const s = d.toString("utf8"); all += s.length; tail = (tail + s).slice(-TAIL); if (kept < MOST_KEPT) { kept += d.length; file.write(d); } };
-  p.stdout?.on("data", say);
-  p.stderr?.on("data", say);
-  const late = setTimeout(() => { timedOut = true; if (p.pid) killAll(p.pid, () => undefined); }, seconds * 1000);
-  const code = await new Promise<number | null>((done, no) => { p.on("error", no); p.on("close", (c) => done(c)); }).finally(() => { clearTimeout(late); file.end(); });
+  let tail = "", kept = 0, all = 0, timedOut = false, late: NodeJS.Timeout | undefined, grace: NodeJS.Timeout | undefined;
+  const code = await new Promise<number | null>((done, no) => {
+    let over: { code: number | null } | undefined;
+    const soon = () => { clearTimeout(grace); grace = setTimeout(() => done(over!.code), GRACE_MS); };
+    const say = (s: string) => { all += s.length; tail = (tail + s).slice(-TAIL); if (kept < MOST_KEPT) { kept += s.length; file.write(s); } if (over && !timedOut) soon(); };
+    for (const out_ of [p.stdout, p.stderr]) out_?.setEncoding("utf8").on("data", say); // (a letter may come in two pieces)
+    p.on("error", no);
+    p.on("exit", (c) => { over = { code: c }; soon(); });
+    p.on("close", (c) => done(c));
+    late = setTimeout(() => { if (over) return done(over.code); timedOut = true; over = { code: null }; if (p.pid) killAll(p.pid, () => undefined); soon(); }, seconds * 1000);
+  }).finally(() => { clearTimeout(late); clearTimeout(grace); p.stdout?.destroy(); p.stderr?.destroy(); file.end(); });
   return { code, ok: code === 0 && !timedOut, timedOut, seconds: Math.round((Date.now() - from) / 100) / 10, text: tail.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/\r\n?/g, "\n").trim(), ...(all > TAIL ? { cut: true as const } : {}) };
 }

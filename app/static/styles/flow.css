@@ -130,7 +130,7 @@ button.flow-disc { cursor: pointer; } button.flow-disc:hover { background: linea
 .flow-disc svg { width: calc(var(--d) * .5); height: calc(var(--d) * .5); stroke-width: 2.1; }
 .flow-disc.you svg { width: calc(var(--d) * .54); height: calc(var(--d) * .54); }
 .flow-discs { position: absolute; left: calc(var(--d) * -.42); top: 0; bottom: 0; display: flex; align-items: center; z-index: 2; }
-.flow-discs .flow-disc + .flow-disc { margin-left: calc(var(--d) * -.14); }
+.flow-discs .flow-disc + .flow-disc { margin-left: calc(var(--d) * -.14); } .flow-discs small { margin: 0 6px 0 3px; color: #d5dde7; }
 .flow-tick { position: absolute; right: -3px; top: calc(50% - var(--d) * .52); width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: #35c99a; color: #fff; box-shadow: 0 0 0 3px #17212d; }
 .flow-tick svg { width: 15px; height: 15px; stroke-width: 3.6; }
 

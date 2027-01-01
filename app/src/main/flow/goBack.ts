@@ -30,7 +30,7 @@ function callOff(c: FlowCall, now: number): FlowCall[] {
 }
 
 /** The user goes back. off: the calls that were called off; squares: all that is made anew. A string: why it cannot be. */
-export function goBack(s: FlowScheme, r: FlowRun, to: string, o: { must?: number[]; words?: number[]; word?: number; forget?: boolean } = {}, now = Date.now()): { off: FlowCall[]; squares: string[] } | string {
+export function goBack(s: FlowScheme, r: FlowRun, to: string, o: { must?: number[]; words?: number[]; word?: number; msg?: number; forget?: boolean } = {}, now = Date.now()): { off: FlowCall[]; squares: string[] } | string {
   if (r.state !== "running") return "The run is not going on.";
   const first = entries(s, r, to), ways = forward(s);
   if (!first.length) return within(s, to).length ? `The work has not come to "${to}" yet.` : `There is no part "${to}" in this scheme.`;
@@ -62,7 +62,7 @@ export function goBack(s: FlowScheme, r: FlowRun, to: string, o: { must?: number
     if (r.notes) r.notes = r.notes.filter((n) => n.at < since || n.word === o.word);
     for (const id of squares) delete r.chats?.[id];
   }
-  (r.backs ??= []).push({ at: now, to, squares, upto, ...(o.word ? { word: o.word } : {}), must: o.forget ? [] : o.must ?? [], words: o.forget ? [] : o.words ?? [], ...(o.forget ? { forget: true as const } : {}) });
+  (r.backs ??= []).push({ at: now, to, squares, upto, ...(o.word ? { word: o.word } : {}), ...(o.msg ? { msg: o.msg } : {}), must: o.forget ? [] : o.must ?? [], words: o.forget ? [] : o.words ?? [], ...(o.forget ? { forget: true as const } : {}) });
   r.seeks = undefined;
   for (const id of first) {
     const left = r.boxes[id] ?? [];
