@@ -139,6 +139,9 @@
       "extendInfo": {
         "NSMicrophoneUsageDescription": "Voice input: what you say becomes text on this computer."
       }
+    },
+    "dmg": {
+      "filesystem": "APFS"
     }
   }
 }

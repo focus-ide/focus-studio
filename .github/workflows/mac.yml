@@ -45,6 +45,7 @@ jobs:
           mkdir -p ../build/mac-check
           node --test --test-timeout=20000 --test-force-exit "test/*.test.js" > ../build/mac-check/tests.txt 2>&1 || true
           grep -E '^(ℹ (tests|pass|fail|cancelled)|\s*✖ )' ../build/mac-check/tests.txt | sort -u | head -9 | while read -r l; do echo "::notice title=tests::$l"; done
+          sed -n '/^✖ failing tests/,$p' ../build/mac-check/tests.txt | grep -E '^test at|^  [A-Za-z]*Error|^  \+ |^  - ' | head -60 | tr '\n' '~' | sed 's/~/%0A/g' | while read -r l || [ -n "$l" ]; do echo "::notice title=why::$l"; done
       - name: Disk image for Intel
         run: |
           dotnet publish ../server -c Release -r osx-x64 --self-contained true -o ../server/publish/mac
