@@ -1033,6 +1033,7 @@
   "board.pdfMaking": "Готовлю PDF...",
   "board.pdfSaved": "Сохранено: {file}",
   "board.pdfFailed": "PDF не получился: {error}",
+  "board.unread": "Файл доски сейчас не читается: {why}. Он остаётся как есть, Focus пробует дальше.",
   "board.refWord": "доска",
   "board.refImage": "картинка",
   "board.refCard": "карточка",

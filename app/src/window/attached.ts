@@ -113,9 +113,9 @@ export class Attached {
   private async addClip(f: File) {
     const name = f.name || "clip", own = this.onDisk(f);
     if (own && this.has(own)) return;
-    if (f.size > MAX_BYTES) { this.say(t("chat.tooBig", { name })); return; }
+    if (f.size > MAX_BYTES) { this.fails(t("chat.tooBig", { name })); return; }
     const el = this.clipWaits(`${name} …`);
-    const drop = (msg?: string) => { el.remove(); this.shown(); if (msg) this.say(msg); };
+    const drop = (msg?: string) => { el.remove(); this.shown(); if (msg) this.fails(msg); };
     const url = URL.createObjectURL(f);
     try {
       const p = await probe(url);

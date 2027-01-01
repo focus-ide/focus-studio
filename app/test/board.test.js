@@ -45,3 +45,20 @@ test("without a scene that can be read nothing goes", () => {
   }
   assert.equal(boardUses("{")("off.png"), true);
 });
+
+test("a scene that is not one is put aside, and its pictures stay", () => {
+  const b = board("damaged", '{"elements":[{"id":"a","fileId":"shown"', ["shown.png", "off.png"]), aside = path.join(b.own, "board.excalidraw.damaged.1");
+  assert.deepEqual(boardLoad(b.own), { scene: "", files: [] });
+  assert.equal(fs.readFileSync(aside, "utf8"), '{"elements":[{"id":"a","fileId":"shown"');
+  fs.writeFileSync(path.join(b.own, "board.excalidraw"), JSON.stringify({ elements: [] })); // the board went on from nothing
+  boardLoad(b.own);
+  assert.deepEqual(b.has(), ["shown.png"]);
+});
+
+test("a board that is there and cannot be read is not an empty one", () => {
+  const b = board("locked");
+  fs.mkdirSync(path.join(b.own, "board.excalidraw")); // reading it fails, and not because there is none
+  assert.throws(() => boardLoad(b.own));
+  assert.equal(b.has().length, 3);
+  assert.deepEqual(boardLoad(board("none").own), { scene: "", files: [] });
+});

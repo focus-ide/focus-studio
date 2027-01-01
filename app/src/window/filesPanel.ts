@@ -333,7 +333,8 @@ export class FilesPanel {
     this.commitBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       if (this.commitBtn.disabled) return;
-      void this.run(() => this.api.commit(this.tabId, this.msg.value), () => { this.msg.value = ""; this.updateCommit(); this.onChange?.(); });
+      const said = this.msg.value; // what is typed meanwhile is for the next one
+      void this.run(() => this.api.commit(this.tabId, said), () => { if (this.msg.value === said) this.msg.value = ""; this.updateCommit(); this.onChange?.(); });
     });
     this.updateCommit();
     const box = h("div", "gp-commit-box");
@@ -549,8 +550,8 @@ export class FilesPanel {
     this.pickedSub.textContent = x?.sub ?? "";
     this.pickedSub.title = x?.sub ?? "";
     const key = x ? `${x.r.baseRev}..${x.r.rev}` : "";
+    const token = ++this.pickToken; // an answer still on its way is of another one, also when this one stands here already
     if (key === this.pickedKey && !this.pickedStale) return;
-    const token = ++this.pickToken;
     let list: RangeFile[] = [];
     if (x && x.r.rev && x.r.rev !== x.r.baseRev) {
       const r = await this.api.rangeFiles(this.tabId, x.r.rev, x.r.baseRev);

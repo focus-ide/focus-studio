@@ -27,8 +27,8 @@ import { whoEl } from "./llmIcons.js";
 import { h } from "./helpers.js";
 
 export interface BoardApi {
-  /** The scene (pictures named only) and the pictures' bytes from .duo/board/. */
-  boardLoad(id: string): Promise<{ scene: string; files: BoardFile[] }>;
+  /** The scene (pictures named only) and the pictures' bytes from .duo/board/; error: there is a board, and it cannot be read now. */
+  boardLoad(id: string): Promise<{ scene: string; files: BoardFile[]; error?: string }>;
   boardSave(id: string, json: string): void;
   /** A picture new to the board, written once beside the scene. */
   boardFile(id: string, fileId: string, mime: string, bytes: Uint8Array): void;
@@ -61,6 +61,8 @@ const ACK_MS = 12000;
 const READS = new Set(["get", "shot", "view"]);
 /** An AI's oval stays bright this long after its last change of the board. */
 const LIT_MS = 5000;
+/** A board that cannot be read is asked for again after this long; the person hears of it from the third time on. */
+const UNREAD_MS = 1000, UNREAD_SAID = 3;
 
 export class BoardFrame {
   readonly root = h("section", "board-pane");
@@ -102,7 +104,9 @@ export class BoardFrame {
     const m = e.data as { type?: string; id?: number; json?: string; text?: string; png?: Uint8Array; done?: boolean; width?: number; hand?: BoardHanded; changes?: unknown[];
       items?: BoardRef[]; ids?: string[]; pictures?: number; kept?: Kept; paper?: BoardPaper; fileId?: string; mimeType?: string; bytes?: Uint8Array };
     if (m.type === "ready") {
-      void this.api.boardLoad(this.id).catch(() => ({ scene: "", files: [] as BoardFile[] })).then(({ scene, files }) => {
+      void this.read().then((has) => {
+        if (!has) return;
+        const { scene, files } = has;
         // the pictures' bytes move into the frame (not copied): it keeps them as blobs, not as base64 text
         const bufs = files.map((f) => f.bytes.buffer).filter((b, i, a) => b instanceof ArrayBuffer && a.indexOf(b) === i) as ArrayBuffer[];
         this.frame.contentWindow?.postMessage({ type: "init", scene, files, kept: this.kept, lang: lang(), labels: { ref: t("board.ref"), copy: t("board.copyWords"), pdf: t("board.pdf") } }, "*", bufs);
@@ -134,6 +138,20 @@ export class BoardFrame {
       }
     }
   };
+
+  /** The board from the disk. While it cannot be read the page gets nothing: one that began empty would be saved over it. undefined: the page went. */
+  private async read(): Promise<{ scene: string; files: BoardFile[] } | undefined> {
+    const page = this.win;
+    for (let n = 1; this.win === page && !this.over; n++) {
+      const has = await this.api.boardLoad(this.id).catch((e) => ({ scene: "", files: [] as BoardFile[], error: String(e) }));
+      if (!has.error) { this.unread.remove(); return this.win === page && !this.over ? has : undefined; }
+      if (n >= UNREAD_SAID) { this.unread.textContent = t("board.unread", { why: has.error }); this.body.append(this.unread); }
+      await new Promise((r) => setTimeout(r, UNREAD_MS * Math.min(n, 10)));
+    }
+    return undefined;
+  }
+  private readonly unread = h("div", "board-unread");
+  private over = false;
 
   constructor(private readonly id: string, private readonly api: BoardApi) {
     this.head.append(h("span", "frame-title", t("board.title")), this.who);
@@ -422,6 +440,7 @@ export class BoardFrame {
   }
 
   dispose() {
+    this.over = true;
     for (const i of this.icons.values()) clearTimeout(i.timer);
     for (const done of this.calls.values()) done({ text: "The tab was closed." });
     this.calls.clear();

@@ -85,7 +85,7 @@ window.addEventListener("message", (e) => {
   else if (e.data.type === "members") names = e.data.names ?? {};
   else if (e.data.type === "show") void show(e.data.ids);
   else if (e.data.type === "toast") api?.setToast(e.data.text ? { message: String(e.data.text), closable: true, duration: 6000 } : null);
-  else if (e.data.type === "flush") { userEdits(); save(); }
+  else if (e.data.type === "flush") { userEdits(); saveChanged(); }
   else if (e.data.type === "rest") void rest();
 });
 window.addEventListener("pagehide", () => { if (saveTimer) save(); }); // the panel closed before the save was due
@@ -130,7 +130,7 @@ async function rest() {
   await queue;
   if (!api) return;
   userEdits();
-  save();
+  saveChanged();
   while (sending.size) await new Promise((r) => setTimeout(r, 50));
   const { x, y, z } = viewNow();
   post({ type: "rested", kept: { view: { x, y, z }, lastEdit } });
@@ -218,6 +218,13 @@ function start({ scene, files: pics, lang, labels, kept }) {
 }
 
 let lastVersion = "", saveTimer = 0, idsTimer = 0;
+/** What the file has: its items' version and what goes with them (the background, the grid). undefined: the scene is not up yet, and what
+ *  stands here is not it. */
+let onDisk;
+const standing = () => `${getSceneVersion(api.getSceneElementsIncludingDeleted())}:${Object.keys(api.getFiles()).length}:` +
+  serializeAsJSON([], { ...api.getAppState(), viewBackgroundColor: plainBg(api.getAppState().viewBackgroundColor) }, {}, "local");
+/** Before the page goes: only what has changed since the file was read or written. */
+function saveChanged() { if (api && onDisk !== undefined && onDisk !== standing()) save(); }
 function changed(elements, state, files) {
   words ??= new Words(api, live, (e) => { const p = viewportCoordsToSceneCoords(e, api.getAppState()); return [p.x, p.y]; });
   words.follow();
@@ -232,6 +239,7 @@ function changed(elements, state, files) {
   idsTimer = setTimeout(postIds, first ? 0 : 300);
   if (first) { // the scene as it was loaded
     base = snap();
+    onDisk = fixedOnLoad ? "" : standing();
     loadedOk();
     if (!fixedOnLoad) return; // ids given to copies on load are saved at once
   }
@@ -251,7 +259,8 @@ function onlyPictures(elements, state) {
 function save() {
   clearTimeout(saveTimer);
   saveTimer = 0;
-  if (!api) return;
+  if (!api || onDisk === undefined) return;
+  onDisk = standing();
   storeNew(api.getFiles());
   // the pictures by name only: their bytes are in .duo/board/
   const files = {};

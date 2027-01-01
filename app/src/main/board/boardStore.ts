@@ -15,6 +15,9 @@ export const BOARD_SCENE = "board.excalidraw";
 export const BOARD_DIR = "board";
 /** The old scene with its pictures inside, kept once when a board moves to separate picture files. */
 export const BOARD_OLD = "board.excalidraw.old";
+/** A scene that could not be understood, put aside before the board begins anew: .1, .2 … */
+const BOARD_DAMAGED = "board.excalidraw.damaged";
+const damagedOf = (own: string) => { try { return fs.readdirSync(own).filter((f) => f.startsWith(`${BOARD_DAMAGED}.`)); } catch { return []; } };
 
 const validFileId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(id);
 /** A picture's file name in .duo/board/: its id and an extension from its type. */
@@ -50,10 +53,13 @@ export function boardTidy(own: string): { files: number; bytes: number } {
 }
 function dropUnused(own: string, scene: string) {
   const uses = boardUses(scene), dir = path.join(own, BOARD_DIR), gone = { files: 0, bytes: 0 };
+  // what a scene put aside names stays with it
+  const aside = damagedOf(own).map((f) => { try { return fs.readFileSync(path.join(own, f), "utf8"); } catch { return undefined; } });
+  if (aside.includes(undefined)) return gone;
   let names: string[] = [];
   try { names = fs.readdirSync(dir); } catch { /* no pictures */ }
   for (const name of names) {
-    if (uses(name)) continue;
+    if (uses(name) || aside.some((t) => t!.includes(name.split(".")[0]))) continue;
     try {
       const file = path.join(dir, name), { size } = fs.statSync(file);
       fs.unlinkSync(file);
@@ -91,15 +97,24 @@ function fromDataURL(url: string): { mime: string; bytes: Buffer } | undefined {
 /** The scene and its pictures' bytes for the board's frame, which starts with no undo: pictures no item
  *  shows are deleted first. A scene of the old format has its pictures written out to .duo/board/ and is rewritten without
  *  them (the old file kept once as board.excalidraw.old). A picture whose file is missing is left out (its item shows as a
- *  broken picture). */
+ *  broken picture). Only a file that is not there is a board not begun: one that cannot be read throws, one that is not a scene is put
+ *  aside first, so that the board's next save does not take its place. */
 export function boardLoad(own: string): { scene: string; files: { id: string; mimeType: string; bytes: Uint8Array }[] } {
   const sceneFile = path.join(own, BOARD_SCENE);
   let scene: string;
   read.add(own);
-  try { scene = fs.readFileSync(sceneFile, "utf8"); } catch { return { scene: "", files: [] }; }
-  dropUnused(own, scene);
+  try { scene = fs.readFileSync(sceneFile, "utf8"); }
+  catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return { scene: "", files: [] }; throw e; }
   let data: Record<string, unknown>;
-  try { data = JSON.parse(scene); } catch { return { scene, files: [] }; } // the frame starts empty, as before
+  try { data = JSON.parse(scene); if (!shownIn(data)) throw new Error("not a scene"); } catch {
+    if (scene.trim()) {
+      const no = Math.max(0, ...damagedOf(own).map((f) => Number(f.slice(BOARD_DAMAGED.length + 1)) || 0)) + 1;
+      fs.renameSync(sceneFile, path.join(own, `${BOARD_DAMAGED}.${no}`)); // not done: thrown, and the board does not begin
+      console.error(`[board] a scene that cannot be understood is put aside: ${BOARD_DAMAGED}.${no}`);
+    }
+    return { scene: "", files: [] };
+  }
+  dropUnused(own, scene);
   const files = sceneFiles(data);
   let moved = 0;
   for (const [id, f] of Object.entries(files)) {

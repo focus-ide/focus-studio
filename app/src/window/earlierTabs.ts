@@ -219,7 +219,7 @@ function askText(title: string, value: string): Promise<string | undefined> {
     };
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(); }
-      if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); done(input.value.trim() || undefined); }
+      if (e.key === "Enter" && document.activeElement === input) { e.preventDefault(); e.stopPropagation(); done(input.value.trim() || undefined); } // on a button it is that button
     };
     document.addEventListener("keydown", key, true);
     ok.addEventListener("click", () => done(input.value.trim() || undefined));

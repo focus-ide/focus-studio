@@ -40,32 +40,37 @@ export function lookPage(url: string, how: Record<string, unknown>, hear: (x: To
 
 const keyOf = (m: Seen) => [m.path, ...(m.skins ?? [])].join("|");
 interface Job { id: string; api: ShotApi; m: Seen; cut: boolean; done(x: Shot | undefined): void }
-const shots = new Map<string, Promise<Shot | undefined>>(), jobs = new Map<string, Job>();
+/** Only what goes on now: a model is asked for anew each time, the file under its name may be another one. */
+const going = new Map<string, Promise<Shot | undefined>>(), jobs = new Map<string, Job>();
+/** Those that had their picture, and when a page last could not show one: it is not tried again at once. */
+const had = new Set<string>(), failed = new Map<string, number>();
 let at = 0, busy = false;
 /** A live page of the same model may give it first; a page that says nothing for so long is let go. */
-const FIRST_MS = 900, MOST_MS = 60_000;
+const FIRST_MS = 900, MOST_MS = 60_000, AGAIN_MS = 20_000;
 
 /** undefined: there is none, the file cannot be shown. cut: the model alone, turned so that it is seen best, cut out along its edge. */
 export function modelShot(id: string, api: ShotApi, m: Seen, cut = false): Promise<Shot | undefined> {
   const key = (cut ? "cut|" : "") + keyOf(m);
-  let x = shots.get(key);
+  let x = going.get(key);
   if (!x) {
-    x = api.modelThumb(m.path, m.skins ?? [], cut).catch(() => undefined).then((has) => (has ? { src: fileUrl(has.path), tris: has.facts.tris } : new Promise<Shot | undefined>((done) => {
+    x = api.modelThumb(m.path, m.skins ?? [], cut).catch(() => undefined).then((has) => (has ? { src: fileUrl(has.path), tris: has.facts.tris } : Date.now() - (failed.get(key) ?? 0) < AGAIN_MS ? undefined : new Promise<Shot | undefined>((done) => {
       jobs.set(key, { id, api, m, cut, done });
       if (!busy) { clearTimeout(at); at = window.setTimeout(() => void next(), FIRST_MS); }
     })));
-    shots.set(key, x);
+    going.set(key, x);
+    void x.then((s) => { going.delete(key); if (s) had.add(key); });
   }
   return x;
 }
 /** A page that is about to show it is asked for its picture too. */
-export const shotWanted = (m: Seen) => !shots.has(keyOf(m)) || jobs.has(keyOf(m));
+export const shotWanted = (m: Seen) => jobs.has(keyOf(m)) || !(had.has(keyOf(m)) || going.has(keyOf(m)));
 /** The picture came from a page; without one there is none. */
 export async function gaveShot(api: ShotApi, m: Seen, { shot, tris = 0 }: Told, cut = false) {
   const key = (cut ? "cut|" : "") + keyOf(m), job = jobs.get(key), kept = shot && await api.modelThumbKeep(m.path, m.skins ?? [], new Uint8Array(shot), { tris }, cut).catch(() => "");
   const x = shot && { src: kept ? fileUrl(kept) : URL.createObjectURL(new Blob([shot], { type: "image/webp" })), tris };
   jobs.delete(key);
-  if (job) job.done(x || undefined); else if (x) shots.set(key, Promise.resolve(x));
+  if (x) { had.add(key); failed.delete(key); } else failed.set(key, Date.now());
+  job?.done(x || undefined);
 }
 async function next() {
   const [key, job] = jobs.entries().next().value ?? [];

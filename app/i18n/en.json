@@ -1033,6 +1033,7 @@
   "board.pdfMaking": "Making the PDF...",
   "board.pdfSaved": "Saved: {file}",
   "board.pdfFailed": "The PDF did not work out: {error}",
+  "board.unread": "The board's file cannot be read now: {why}. It is left as it is; Focus goes on trying.",
   "board.refWord": "board",
   "board.refImage": "image",
   "board.refCard": "card",
