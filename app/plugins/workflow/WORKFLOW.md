@@ -159,7 +159,7 @@ The file has one `export default (flow) => { ... }`: no `import`, not `async`. I
   wakes it when the square opens. What it is to do then stands in the task or in the words of the template.
 - The user may be away: `block.person.does("Accepts", { shows: [patch], wait: "12h", then: later })`: without an answer for so long the bare parcel [later] goes on by itself. Their square shows how much time is left and what goes then. Once they have begun to answer (words, a file, a choice that is not sent yet) the time stands still. What the time decided is told as that, not as their word.
 - Is it a matter of taste (which of three sketches), and should the work not stand for long while nobody is there? `block.person.does("Choose a sketch", { shows: [sketches], lead: "1m" })`: the one who leads is asked for its opinion as the square
-  opens (`workflow_suggest`); it stands beside the field, and a minute after it came it goes in the user's place. One movement at the square stops that for good: from then on it waits for them alone. `true` is one minute. Not together with `wait`, and
+  opens (`workflow_suggest`); it stands beside the field, and a minute after it came it goes in the user's place. One movement at the square, the first word at a remark or a look into the card of those who look on stops that for good: from then on it waits for them alone. `true` is one minute. Not together with `wait`, and
   not at a square that ends the work: the last word is the user's own. It is told as the choice of the one who leads, not as the user's word.
 - What the user has written, marked on a picture or attached at their square goes along with any button they press, a bare parcel too: its `text` and the files beside it reach the next participants as the user's words.
 

@@ -104,6 +104,8 @@ function moveTo(to: HTMLElement & { moveBefore?(x: Node, before: Node | null): v
 
 interface Eye { x: number; y: number }
 
+/** The draft of why the work is to go back, written in the card of those who look on; without a part: of all such cards of a run. */
+const backOf = (run: number, to?: string) => `back ${run} ${to ?? ""}`;
 /** So many schemes of a tab stand side by side in the head at most. */
 const NAMES = 4;
 export class FlowFrame {
@@ -332,7 +334,9 @@ export class FlowFrame {
     if (!was && this.drafts.has(key)) this.api.flowBegun(this.id, call, true); else this.timeStands();
   }
   /** An answer is begun at a step of the user: at the step itself, in words that are written or just being said, or a reason at one of its remarks. */
-  private begunAt(key: string, call: number): boolean { return this.drafts.has(key) || !!this.you.get(key)?.begun || this.pointsOf(call).some((p) => this.drafts.has(reasonOf(this.at, p.id))); }
+  private begunAt(key: string, call: number): boolean { return this.backSpoken || this.drafts.some(backOf(this.at)) || this.drafts.has(key) || !!this.you.get(key)?.begun || this.pointsOf(call).some((p) => this.drafts.has(reasonOf(this.at, p.id))); }
+  /** Something is being said into the card of those who look on: why the work is to go back. */
+  private backSpoken = false;
   /** The time of a step of the user stands while an answer is begun there. */
   private readonly timeStands = () => { for (const { q, c, r } of this.yours()) if (q.wait) { const begun = this.begunAt(`${r.no}.${c.id}`, c.id); if (!!c.term?.held !== begun) this.api.flowBegun(this.id, c.id, begun); } };
   /** A reason was begun at a remark, or taken back. Where the one who leads would answer in the user's place the first word of it counts as their coming to the step: from then on it waits for them alone. */
@@ -457,7 +461,8 @@ export class FlowFrame {
 
   /** The run that Focus's end interrupted goes on, once the user has seen what is made again. */
   private async goOn() {
-    const no = this.at, again = await this.api.flowCut(this.id, no).catch(() => []);
+    const no = this.at, again = await this.api.flowCut(this.id, no).catch((e) => { void showError(t("flow.goOnFailed"), words(e)); return undefined; });
+    if (!again) return; // (what would be made and paid a second time is not known)
     const list = again.map((x) => `• ${x.what}${x.files ? ` (${t("flow.goOnFiles", { n: x.files })})` : ""}`).join("\n");
     if (!await confirmYesNo(t("flow.goOnQ"), list ? `${t("flow.goOnAgain")}\n${list}` : t("flow.goOnNone"))) return;
     const why = await this.api.flowResume(this.id, no).catch(words);
@@ -1060,7 +1065,7 @@ export class FlowFrame {
       }
     }
     // (a mere sign that it is done shows nothing: then the newest thing that was made there)
-    const ids = new Set(x.squares.map((q) => q.id)), shows = (g: FlowGiven) => g.files.length > 0 && !(s.parcels.find((p) => p.name === g.parcel)?.content.hidden && r!.state === "running"), made = r?.givens.filter((g) => ids.has(g.from) && shows(g)) ?? [];
+    const ids = new Set(x.squares.map((q) => q.id)), shows = (g: FlowGiven) => g.files.length > 0 && !(s.parcels.find((p) => p.name === g.parcel)?.content.hidden && r!.state !== "done" && r!.state !== "stopped"), made = r?.givens.filter((g) => ids.has(g.from) && shows(g)) ?? [];
     this.dress(el, discs, body, gave && shows(gave) ? gave : made.filter((g) => g.files.some((f) => f.kind === "model")).at(-1) ?? made.at(-1), s, r, FOLD_HIGH);
     el.append(turn);
     el.classList.toggle("dim", state === "later");
@@ -1242,14 +1247,18 @@ export class FlowFrame {
       this.openCard(at, h("b", "", t("flow.wSaid")), body);
       return;
     }
-    const field = new FlowField(this.api, this.page, 2, 160, (x) => { why.textContent = x; why.hidden = !x; }), why = h("div", "flow-why"), list = new BackList(field, { ...this.backDeeds, send: async (a) => { const no = await this.backDeeds.send(a); if (!no && !a.seek) this.closeCard(); return no; }, onSize: () => undefined }, part!.to);
+    const key = backOf(this.at, part!.to), field = new FlowField(this.api, this.page, 2, 160, (x) => { why.textContent = x; why.hidden = !x; }), why = h("div", "flow-why"), list = new BackList(field, { ...this.backDeeds, send: async (a) => { const no = await this.backDeeds.send(a); if (!no && !a.seek) { this.drafts.set(key, undefined); this.closeCard(); } return no; }, onSize: () => undefined }, part!.to);
     why.hidden = true;
     field.input.placeholder = t("flow.backText");
+    field.restore(this.drafts.get(key) ?? {});
+    field.onChange = () => { this.drafts.set(key, field.draft); this.timeStands(); };
+    field.onSpeak = () => { this.backSpoken = field.speaks; this.timeStands(); };
     list.set(passed);
     this.openCard(at, h("b", "", part!.name), [...field.parts, why, list.root], "back");
-    for (const { q, c } of this.yours()) if (q.lead && !c.term?.held) this.api.flowBegun(this.id, c.id, true); // (they are at it: nothing is decided in their place meanwhile)
+    for (const { q, c } of this.yours()) if (q.lead && !c.term?.held) this.api.flowBegun(this.id, c.id, true); // (they are there: from now on it waits for them alone)
     const { close } = this.card!;
-    this.card!.close = () => { field.dispose(); close(); };
+    this.card!.close = () => { field.dispose(); this.backSpoken = false; close(); this.timeStands(); };
+    requestAnimationFrame(() => field.fit());
   }
 
   /** What was said, in quotes: so much of it as the card has room for (tell). */
@@ -1560,9 +1569,9 @@ export class FlowFrame {
     inner.append(...body);
     el.append(top, inner);
     this.root.append(el);
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !this.page.querySelector(".chat-view, .mark-window")) { e.stopPropagation(); close(); } };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !this.page.querySelector(".chat-view, .mark-window")) { e.stopPropagation(); this.closeCard(); } };
     const close = () => { el.remove(); document.removeEventListener("keydown", key, true); if (this.card?.el === el) this.card = undefined; };
-    x.addEventListener("click", close);
+    x.addEventListener("click", () => this.closeCard()); // (whatever its owner does at the end: what is being said into it ends too)
     document.addEventListener("keydown", key, true);
     this.card = { el, close };
     const place = this.root.getBoundingClientRect(), a = at.getBoundingClientRect(), b = el.getBoundingClientRect(), under = a.bottom + 8 - place.top;

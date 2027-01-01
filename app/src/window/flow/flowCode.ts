@@ -588,7 +588,7 @@ function marksOf(s: FlowScheme, r: FlowRun, top: FlowRun, eyes: CodeEyes, inside
     const c = l.human && q ? last(q.id) : undefined;
     if (c) {
       const pick = g.out(q.id).map((a) => s.parcels.find((p) => p.name === a.parcel)?.content).find((x) => x?.pick && !x.revise), of = s.parcels.find((p) => p.name === pick?.of), gave = r.givens.find((x) => x.no === c.gave), before = r.givens.filter((x) => x.parcel === of?.name && (!gave || x.no < gave.no)).at(-1);
-      if (before && !(of?.content.hidden && top.state === "running")) {
+      if (before && !(of?.content.hidden && top.state !== "done" && top.state !== "stopped")) {
         const chosen = gave && s.parcels.find((p) => p.name === gave.parcel)?.content.pick ? gave.files : [], files = before.files.filter((f) => f.kind === "image").slice(0, PICS).map((f) => ({ f, on: chosen.some((x) => (x.print && f.print ? x.print === f.print : x.name === f.name)) }));
         if (files.length) out.pics = { given: before, files };
       }

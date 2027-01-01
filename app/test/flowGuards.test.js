@@ -167,3 +167,9 @@ test("the schemes of a tab stand side by side, the user takes another one; not w
   await new Promise((go) => setTimeout(go, 60));
   assert.equal(run.flowShot("g6").name, "Notes");
 });
+
+test("what a scheme hides from the user does not show on the run's tab before the run is over", () => {
+  const { copyOf } = main("flow/copies"), s = build(NOTES).scheme, file = (name) => ({ name, path: name, kind: "image", size: 1 }), r = (state) => ({ no: 1, state, calls: [], givens: [{ no: 1, parcel: "Note", from: "Ann/writes", text: "", files: [file("seen.png")], round: 1, at: 1 }, { no: 2, parcel: "More", from: "Ann/writes", text: "", files: [file("key.png")], round: 1, at: 2 }] });
+  s.parcels.find((p) => p.name === "More").content.hidden = true;
+  assert.deepEqual(["running", "cut", "done"].map((x) => copyOf(s, r(x), 1, "t", []).made[0].name), ["seen.png", "seen.png", "key.png"]);
+});
