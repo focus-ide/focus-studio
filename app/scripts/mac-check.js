@@ -19,7 +19,8 @@ const say = (s) => { console.log(s); lines.push(s); };
   execFileSync("ditto", [path.join(mount, "Focus.app"), path.join(dir, "Focus.app")]);
   execFileSync("hdiutil", ["detach", mount]);
   say(`${dmg}, ${Math.round(fs.statSync(path.join(build, dmg)).size / 1e6)} MB`);
-  execFileSync("codesign", ["--verify", "--deep", "--strict", path.join(dir, "Focus.app")], { stdio: "inherit" });
+  try { execFileSync("codesign", ["--verify", "--deep", "--strict", "--verbose=2", path.join(dir, "Focus.app")], { stdio: "pipe", encoding: "utf8" }); }
+  catch (e) { for (const l of String(e.stderr).split("\n").filter((x) => x.trim() && !/^--(prepared|validated)/.test(x)).slice(0, 5)) say(`codesign: ${l.replaceAll(dir, "").slice(0, 300)}`); throw new Error("the signature is not whole"); }
   say("signature: whole (ad hoc)");
 
   const data = path.join(dir, "data"), log = path.join(out, "focus.log");
