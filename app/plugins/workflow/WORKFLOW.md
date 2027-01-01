@@ -643,6 +643,10 @@ const builds = block.code.does("builds the page", {
 
 - `workflow_start(name, text, files)`: the task in the user's words and the files the input asks for; `again: true` repeats the last task.
   `max_calls`: at most so many calls of its AIs, then the run stands and you are woken: for a long one whose price nobody knows yet.
+- **The board**: those at work do not see it. What they are to look at there you name by a reference in the words themselves, with its id from `board_get`: `The hero looks like [board: picture «hero.png» #i7], the prices are in [board: table #i9]`.
+  Focus takes those very items off the board as they are at that moment and lays them beside the words as files: a picture as it is, a text or a table as text (`.md`), a frame, shapes or arrows as a picture of them with their words; of a frame also each
+  picture that lies in it. What is changed on the board later does not reach the run. So it goes in `workflow_start`, `workflow_tell`, `workflow_answer`, and in what the user writes at their squares. One reference for each thing: name single pictures rather
+  than a whole frame, and say in words what each is for. An item that is not there is refused, nothing is passed on then.
 - **Several tasks for one scheme** ("a lamp, a chair and a table"): one `workflow_start` for each, with a `title` of one to three words. They go on side by side as copies of the scheme, each with its AIs, its files, its place among the tabs above the
   scheme; the user sees the AIs with the number of the copy (Elsa-2). They all begin at once; how many AIs work at the same time is another matter, see the next point. Copies do not see each other: a common sample or style goes into the task of each. A start with the title of a copy that is over takes its place.
   In the chat say which copy you speak of: "Boots: ...". For parts of one work that come together at the end take "for each" instead.

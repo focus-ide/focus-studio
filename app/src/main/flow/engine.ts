@@ -26,10 +26,10 @@ export function waysOut(s: FlowScheme, square: string): { parcel: FlowParcel; bu
 }
 
 /** The work enters the block: the run begins with its input. */
-export function begin(s: FlowScheme, no: number, input: { text: string; files: FlowFile[] }, now = Date.now(), inner: Pick<FlowRun, "first" | "step" | "above"> = {}): FlowRun {
+export function begin(s: FlowScheme, no: number, input: { text: string; files: FlowFile[]; along?: FlowFile[] }, now = Date.now(), inner: Pick<FlowRun, "first" | "step" | "above"> = {}): FlowRun {
   const r: FlowRun = { no, state: "running", at: now, ...inner, givens: [], calls: [], counts: {}, boxes: {} };
   const roles = parcelOf(s, s.input)?.content.roles, sorted = roles && rolesOf(roles, input.files);
-  hand(s, r, { parcel: s.input, from: "start", text: input.text, files: Array.isArray(sorted) ? sorted : input.files }, now);
+  hand(s, r, { parcel: s.input, from: "start", text: input.text, files: Array.isArray(sorted) ? sorted : input.files, ...(input.along?.length ? { along: input.along } : {}) }, now);
   settle(s, r, now);
   return r;
 }

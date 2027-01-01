@@ -117,11 +117,12 @@ export async function flowCall(id: string, msg: any): Promise<string> {
         const again = msg.again === true ? lastInput(t, name) : undefined;
         if (msg.again === true && !again) return `"${name}" has had no run in this tab: start it with text and files.`;
         // (what is not said stays as it was; an empty text or list says "none")
-        const l = await startRun(t, name, by, { text: typeof msg.text === "string" ? str(msg.text) : again?.text ?? "", files: Array.isArray(msg.files) ? strs(msg.files) : again?.files ?? [] }, Number(msg.max_calls) >= 1 ? Math.floor(Number(msg.max_calls)) : undefined,
+        const l = await startRun(t, name, by, { text: typeof msg.text === "string" ? str(msg.text) : again?.text ?? "", files: Array.isArray(msg.files) ? strs(msg.files) : again?.files ?? [], ...(typeof msg.text === "string" ? {} : { had: again?.along }) }, Number(msg.max_calls) >= 1 ? Math.floor(Number(msg.max_calls)) : undefined,
           { title: str(msg.title) || again?.title });
         if (typeof l === "string") return l;
         const what = `Run ${l.r.no} of "${name}", "${l.title}"`, called = `The user sees it as copy ${l.copy}, its AIs with that number: ${[...new Set(allAis(l.s).map((a) => a.name))].slice(0, 3).map((n) => `${n}-${l.copy}`).join(", ")}.`;
-        return `${what}, has begun, you lead it. ${called} ${lead}\n${placesWords(placesNow(id))}\n\n${runWords(l.s, l.r)}`;
+        const shown = [...new Set((l.r.givens[0].along ?? []).flatMap((f) => f.board ?? []))];
+        return `${what}, has begun, you lead it.${shown.length ? ` Off the board went along with the task: ${shown.join("; ")}.` : ""} ${called} ${lead}\n${placesWords(placesNow(id))}\n\n${runWords(l.s, l.r)}`;
       }
       case "workflow_places": return placesCall(id, msg);
       case "workflow_state": return now?.lives.length ? stateWords(id, run) : now ? `"${now.name}" is open, it has had no run. ${about(t)}` : about(t);

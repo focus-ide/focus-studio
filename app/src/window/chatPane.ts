@@ -11,6 +11,7 @@ import { AskBar, type Move, openQuestions } from "./askBar.js";
 import type { Asks } from "./asks.js";
 import { Attached } from "./attached.js";
 import type { BoardRef, BoardFrame } from "./boardFrame.js";
+import { REF } from "./boardRefs.js";
 import { cfg } from "./boot.js";
 import { firstSteps } from "./firstSteps.js";
 import { t } from "./i18n.js";
@@ -50,9 +51,6 @@ const FIRST_MSGS = 150, MORE_MSGS = 100, MOST_MSGS = 300;
 const IMG_MARGIN = "250% 0px 250% 0px";
 /** Chat image -> its thumbnail's path (asked of Focus once per run). */
 const thumbFor = new Map<string, Promise<string>>();
-/** A reference to board items in a message: [board: <what> #id #id] - "board" as the language of the chat had it then
- *  (board.refWord: both words are here), <what> for the person (kind and text), the ids for the agents and for the chip. */
-const REF = /\[(?:board|доска): ([^[\]#\n]*?)((?:[\s,]*#[\w-]+)+)\s*\]/gi; // i18n-ignore: the word in both languages
 /** A board item's kind as a reference names it. */
 const REF_KIND: Record<string, string> = { image: "board.refImage", card: "board.refCard", note: "board.refNote", text: "board.refText",
   frame: "board.refFrame", magicframe: "board.refFrame", arrow: "board.refArrow", line: "board.refLine", rectangle: "board.refShape",

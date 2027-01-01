@@ -193,6 +193,8 @@ contextBridge.exposeInMainWorld("focusApi", {
   boardImage: (id: string, file: string) => ipcRenderer.invoke("board-image", id, file),
   boardPdf: (id: string, svg: string, width: number, height: number) => ipcRenderer.invoke("board-pdf", id, svg, width, height),
   boardEdited: (id: string, changes: unknown[]) => ipcRenderer.send("board-edited", id, changes),
+  onBoardHand: (cb: (no: number, id: string, ids: string[]) => void) => ipcRenderer.on("board-hand", (_e, no, id, ids) => cb(no, id, ids)),
+  boardHanded: (no: number, x: unknown) => ipcRenderer.send("board-handed", no, x),
   onChatMsg: (cb: (id: string, m: unknown) => void) => ipcRenderer.on("chat-msg", (_e, id, m) => cb(id, m)),
   resultTool: (id: string, agent: string, op: string, args: unknown) => ipcRenderer.invoke("result-tool", id, agent, op, args),
   resultState: (id: string) => ipcRenderer.invoke("result-state", id),

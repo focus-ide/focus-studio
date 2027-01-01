@@ -124,3 +124,6 @@ export type LimitKind = "five" | "week";
  *  a stop of its turn, its program switched off. No percent is below the one before it. */
 export interface PauseLine { on: boolean; at: [pause: number, stop: number, off: number] }
 export type PauseLines = Record<LimitKind, PauseLine>;
+
+/** What a reference to the board names, for those who do not see it. missing: items that are not there; pictures: whole ones, by their files; text: what its items say; png: a picture of what shows only on the board. */
+export interface BoardHanded { error?: string; missing?: string[]; pictures?: { id: string; file: string; mime: string }[]; text?: string; png?: Uint8Array }

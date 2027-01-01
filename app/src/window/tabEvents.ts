@@ -42,6 +42,7 @@ export function wireTabEvents() {
   api.onMemberReset((id, mid) => pages.get(id)?.memberReset(mid));
   api.onChatMsg((id, m) => pages.get(id)?.message(m));
   api.onGrabKey((held) => { holdMarks(held ? current?.root : undefined); });
+  api.onBoardHand((no, id, ids) => void (pages.get(id)?.board.hand(ids) ?? Promise.resolve({ error: "" })).catch((e) => ({ error: String(e) })).then((x) => api.boardHanded(no, x)));
   api.onFlow((id, shot, front) => pages.get(id)?.setFlow(shot, front));
   api.onFlowTime((id, no, time) => pages.get(id)?.flow.worked(no, time));
   api.onResult((id, info) => pages.get(id)?.result.show(info));

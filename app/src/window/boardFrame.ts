@@ -21,7 +21,7 @@
 import { explain, page } from "./explain/picture.js";
 import { HELP } from "./explain/help.js";
 import { t, lang } from "./i18n.js";
-import type { MemberInfo } from "../tabTypes.js";
+import type { BoardHanded, MemberInfo } from "../tabTypes.js";
 import { familyClass, fullName } from "./members.js";
 import { whoEl } from "./llmIcons.js";
 import { h } from "./helpers.js";
@@ -39,13 +39,16 @@ export interface BoardApi {
   boardPdf(id: string, svg: string, width: number, height: number): Promise<{ file?: string; error?: string }>;
   /** The user's edits on the board (for the AIs' next chat delivery). */
   boardEdited(id: string, changes: unknown[]): void;
+  /** Focus asks what these items are, for those who do not see the board; the answer goes by the number of the question. */
+  onBoardHand(cb: (no: number, id: string, ids: string[]) => void): void;
+  boardHanded(no: number, x: BoardHanded): void;
 }
 
 /** An item the user referenced on the board: its id, kind (image, card, frame...), text (its label, a frame's title, a
  *  picture's file name) and the title of the frame it is in. */
 export interface BoardRef { id: string; kind: string; text: string; frame: string }
 /** done: the change was made (false: the answer says why not); width: what an explanation was drawn at. */
-interface Reply { text?: string; png?: Uint8Array; done?: boolean; width?: number }
+interface Reply { text?: string; png?: Uint8Array; done?: boolean; width?: number; hand?: BoardHanded }
 /** What a board let go takes along to its next loading (board.js, rest). */
 interface Kept { view: { x: number; y: number; z: number }; lastEdit: Record<string, unknown> }
 /** The board for its PDF: an SVG and, by the pictures' ids, the texts Focus drew them from. */
@@ -96,7 +99,7 @@ export class BoardFrame {
   private readonly onMessage = (e: MessageEvent) => {
     if (!e.source || (e.source !== this.frame.contentWindow && e.source !== this.win) || !e.data || typeof e.data !== "object") return;
     this.win = e.source;
-    const m = e.data as { type?: string; id?: number; json?: string; text?: string; png?: Uint8Array; done?: boolean; width?: number; changes?: unknown[];
+    const m = e.data as { type?: string; id?: number; json?: string; text?: string; png?: Uint8Array; done?: boolean; width?: number; hand?: BoardHanded; changes?: unknown[];
       items?: BoardRef[]; ids?: string[]; pictures?: number; kept?: Kept; paper?: BoardPaper; fileId?: string; mimeType?: string; bytes?: Uint8Array };
     if (m.type === "ready") {
       void this.api.boardLoad(this.id).catch(() => ({ scene: "", files: [] as BoardFile[] })).then(({ scene, files }) => {
@@ -123,7 +126,7 @@ export class BoardFrame {
     else if (m.type === "reply" && typeof m.id === "number") {
       const done = this.calls.get(m.id);
       this.calls.delete(m.id);
-      if (done) done({ text: m.text, png: m.png, done: m.done, width: m.width });
+      if (done) done({ text: m.text, png: m.png, done: m.done, width: m.width, hand: m.hand });
       else {
         const late = this.lateOf.get(m.id);
         this.lateOf.delete(m.id);
@@ -267,6 +270,20 @@ export class BoardFrame {
     return out;
   }
 
+  /** What these items are, for those who do not see the board: it takes its turn among the AIs' calls. */
+  hand(ids: string[]): Promise<BoardHanded> {
+    this.left &&= Date.now();
+    this.wake();
+    this.waiting++;
+    const out = this.chain.then(async (): Promise<BoardHanded> => {
+      if (!await this.up()) return { error: "" };
+      const r = await this.ask("hand", { ids }, "", "a reference to the board");
+      return r.hand ? { ...r.hand, ...(r.png ? { png: r.png } : {}) } : { error: r.text ?? "" };
+    });
+    this.chain = out.then(() => undefined, () => undefined).finally(() => { this.waiting--; });
+    return out;
+  }
+
   /** Which of these items are on the board: all of them while the board has not told yet. */
   has(ids: string[]): string[] { return this.ids ? ids.filter((x) => this.ids!.has(x)) : ids; }
 
@@ -317,15 +334,16 @@ export class BoardFrame {
     return `${head}\n\n${s}`;
   }
 
+  /** The board is loaded, or does not come. */
+  private up(): Promise<boolean> {
+    return this.ready ? Promise.resolve(true) : new Promise((res) => {
+      const timer = setTimeout(() => res(false), 60000);
+      this.waiters.push(() => { clearTimeout(timer); res(true); });
+    });
+  }
   /** One call on the board itself: it waits for the board to load, reads image files, and asks the frame. */
   private async exec(op: string, args: Record<string, unknown>, agent: string, label: string): Promise<string> {
-    if (!this.ready) {
-      const ok = await new Promise<boolean>((res) => {
-        const timer = setTimeout(() => res(false), 60000);
-        this.waiters.push(() => { clearTimeout(timer); res(true); });
-      });
-      if (!ok) return "The board did not load: nothing was changed. Try again in a moment.";
-    }
+    if (!await this.up()) return "The board did not load: nothing was changed. Try again in a moment.";
     let small: Blob | undefined, warnings = "";
     if (op === "explain" || op === "page") {
       const drawn = await this.drawn(op, args, (a) => this.ask("explain", a, agent, label));

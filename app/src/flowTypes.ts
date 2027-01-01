@@ -71,8 +71,8 @@ export interface FlowFault extends Partial<FlowAt> { text: string; warn?: true }
 /** A build of a scheme's file. */
 export interface FlowBuild { scheme?: FlowScheme; faults: FlowFault[] }
 
-/** print: of its content, as it was given. sec, frames, sound: of a clip the user put beside their words, what the window made of it: its length, a folder of so many frames, its sound as WAV. */
-export interface FlowFile { name: string; path: string; kind: FlowKind; size: number; print?: string; role?: string; sec?: number; frames?: { path: string; n: number }; sound?: { path: string } }
+/** print: of its content, as it was given. board: of what was taken off the board for a reference in the words, its items (#i7). sec, frames, sound: of a clip the user put beside their words, what the window made of it: its length, a folder of so many frames, its sound as WAV. */
+export interface FlowFile { name: string; path: string; kind: FlowKind; size: number; print?: string; role?: string; board?: string; sec?: number; frames?: { path: string; n: number }; sound?: { path: string } }
 /** A file the user puts beside their words; frames, sound: files made of a clip. */
 export interface FlowPut { path: string; sec?: number; frames?: string[]; sound?: string }
 /** A parcel that was given. from: the square, "start" for the input; no: its number in the run; round: which one of this name from there; fresh: of a series that

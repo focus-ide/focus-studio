@@ -87,7 +87,7 @@ export async function keepAlong(home: string, list: FlowPut[], dir: string, more
 /** The window made the frames and sounds of clips for this alone. */
 export const dropMade = (list: FlowPut[]) => Promise.all(list.flatMap((f) => [...(f.frames ?? []), ...(f.sound ? [f.sound] : [])]).map((x) => fs.promises.rm(x, { force: true }).catch(() => undefined))).then(() => undefined);
 /** ... as the AIs read of it. */
-export const beside = (list: FlowFile[]) => list.map((f, i) => `  ${i + 1}. ${f.path}${f.frames || f.sound ? ` (${[f.sec ? `${Math.round(f.sec)} s` : "",
+export const beside = (list: FlowFile[]) => list.map((f, i) => `  ${i + 1}. ${f.path}${f.board ? ` (${f.board} of the board, as it was then)` : ""}${f.frames || f.sound ? ` (${[f.sec ? `${Math.round(f.sec)} s` : "",
   f.frames ? `its frames in order: ${f.frames.path}, 001.jpg to ${String(f.frames.n).padStart(3, "0")}.jpg` : "", f.sound ? `its sound: ${f.sound.path}` : ""].filter(Boolean).join("; ")})` : ""}`).join("\n");
 /** Of a parcel that was given in the user's place: what the user wrote, whole, then how the one who leads puts it. */
 const wordsIn = (g: Pick<FlowGiven, "text" | "by" | "quote">) => { const own = g.quote?.trim(), text = g.text.trim(); return !own || own === text ? g.text : `"${own}"${text ? `\n${g.by ?? "The one who leads"} puts it so: ${g.text}` : ""}`; };

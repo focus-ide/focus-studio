@@ -4,6 +4,7 @@ import type { ChildProcess } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import type { FlowAi, FlowAnswer, FlowCall, FlowChecked, FlowFile, FlowGiven, FlowLet, FlowLetAnswer, FlowPlaces, FlowPoint, FlowPut, FlowRemark, FlowReturn, FlowRun, FlowSay, FlowScheme, FlowShot, FlowSlot, FlowSquare, FlowTime, FlowTold } from "../../flowTypes";
+import { boardRefs, offBoard, withoutRefs } from "../board/boardHand";
 import { postToChat } from "../chat/chatMessages";
 import { saveTabState, tabState } from "../chat/chatState";
 import { win } from "../core/appState";
@@ -535,9 +536,17 @@ export function setPlaces(id: string, want: Takes): FlowSlot[] {
   return few;
 }
 
-/** The work begins. most: so many calls of the AIs at most; title: what it is about. A string: why it does not. */
-export const startRun = (t: Tab, name: string, by: string, input: { text: string; files: string[] }, most?: number, o: { title?: string } = {}): Promise<Live | string> => { const place = placeNow(t); return inTurn(t.id, () => start(t, name, by, input, most, o, place)); };
-async function start(t: Tab, name: string, by: string, input: { text: string; files: string[] }, most: number | undefined, o: { title?: string }, place: RunPlace): Promise<Live | string> {
+/** What the references to the board in these words name lies beside them in a folder of the run, as it is now: those at work do not see the board. A string: why it cannot. */
+async function fromBoard(t: Tab, texts: string[], dir: string): Promise<FlowFile[] | string> {
+  if (!texts.some((x) => boardRefs(x).length)) return [];
+  const has = await offBoard(t.id, texts);
+  if (typeof has === "string") return has;
+  const kept = await keep(has.files, dir).finally(has.end);
+  return typeof kept === "string" ? kept : kept.files;
+}
+/** The work begins. most: so many calls of the AIs at most; title: what it is about; had: what an earlier run with this task had off the board. A string: why it does not. */
+export const startRun = (t: Tab, name: string, by: string, input: { text: string; files: string[]; had?: FlowFile[] }, most?: number, o: { title?: string } = {}): Promise<Live | string> => { const place = placeNow(t); return inTurn(t.id, () => start(t, name, by, input, most, o, place)); };
+async function start(t: Tab, name: string, by: string, input: { text: string; files: string[]; had?: FlowFile[] }, most: number | undefined, o: { title?: string }, place: RunPlace): Promise<Live | string> {
   const was = flows.get(t.id), busy = was && was.name !== name ? atWork(was) : [], kept_ = was && was.name !== name ? unkept(was) : [];
   if (kept_.length && !busy.length) return `Not started: what was given last in "${was!.name}", run ${kept_.map((l) => l.r.no).join(", ")}, is not written to the disk yet, Focus goes on trying. Another workflow starts here after that.`;
   if (busy.length) return `"${was!.name}" is at work in this tab, run ${busy.map((l) => l.r.no).join(", ")}: another workflow starts here when that is over. workflow_state shows where it is.`;
@@ -572,17 +581,20 @@ async function start(t: Tab, name: string, by: string, input: { text: string; fi
     dir = to;
     const kept = await keep(files, path.join(dir, "input"));
     if (typeof kept === "string") return `Not started. ${kept}`;
+    let along = await fromBoard(t, [input.text], path.join(dir, "input"));
+    if (typeof along === "string" && input.had?.length) { const was = await keep(input.had, path.join(dir, "input")); if (typeof was !== "string") along = was.files; } // (the same task once more: the board has gone on since)
+    if (typeof along === "string") return `Not started. ${along}`;
     if (tabs.get(t.id) !== t) return "Not started: the tab was closed.";
     fs.mkdirSync(dir, { recursive: true });
     const now = flows.get(t.id), f = now?.name === name ? now : adopt(t, name, scheme, true); // (another one may have been opened meanwhile)
     scheme.before = finished(t, name)?.givens;
     // one that is over and was about the same gives its place; so do the oldest when there are too many
-    const title = titleOf(o.title ?? "", input.text, files.map((x) => x.name), no), past = f.lives.filter(ended).sort((a, b) => (a.r.endAt ?? 0) - (b.r.endAt ?? 0)), again = past.find((x) => x.title.toLowerCase() === title.toLowerCase() && (!title.endsWith("…") || x.r.givens[0]?.text.trim() === input.text.trim())); // (what was cut off may be another task)
+    const title = titleOf(o.title ?? "", withoutRefs(input.text), files.map((x) => x.name), no), past = f.lives.filter(ended).sort((a, b) => (a.r.endAt ?? 0) - (b.r.endAt ?? 0)), again = past.find((x) => x.title.toLowerCase() === title.toLowerCase() && (!title.endsWith("…") || x.r.givens[0]?.text.trim() === input.text.trim())); // (what was cut off may be another task)
     for (const x of again ? [again] : past.slice(0, Math.max(0, past.length + 1 - MOST_OVER))) takeOff(f, x);
-    const live: Live = { tab: t, name, dir, scheme, s, r: { ...begin(s, no, { text: input.text.trim(), files: kept.files }), ...(most ? { most } : {}), ...(Object.keys(swaps).length ? { swaps } : {}) }, by, ...idle(), ...(folder ? { folder, skills } : {}), tidies: true, place, copy: again?.copy ?? freeNumber(f.lives.map((x) => x.copy)), title };
+    const live: Live = { tab: t, name, dir, scheme, s, r: { ...begin(s, no, { text: input.text.trim(), files: kept.files, along }), ...(most ? { most } : {}), ...(Object.keys(swaps).length ? { swaps } : {}) }, by, ...idle(), ...(folder ? { folder, skills } : {}), tidies: true, place, copy: again?.copy ?? freeNumber(f.lives.map((x) => x.copy)), title };
     if (again?.r.time && again.r.state !== "done") live.r.time = { ...structuredClone(again.r.time), go: {} }; // (it goes on with the same work)
     const seen = looked(f);
-    seal(kept.files, dir);
+    seal([...kept.files, ...along], dir);
     f.lives = [...f.lives, l = live].sort((a, b) => a.copy - b.copy);
     if (seen?.r.state !== "running") f.at = no;
     live.timer = setInterval(() => look(live), LOOK_MS);
@@ -729,8 +741,8 @@ async function wake(t: Tab, f: Flow, l: Live, by = "", itself = false): Promise<
   return live;
 }
 /** The task of the last run of a scheme, to do it again. */
-export function lastInput(t: Tab, name: string): { text: string; files: string[]; title?: string } | undefined {
-  for (const no of runNumbers(t).reverse()) { const d = keptRun(t, no), g = d?.name === name ? (d.run as FlowRun).givens[0] : undefined; if (g) return { text: g.text, files: g.files.map((f) => f.path), title: d.title }; }
+export function lastInput(t: Tab, name: string): { text: string; files: string[]; along?: FlowFile[]; title?: string } | undefined {
+  for (const no of runNumbers(t).reverse()) { const d = keptRun(t, no), g = d?.name === name ? (d.run as FlowRun).givens[0] : undefined; if (g) return { text: g.text, files: g.files.map((f) => f.path), along: g.along, title: d.title }; }
   return undefined;
 }
 
@@ -1311,6 +1323,9 @@ export async function tellRuns(id: string, by: string, a: { runs: number[]; text
   const told_: Live[] = [], lines = await Promise.all(to.map((l) => bringing(l, async () => {
     const files = a.files.length ? await keepAlong(l.tab.home, a.files.map((x) => ({ path: x })), path.join(l.dir, "chat")) : [], name = `Run ${l.r.no} ("${l.title}")`;
     if (typeof files === "string") return `${name}: NOT told. ${files}`;
+    const shown = await fromBoard(l.tab, [a.text, said ? a.quote : ""], path.join(l.dir, "chat"));
+    if (typeof shown === "string") return `${name}: NOT told. ${shown}`;
+    files.push(...shown);
     const [text, quote] = [await inFull(l, a.text), await inFull(l, said ? a.quote : "")];
     files.push(...text.files, ...quote.files);
     if (ended(l)) return `${name}: it is over by now.`;
@@ -1337,8 +1352,10 @@ const heardBy = (l: Live): Record<string, number> => Object.fromEntries(allCalls
 async function brought(l: Live, text: string, put: FlowPut[] = []): Promise<{ text: string; files: FlowFile[] } | string> {
   const files = put.length ? await keepAlong(l.tab.home, put, path.join(l.dir, "chat"), true) : [];
   if (typeof files === "string") return files;
+  const shown = await fromBoard(l.tab, [text], path.join(l.dir, "chat"));
+  if (typeof shown === "string") return shown;
   const words = await inFull(l, text.trim());
-  return { text: words.text, files: [...files, ...words.files] };
+  return { text: words.text, files: [...files, ...shown, ...words.files] };
 }
 /** The user says something to all of these runs: what became of it in each. It is said when it is on the disk. */
 export async function tellByPerson(id: string, runs: number[], text: string, put: FlowPut[] = []): Promise<FlowTold[]> {
@@ -1639,7 +1656,7 @@ async function take(l: Live, c: FlowCall | undefined, g: Pick<Gift, "term" | "by
   if (c && l.taking.has(c.id)) return CHECKED;
   const p = c ? at(l, c) : { s: l.s, r: l.r }, no0 = l.r.state !== "running" ? "The run is over: nothing more is taken." : undefined;
   const folder = !!parcelOf(p.s, g.parcel)?.content.folder; // it is read where it lies
-  const plain = (list: string[] = [], dir = false): FlowFile[] => list.map((f) => ({ name: path.basename(f), path: f, kind: dir ? "any" : kindOf(f), size: dir ? 0 : 1 })), along = o.along ?? plain(g.along?.map((f) => f.path));
+  const plain = (list: string[] = [], dir = false): FlowFile[] => list.map((f) => ({ name: path.basename(f), path: f, kind: dir ? "any" : kindOf(f), size: dir ? 0 : 1 })), along = [...o.along ?? [], ...plain(g.along?.map((f) => f.path))];
   const wrong = (x: Gift) => refusal(p.s, p.r, c, x) ?? wrongPoints(l.s, l.r, p, c!, g.points ?? [], { parcel: g.parcel, quoted: !g.by || !!g.quote });
   const early = no0 ?? wrong({ ...g, files: plain(g.files, folder), along });
   if (early || !c) return early ?? "There is no such call.";
@@ -1661,7 +1678,7 @@ async function take(l: Live, c: FlowCall | undefined, g: Pick<Gift, "term" | "by
     }
     if (!no && g.along?.length) {
       const own = await keepAlong(l.tab.home, g.along, callDir(l, c));
-      if (typeof own === "string") no = own; else { gift.along = own; no = over(); }
+      if (typeof own === "string") no = own; else { gift.along = [...o.along ?? [], ...own]; no = over(); }
     }
     while (!no && l.coming.size) { await Promise.allSettled([...l.coming]); no = over(); }
     // from here to the giving nothing is waited for: no word and no other parcel comes in between
@@ -1775,7 +1792,7 @@ export async function giveByPerson(id: string, call: number, g: FlowAnswer): Pro
   const l = withCall(id, call), c = l && callIn(l.s, l.r, call);
   if (!l || !c) return tr("flow.over");
   if (whoOf(l, c) !== "" || c.state === "done") return tr("flow.answered");
-  const why = await take(l, c, g);
+  const shown = await fromBoard(l.tab, [g.text ?? ""], path.join(l.dir, "chat")), why = typeof shown === "string" ? shown : await take(l, c, g, { along: shown });
   if (why) return why;
   const lost = await written(l);
   if (!lost) setTimeout(() => follow(l), FOLLOW_MS).unref?.();
@@ -1796,6 +1813,8 @@ function follow(l: Live) {
 }
 /** workflow_answer: the user's decision told in the chat (message: its number), or the leader's word to a participant that stands. */
 export async function answerByAi(id: string, by: string, a: { call: number; message?: number; parcel: string; text: string; files: string[]; picked: number[]; without?: string[] }): Promise<string> {
+  const its_ = withCall(id, a.call), word_ = tabState(id).msgs.find((x) => x.n === a.message && x.from === "user")?.text ?? "", shown = its_ ? await fromBoard(its_.tab, [a.text, word_], path.join(its_.dir, "chat")) : [];
+  if (typeof shown === "string") return `Nothing was passed on. ${shown}`;
   const all = running(flows.get(id)), l = withCall(id, a.call), c = l && callIn(l.s, l.r, a.call);
   if (!all.length) return "No run is going on in this tab.";
   if (!l || !c || c.state === "done") return `Call ${a.call} ${c ? "is closed already" : "is not there"}. Open: ${all.flatMap((x) => allCalls(x).filter((y) => y.state === "open" && whoOf(x, y) !== EACH).map((y) => y.id)).join(", ") || "none"}.`;
@@ -1805,7 +1824,7 @@ export async function answerByAi(id: string, by: string, a: { call: number; mess
   if (who) {
     const byItself = who === CODE || who === EXPERT, word = a.text.trim(), moves = !!word && (!byItself || c.trouble?.k === "failed") && word === branchNow(l) && !!lostOf(l);
     if (moves) { l.place = { ...l.place, branch: word, commit: undefined }; log(`workflow [${id}]: run ${l.r.no} goes on in branch ${word}`); }
-    const text = moves && !byItself ? `Go on in branch ${word}. ${placeWords(l)}` : word, ask = l.asks.get(c.id), till = m && heldTill(m);
+    const text = moves && !byItself ? `Go on in branch ${word}. ${placeWords(l)}` : word && shown.length ? `${word}\n  files that go with these words:\n${beside(shown)}` : word, ask = l.asks.get(c.id), till = m && heldTill(m);
     if (!text && !byItself) return "text is empty: say what the participant needs to go on.";
     if (byItself) {
       if (c.trouble?.k === "limit") return `All of that expert are at their limits until ${c.trouble.text}: call ${c.id} begins by itself then. Sooner only with another expert in its place: the user chooses it with "Replace" in the frame, for the next run.`;
@@ -1844,10 +1863,10 @@ export async function answerByAi(id: string, by: string, a: { call: number; mess
   if (!said || said.from !== "user") return "Not answered: this square is the user's. message is the number of the user's own chat message with their decision; without one ask them, or leave it to the buttons in the Workflow frame.";
   if (said.at < (c.askedAt ?? 0)) return `Not answered: the user wrote #${said.n} before this square began to wait, so it is not about what lies there now. Ask them.`;
   const p = at(l, c), pick = pickFrom(p.s, p.r, c, parcelOf(p.s, a.parcel) ?? { name: "", content: {}, at: { line: 0, col: 0 } });
-  const { text, files, pick: picks } = parcelOf(p.s, a.parcel)?.content ?? {}, beside = !!text && !files && !picks; // (a parcel of words alone: files go along with them)
+  const { text, files, pick: picks } = parcelOf(p.s, a.parcel)?.content ?? {}, alone = !!text && !files && !picks; // (a parcel of words alone: files go along with them)
   const what = a.picked.length && pick ? `: ${a.picked.join(", ")}` : "";
   const { message: _, without: _w, call: _c, ...its } = a, own = { ...its, by: fullName(memberOf(id, by)!), quote: said.text.trim() };
-  const why = await take(l, c, beside ? { ...own, files: [], along: a.files.map((x) => ({ path: x })) } : own, { taken: () => postToChat(id, "focus", tr("flow.byWords", { name: calledIn(l), msg: said.n, parcel: onButton(at(l, c).s, c.square, a.parcel) }) + what, { quiet: true, knows: by }) });
+  const why = await take(l, c, alone ? { ...own, files: [], along: a.files.map((x) => ({ path: x })) } : own, { along: shown, taken: () => postToChat(id, "focus", tr("flow.byWords", { name: calledIn(l), msg: said.n, parcel: onButton(at(l, c).s, c.square, a.parcel) }) + what, { quiet: true, knows: by }) });
   if (why) return `Not taken. ${why}`;
   return `Taken as the user's answer: [${a.parcel}]${what}.${l.unsaved ? UNSAVED : ""}`;
 }
@@ -1922,7 +1941,10 @@ export async function returnByAi(id: string, by: string, a: { run?: number; to: 
   if (!part) return `There is no part "${a.to}" behind the work. The parts one may go back to: ${partNames(l.s, l.r)}.`;
   const points = parts.flatMap((p) => p.points.map((x) => x.id)), no = a.must.filter((x) => !points.includes(x));
   if (no.length) return `There is no open remark ${no.join(", ")} of those who look on. There are: ${points.join(", ") || "none"}.`;
-  const word = noted(l.s, l.r, { by: fullName(m), text: a.text, quote: said?.text.trim() ?? asked_!.text, ...(!said && asked_?.files ? { files: asked_.files } : {}), stage: partName(l, part.to) });
+  const shown = await fromBoard(l.tab, [a.text, said?.text ?? ""], path.join(l.dir, "chat"));
+  if (typeof shown === "string") return `Not done. ${shown}`;
+  if (l.r.state !== "running") return "Not done: the run is over.";
+  const beside_ = [...(!said && asked_?.files ? asked_.files : []), ...shown], word = noted(l.s, l.r, { by: fullName(m), text: a.text, quote: said?.text.trim() ?? asked_!.text, ...(beside_.length ? { files: beside_ } : {}), stage: partName(l, part.to) });
   const why = returned(l, part.to, { must: a.must, words: part.words.map((w) => w.no), word, forget: a.forget });
   if (why) return `Not done. ${why}`;
   tell(l, a.forget ? "flow.wentBackClean" : "flow.wentBack", { part: partName(l, part.to) }, { quiet: true, chat: true });

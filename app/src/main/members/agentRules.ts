@@ -159,7 +159,7 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "board_shot shows it - look before you build on what is there. One frame per topic, short texts. The view is the user's: " +
     "board_view only when you want to show them a place. A board call answered 'queued' is done once: never repeat it. A " +
     "reference in a message like [board: image «cat.png» #i7] or [доска: рамка «План» #f2 #c4] names items (the ids after " + // i18n-ignore: the reference as a Russian chat writes it
-    "#): look at them with board_shot(ids), never ask for the picture; the same form in your message shows the user a chip.",
+    "#): look at them with board_shot(ids), never ask for the picture; the same form in your message shows the user a chip. Those at work in a workflow do not see the board: the same reference in the words you hand them (workflow_start, workflow_tell, workflow_answer) brings them that very item as a file.",
     "WORKFLOW: a workflow is a scheme, a file <name>.ts, in which AIs made for the work and the user hand " +
     "parcels to each other: one draws, another checks, the user decides. When the user names one, or their task plainly is such " +
     "rounds of work, say in a line which scheme, what it makes, which AIs work in it (they spend the user's limits) and what you still " +

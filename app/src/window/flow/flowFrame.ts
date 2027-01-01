@@ -4,6 +4,7 @@
 import type { FlowAi, FlowCall, FlowCasePoint, FlowGiven, FlowLet, FlowRun, FlowScheme, FlowShot, FlowSquare, FlowSub, FlowTime } from "../../flowTypes.js";
 import type { AiPick, MemberInfo, MemberState } from "../../tabTypes.js";
 import { confirmYesNo, showError } from "../confirmDialogs.js";
+import { refsRead } from "../boardRefs.js";
 import { cacheGet, cachePut } from "../cache.js";
 import { h, named, words } from "../helpers.js";
 import { t } from "../i18n.js";
@@ -1222,7 +1223,7 @@ export class FlowFrame {
 
   /** What was said, in quotes: so much of it as the card has room for (tell). */
   private readonly said = new WeakMap<HTMLElement, string>();
-  private saying(text: string): HTMLElement { const el = h("span", "flow-saying"); this.said.set(el, text); return el; }
+  private saying(text: string): HTMLElement { const el = h("span", "flow-saying"); this.said.set(el, refsRead(text)); return el; }
   /** thing: the one of a "for each" it is drawn for. */
   private step(s: FlowScheme, q: FlowSquare, r: FlowRun | undefined, thing?: Inside): { el: HTMLElement; hue: Hue; kind: Kind } {
     const calls = r?.calls.filter((c) => c.square === q.id) ?? [], c = calls.at(-1), on = this.shot?.run?.state === "running" && r?.state === "running" && c && c.state !== "done" ? c : undefined, waits = !q.who && on?.state === "open";

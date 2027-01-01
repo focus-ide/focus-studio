@@ -861,6 +861,9 @@ on it as in Excalidraw; the AIs put plans, flows, block diagrams, stories, refer
   selection, or the frame - into the message box: `[board: image «cat.png» #i7]` (`[доска: картинка «cat.png» #i7]` with the
   Russian interface). The AIs look at those items with `board_shot(ids)` or `board_get` instead of asking for the picture.
   In the chat a reference is a chip: a click brings the items into view; a chip whose items are gone is dimmed.
+- **References in a workflow**: the AIs at work in a workflow do not see the board. A reference in the task, in what is said to a run or in an answer at the
+  user's square brings them that very item as a file, as it is at that moment: a picture as it is, a text or a table as text, a frame, shapes or arrows as a
+  picture with their words. Later changes on the board do not reach the run; what else lies on the board they do not get.
 - **The view is the user's**: the AIs' changes never move it; an AI moves it on purpose with `board_view` (to show a place).
   At the right end of the board's header there is an icon per AI, bright while it changes the board; a click follows that
   AI (the view goes to each of its changes) until a second click, moving the board by hand or a click on a reference. A move
@@ -1173,7 +1176,7 @@ Workflow (see "Workflow"):
 - `workflow_open(name?)` — open a scheme of the tab, of the user or one that comes with Focus: draws it and answers with it in words or
   with all its errors. Without a name: which there are, their folders, where the help is.
 - `workflow_try(name?)` — play it through without AIs.
-- `workflow_start(name?, text?, files?, again?, max_calls?, title?)` — start a run with its task; the caller leads it and is woken when it ends or is stuck. Several starts: copies side by side.
+- `workflow_start(name?, text?, files?, again?, max_calls?, title?)` — start a run with its task (a reference to the board in `text` takes that item along); the caller leads it and is woken when it ends or is stuck. Several starts: copies side by side.
 - `workflow_places(chatgpt?, claude?, gemini?, programs?)` — how many AIs of each program work at the same time, over all runs of the tab; without numbers: how it stands, what one run needs at its peak. Fewer than that is refused, with the reason.
 - `workflow_state(run?)`, `workflow_stop(run?)`, `workflow_resume(run?)` (goes on with an interrupted run; after a restart of Focus runs go on by themselves), `workflow_close(runs)` (runs that are over leave the row of tabs, their files stay).
 - `workflow_answer(call, message?, parcel?, text?, pick?, files?, without?)` — pass on the user's decision told in the chat (`message` — the

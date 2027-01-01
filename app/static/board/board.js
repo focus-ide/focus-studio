@@ -994,6 +994,26 @@ async function shot({ item, id, ids }) {
   return { text: `A picture of ${what}${note}`, png: new Uint8Array(await blob.arrayBuffer()) };
 }
 
+/** What a reference names, for those who do not see the board (the participants of a workflow): whole pictures by their files, what
+ *  is written on it all of it as text, and a picture of what shows only here - a frame, shapes, arrows, a cropped or turned picture. */
+async function hand({ ids }) {
+  const scene = live(), all = mapOf(scene), found = [], missing = [];
+  for (const r of ids ?? []) { const e = resolve(all, r); if (!e) missing.push(String(r)); else if (!found.includes(e)) found.push(e); }
+  if (missing.length || !found.length) return { hand: { missing } };
+  const frames = new Set(found.filter(isFrame).map((f) => f.id)), files = api.getFiles();
+  const items = [...found, ...scene.filter((e) => !e.containerId && frames.has(e.frameId) && !found.includes(e))];
+  const whole = (e) => e.type === "image" && files[e.fileId] && !e.crop && !e.angle && !e.scale?.some((v) => v < 0);
+  const said = items.flatMap((e) => {
+    const text = e.customData?.explain ?? textOf(e, all), ends = e.type === "arrow" && (e.startBinding || e.endBinding) ? `${e.startBinding?.elementId ?? "(free end)"} -> ${e.endBinding?.elementId ?? "(free end)"}` : "";
+    if (isFrame(e) || (!text.trim() && !ends)) return [];
+    return [`## #${e.id}, ${kindOf(e)}${e.customData?.file ? ` "${e.customData.file}"` : ""}${ends ? `, ${ends}` : ""}\n\n${text.trim()}`.trim()];
+  });
+  const titles = found.filter((f) => isFrame(f) && f.name).map((f) => `# #${f.id}, frame "${f.name}"`);
+  const drawn = found.filter((e) => !whole(e)), plain = drawn.length === 1 && !isFrame(drawn[0]) && ["text", "note", "card"].includes(kindOf(drawn[0])) && textOf(drawn[0], all).trim();
+  const png = drawn.length && !plain ? (await shot({ ids: drawn.map((e) => e.id) })).png : undefined;
+  return { hand: { pictures: items.filter(whole).map((e) => ({ id: e.id, file: e.fileId, mime: files[e.fileId].mimeType })), ...(said.length ? { text: [...titles, ...said].join("\n\n") + "\n" } : {}) }, ...(png ? { png } : {}) };
+}
+
 // ---------- the PDF ----------
 // "Export as PDF" in the menu: the whole board as one SVG, its lines, shapes and texts as they are, in the colours of the
 // screen. Pictures go by name (focus-picture:<id>:<type>, Focus has their files). In the place of a picture that Focus drew
@@ -1353,4 +1373,4 @@ async function show(ids) {
   });
 }
 
-const TOOLS = { get, add, link, update, remove, flow, explain, shot, view, batch };
+const TOOLS = { get, add, link, update, remove, flow, explain, shot, view, batch, hand };

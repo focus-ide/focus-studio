@@ -92,7 +92,8 @@ public sealed class FlowTools(TabContext ctx)
         "workflow_places says. You are woken when one ends, is stopped or a square is stuck.")]
     public Task<string> Start(
         [Description("The workflow's name; the open one without it.")] string? name = null,
-        [Description("The task for the participants, in the user's language: what is to be made and what matters, the user's own words where they gave them.")] string? text = null,
+        [Description("The task for the participants, in the user's language: what is to be made and what matters, the user's own words where they gave them. They do not see the board: a reference in this text, " +
+            "[board: picture «hero.png» #i7] (the id from board_get), brings them that very item as a file, as it is now: a picture, a text or table as text, a frame.")] string? text = null,
         [Description("Optional files of the task: full paths, or relative to the tab's folder (images of the chat too).")] string[]? files = null,
         [Description("true: the last run's task once more; text and files, when given, replace the old ones, an empty list of files takes them away.")] bool again = false,
         [Description("Optional: at most so many calls of its AIs; then it stands, and you hear of it. For a long run whose price is not known.")] int? max_calls = null,
@@ -155,7 +156,7 @@ public sealed class FlowTools(TabContext ctx)
     public Task<string> Tell(
         [Description("The numbers of the runs; none: all that are not over.")] int[]? runs = null,
         [Description("The user's own words, word for word from a message of theirs in this chat (a part of it will do).")] string? quote = null,
-        [Description("Your words: what is meant, for whom.")] string? text = null,
+        [Description("Your words: what is meant, for whom. A reference [board: picture #i7] brings along that item of the board.")] string? text = null,
         [Description("Optional files that go with it: full paths, or relative to the tab's folder (images of the chat too).")] string[]? files = null,
         [Description("Of a part that goes through several things one by one: the name of the only thing it is about.")] string? item = null,
         [Description("With quote and one run: the numbers of the remarks (workflow_state lists them) that the user lets be with these words. It is you who understands the words, Focus only looks whether they are " +
