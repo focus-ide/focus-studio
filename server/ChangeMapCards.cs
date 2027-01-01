@@ -170,7 +170,7 @@ public sealed partial class ChangeMap
     }
 
     /// <summary>A git command in the folder. File names come as they are and diffs with a/ and b/, whatever the user's git
-    /// settings say.</summary>
+    /// settings say; the program a repository may name to watch its files is not started.</summary>
     internal static ProcessStartInfo GitCommand(string dir, params string[] args)
     {
         var psi = new ProcessStartInfo("git")
@@ -178,7 +178,7 @@ public sealed partial class ChangeMap
             WorkingDirectory = dir, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var o in new[] { "core.quotePath=false", "diff.mnemonicPrefix=false", "diff.noprefix=false" })
+        foreach (var o in new[] { "core.quotePath=false", "diff.mnemonicPrefix=false", "diff.noprefix=false", "core.fsmonitor=false" })
         {
             psi.ArgumentList.Add("-c");
             psi.ArgumentList.Add(o);

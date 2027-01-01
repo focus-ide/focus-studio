@@ -4,7 +4,9 @@ import * as fs from "fs";
 import * as path from "path";
 import type { FlowAi, FlowCall, FlowRun, FlowScheme } from "../../flowTypes";
 import type { MemberKind } from "../../tabTypes";
+import { inFolder } from "../core/folders";
 import { newest, writeSafe } from "../core/safeFile";
+import { nameIn, noProject } from "../tabs/importGuards";
 import { filesOf } from "./each";
 import { castOf } from "./engine";
 import { ahead, aiAt, aiOfSeat } from "./graph";
@@ -15,12 +17,12 @@ interface Kept { title?: string; name?: string; run: FlowRun; scheme: FlowScheme
 
 /** The folder of the runs, from the tab's. */
 export const RUNS = "workflow/runs";
-function kept(dir: string): { at: string; d: Kept }[] {
+function foldersIn(dir: string): string[] {
   const root = path.join(dir, RUNS);
-  let all: string[] = [];
-  try { all = fs.readdirSync(root).filter((n) => /^\d+$/.test(n)); } catch { /* the tab has none */ }
-  return all.flatMap((n) => {
-    const at = path.join(root, n);
+  try { return fs.readdirSync(root).filter((n) => /^\d+$/.test(n)).map((n) => path.join(root, n)); } catch { return []; } // the tab has none
+}
+function kept(dir: string): { at: string; d: Kept }[] {
+  return foldersIn(dir).flatMap((at) => {
     try {
       const d = JSON.parse(fs.readFileSync(newest(path.join(at, "run.json")), "utf8")) as Kept;
       return Array.isArray(d.run?.calls) ? [{ at, d }] : [];
@@ -48,12 +50,29 @@ export function runsOf(dir: string): { names: string[]; talks: { kind: MemberKin
   }); }) };
 }
 
+/** A run out of an archive names files of the tab's folder (or of its project) alone: one that lies elsewhere, or on another computer, is as one that is gone, and so is a project that is none. */
+function ownFiles(at: string, dir: string) {
+  const file = newest(path.join(at, "run.json")), here = (p: string) => path.resolve(dir, path.sep === "/" ? p.replace(/\\/g, "/") : p);
+  let changed = false;
+  const gone = (p: string) => { changed = true; return path.join(path.relative(dir, at), "elsewhere", nameIn(p)); }, out = (p: string) => !inFolder(dir, here(p));
+  const d = JSON.parse(fs.readFileSync(file, "utf8"), (k, v) => (typeof v === "string" ? ((k === "path" && out(v)) || (/^(project|repo|at)$/.test(k) && noProject(here(v), dir)) ? gone(v) : v)
+    : k === "refs" && Array.isArray(v) ? v.map((x) => (typeof x === "string" && out(x) ? gone(x) : x)) : v));
+  if (changed) rewrite(at, d);
+}
+/** By the time of its file it is told when a run ended: that stays. */
+function rewrite(at: string, d: object) {
+  const file = path.join(at, "run.json"), when = fs.statSync(newest(file)).mtime;
+  writeSafe(file, JSON.stringify(d, null, 1));
+  fs.utimesSync(file, when, when);
+}
+
 /** The tab has come to a new place. own: the conversations that are there for it: a participant without one begins anew. The subscriptions are those of the other
  *  computer. Nobody is to write into the copy of the scheme's folder: an archive does not keep that. */
 export function settleRuns(dir: string, own: Set<string>) {
+  for (const at of foldersIn(dir)) try { ownFiles(at, dir); } catch { /* not a run's folder */ }
   // the folders in which AIs worked apart are the other computer's, or another tab's here: what an AI had made there came along (apart.ts)
   const alone = (calls: FlowCall[] = []): boolean => calls.map((c) => { const had = !!c.apart; delete c.apart; return [had, ...(c.subs ?? []).map((x) => alone(x.run?.calls))].some(Boolean); }).some(Boolean);
-  for (const { at, d } of kept(dir)) try { if ([alone(d.run.calls), alone(d.run.gone?.calls)].some(Boolean)) writeSafe(path.join(at, "run.json"), JSON.stringify(d, null, 1)); } catch { /* one that is not understood stays as it came */ }
+  for (const { at, d } of kept(dir)) try { if ([alone(d.run.calls), alone(d.run.gone?.calls)].some(Boolean)) rewrite(at, d); } catch { /* one that is not understood stays as it came */ }
   // what a run was given is not to be written to here either
   for (const { at, d } of kept(dir)) try { seal(filesOf(d.scheme, d.run).map((f) => ({ ...f, path: path.resolve(dir, path.sep === "/" ? f.path.replace(/\\/g, "/") : f.path) })), at); } catch { /* one that is not understood stays as it came */ }
   for (const { at, d } of unfinished(dir)) try {

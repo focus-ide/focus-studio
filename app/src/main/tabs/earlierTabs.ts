@@ -9,6 +9,7 @@ import { inFolder, manyNamed, projectKey } from "../core/folders";
 import { log } from "../core/log";
 import { writeSafe } from "../core/safeFile";
 import { tr } from "../core/strings";
+import { ownPlugins } from "../flow/places";
 import { unfinishedRuns } from "../flow/runsAlong";
 import { dropCopyData } from "../git/branchCopies";
 import * as G from "../git/git";
@@ -19,7 +20,7 @@ import { nameOf, setTabTitle, titleOf } from "./tabTitle";
 import { tabs } from "./tabs";
 import { teamMoved } from "./teams";
 import { copiesWithWork, copyToKeep, forgetCopies, forgetGiven, projectsOf } from "./tidyCopy";
-import { Held, toBin } from "./toBin";
+import { backFromAside, Held, toBin } from "./toBin";
 
 /** A tab's folder as the window lists it. at: when it was last worked on (its state's last save); cover: its picture
  *  (.duo/cover.jpg) as a file URL; size: the folder's bytes when known (earlierTabSize computes it); moved: it lives
@@ -32,6 +33,12 @@ export const tabOfFolder = (dir: string) => [...tabs.values()].find((t) => proje
 export function titleAt(dir: string, st = readTabState(dir)): string { const t = tabOfFolder(dir); return t ? titleOf(t) : nameOf(st) || path.basename(dir); }
 /** Some tab works in this folder (its own, or its tools look into it): it can't move or go now. */
 const tabInDir = (dir: string) => [...tabs.values()].some((t) => inFolder(dir, t.home) || inFolder(dir, t.project));
+/** Folders that are on their way to another place, where from and where to. */
+const moves = new Set<string>();
+/** This folder is being moved: no tab opens in it, for what its AIs wrote there would be left behind. */
+export const onTheMove = (dir: string) => [...moves].some((m) => inFolder(m, dir));
+/** Why the folder of a tab cannot move or go now; "": it can. */
+const taken = (dir: string) => (onTheMove(dir) ? tr("earlier.moving") : tabInDir(dir) ? tr("earlier.isOpen") : "");
 /** A folder is a tab's Focus knows: in its folder of tabs or a moved one. */
 export const isEarlierTab = (dir: string) => isTabFolder(dir) &&
   (projectKey(path.dirname(path.resolve(dir))) === projectKey(homesRoot()) || movedFolders().some((p) => projectKey(p) === projectKey(dir)));
@@ -103,6 +110,7 @@ function renameEarlierTab(dir: string, title: string): string | undefined {
   const v = title.replace(/\s+/g, " ").trim().slice(0, 60);
   if (!v) return undefined;
   if (!isEarlierTab(dir)) return tr("earlier.gone");
+  if (onTheMove(dir)) return tr("earlier.moving");
   const t = tabOfFolder(dir);
   if (t) { setTabTitle(t.id, v); return undefined; }
   const st = readTabState(dir);
@@ -132,27 +140,35 @@ export const folderNameFor = (title: string, fallback: string) =>
 /** Move to my projects: the folder goes to a place the user picks (by default where their projects are); the tab keeps
  *  working from there and stays in the list. Never while it is open. */
 async function moveEarlierTab(dir: string): Promise<{ dir?: string; error?: string }> {
-  const from = path.resolve(dir);
-  if (tabInDir(from)) return { error: tr("earlier.isOpen") };
+  const from = path.resolve(dir), why = taken(from);
+  if (why) return { error: why };
   if (!isEarlierTab(from)) return { error: tr("earlier.gone") };
   const r = await dialog.showOpenDialog(win!, { title: tr("earlier.moveTitle"), defaultPath: defaultParent(), properties: ["openDirectory", "createDirectory"] });
   const parent = r.canceled ? undefined : r.filePaths[0];
   if (!parent) return {};
+  const since = taken(from); // (while the place was chosen)
+  if (since) return { error: since };
   const pk = projectKey(parent), fk = projectKey(from);
   if (pk === fk || pk.startsWith(fk + path.sep)) return { error: tr("earlier.moveInside") };
   if (pk === projectKey(path.dirname(from))) return { dir: from }; // already there
   const base = path.join(path.resolve(parent), folderNameFor(titleAt(from), path.basename(from)));
   let to = base;
   for (let i = 2; fs.existsSync(to); i++) to = `${base} ${i}`;
+  moves.add(from).add(to);
+  try { return await carry(from, to); } finally { moves.delete(from); moves.delete(to); }
+}
+async function carry(from: string, to: string): Promise<{ dir?: string; error?: string }> {
+  const fk = projectKey(from), drop = async () => { try { await fs.promises.rm(to, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 }); } catch (e) { log(`a tab's folder does not move: its copy stays: ${to}: ${e}`); } };
   try { fs.renameSync(from, to); }
   catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "EXDEV") return { error: tr("earlier.moveFailed", { error: String(e instanceof Error ? e.message : e) }) };
     // another drive: copied whole first, the old folder goes only after the copy is complete
     try { await fs.promises.cp(from, to, { recursive: true, errorOnExist: true, force: false }); }
     catch (e2) {
-      try { await fs.promises.rm(to, { recursive: true, force: true }); } catch { /* partial copy stays */ }
+      await drop();
       return { error: tr("earlier.moveFailed", { error: String(e2 instanceof Error ? e2.message : e2) }) };
     }
+    if (tabInDir(from)) { await drop(); return { error: tr("earlier.isOpen") }; } // (some tab looks there by now: what it has is the folder)
     try { await fs.promises.rm(from, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 }); } // (rmSync leaves what is read-only)
     catch (e3) { log(`a tab's folder moves: the old folder stays: ${e3}`); }
   }
@@ -175,14 +191,15 @@ const mayGo = async (dir: string): Promise<boolean> => !isEarlierTab(dir) || !aw
 /** Delete: the folder goes to the Recycle Bin (the window asked first and closed the tab). Never while a tab works in it, nor with a branch's copy in it that the person keeps, nor while some program holds it. */
 const deleteEarlierTab = (dir: string) => deleted(dir).finally(() => forgetGiven(path.resolve(dir)));
 async function deleted(dir: string): Promise<{ error?: string }> {
-  const d = path.resolve(dir);
-  if (tabInDir(d)) return { error: tr("earlier.isOpen") };
+  const d = path.resolve(dir), why = taken(d);
+  if (why) return { error: why };
   if (!fs.existsSync(d)) return {}; // an empty one went as its tab closed
   if (!isEarlierTab(d)) return { error: tr("earlier.gone") };
   const stays = await copyToKeep(d);
   if (stays) return { error: tr("earlier.copyKept", { list: `${stays.branch}: ${stays.dir}` }) };
   const copies = copiesIn(d), repos = await projectsOf(d);
-  if (tabInDir(d)) return { error: tr("earlier.isOpen") };
+  const since = taken(d);
+  if (since) return { error: since };
   try { await toBin(d); }
   catch (e) { log(`a tab is not deleted: ${d}: ${e}`); return { error: e instanceof Held ? tr("earlier.held", { tab: titleAt(d), dir: d }) : tr("earlier.deleteFailed", { error: String(e instanceof Error ? e.message : e) }) }; }
   saveMovedFolders(movedFolders().filter((p) => projectKey(p) !== projectKey(d)));
@@ -194,6 +211,8 @@ async function deleted(dir: string): Promise<{ error?: string }> {
 }
 
 export function registerEarlierTabsIpc() {
+  // (the tabs, the copies of branches in them, the experts: all that goes to the Recycle Bin by way of another name)
+  backFromAside([homesRoot(), ...homeDirs().map((x) => x.dir), path.join(ownPlugins(), "expert")], movedFolders());
   // earlier tabs: the list, folder sizes, rename, the folder, move, delete
   ipcMain.handle("earlier-tabs", () => earlierTabs());
   ipcMain.handle("earlier-tab-size", (_e, dir: string) => earlierTabSize(String(dir)).catch(() => -1));

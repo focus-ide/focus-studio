@@ -3,12 +3,13 @@
 import * as fs from "fs";
 import type { IncomingMessage, ServerResponse } from "http";
 import * as path from "path";
+import { inFolder } from "../core/folders";
 import { tr } from "../core/strings";
 
 /** A window as it is asked for and kept: a file (or a local server's address) and the words over it; skins: the pictures of a model's surface that lie beside it. */
 export interface WindowAsk { path: string; label: string; skins?: string[] }
 type WindowKind = "page" | "url" | "model" | "image" | "video" | "audio" | "text";
-/** root: the folder its page may take files from; for a file the one above its own (a model's pictures often lie beside it). */
+/** root: the folder it may take files from: that of its task, else its own. */
 export interface ResultWindow extends WindowAsk { kind: WindowKind; root: string; rel: string }
 
 const KINDS: [WindowKind, RegExp][] = [["page", /\.html?$/i], ["model", /\.(glb|gltf|fbx|obj|stl)$/i], ["image", /\.(png|jpe?g|webp|gif|bmp|avif|svg|ico)$/i], ["video", /\.(mp4|webm|mov|m4v|mkv)$/i],
@@ -24,7 +25,7 @@ export function windowOf(a: WindowAsk, file: string, root?: string): ResultWindo
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return `No such file: ${file}`;
   const kind = KINDS.find(([, x]) => x.test(file))?.[0];
   if (!kind) return `Files of this kind cannot be shown: ${file}. Shown are web pages, glb gltf fbx obj stl, pictures, videos, sounds, texts and tables (csv).`;
-  const from = kind === "page" ? root ?? path.dirname(file) : path.dirname(path.dirname(file));
+  const from = root ?? path.dirname(file);
   return { path: file, label: a.label, kind, root: from, rel: path.relative(from, file), ...(kind === "model" && a.skins?.length ? { skins: a.skins } : {}) };
 }
 
@@ -48,25 +49,30 @@ function told(windows: ResultWindow[]) {
 export const WINDOWS_AT = "/__focus/";
 /** ... of files that are looked at outside of the Result frame, one at a time: "/__look/<number>/view.html?n=0", with the same viewer. */
 export const LOOK = /^\/__look\/(\d+)\/(.*)$/;
-const within = (dir: string, file: string) => file === dir || file.startsWith(dir + path.sep);
+/** One of those nobody gets. What lies beside a shown file or below is seen from there: a picture of the chat is shown out of Focus's own folder of the tab. */
+function secret(w: ResultWindow, file: string, hidden: RegExp): boolean {
+  const near = path.dirname(w.path);
+  return hidden.test(path.relative(w.kind !== "page" && inFolder(near, file) ? path.dirname(near) : w.root, file));
+}
 
-/** Answers for an address under WINDOWS_AT. send: gives a file; taken: a file a window's page loaded (its changes reload it). */
-export function serveWindows(windows: ResultWindow[], rel: string, res: ServerResponse, o: { send(file: string): void; taken(root: string, rel: string): void; hidden: RegExp; viewsDir: string }) {
+/** Answers for an address under WINDOWS_AT. send: gives a file; taken: a file a window loaded, page: one that shows a page (its changes reload it). */
+export function serveWindows(windows: ResultWindow[], rel: string, res: ServerResponse, o: { send(file: string): void; taken(file: string, page: boolean): void; hidden: RegExp; viewsDir: string }) {
   const none = () => { res.writeHead(404, { "Content-Type": "text/plain" }).end("not found"); };
   const at = rel.slice(WINDOWS_AT.length), [what, no, ...rest] = at.split("/"), w = windows[Number(no)];
   if (at === "list.json") { res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(told(windows))); return; }
-  if (what === "skin") { const f = w?.skins?.[Number(rest[0])]; if (f && BESIDE.test(f)) o.send(f); else none(); return; }
+  if (what === "skin") { const f = w?.skins?.[Number(rest[0])]; if (w && f && BESIDE.test(f) && !secret(w, f, o.hidden)) o.send(f); else none(); return; }
   if (what === "page" || what === "file") {
-    const file = w && path.resolve(w.root, rest.join("/")), own = file === w?.path;
-    if (!file || !w.root || !within(w.root, file) || o.hidden.test(path.relative(w.root, file)) || (what === "file" && !own && !BESIDE.test(file))) { none(); return; }
-    o.taken(w.root, path.relative(w.root, file));
+    // (a page is given what it asks for, a model only its pictures: pages of this address may ask here too)
+    const file = w?.root && (w.kind === "page") === (what === "page") ? path.resolve(w.root, rest.join("/")) : "";
+    if (!file || !inFolder(w.root, file) || secret(w, file, o.hidden) || (what === "file" && path.relative(file, w.path) && !BESIDE.test(file))) { none(); return; }
+    o.taken(file, what === "page");
     if (what === "page" && /\.html?$/i.test(file)) { page(file, res, none); return; }
     o.send(file);
     return;
   }
   // the page with the windows itself, the viewer of files and what they share with the other views
   const base = what === "shared" ? path.join(o.viewsDir, "shared") : path.join(o.viewsDir, "compare"), file = path.resolve(base, what === "shared" ? at.slice(7) : at || "index.html");
-  if (!within(base, file)) { none(); return; }
+  if (!inFolder(base, file)) { none(); return; }
   o.send(file);
 }
 /** A web page of a window: window.js goes in before anything of its own. */

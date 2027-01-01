@@ -55,7 +55,7 @@ export async function readGit(dirs: string[], a: { folder?: unknown; args?: unkn
   const at = await repository(typeof a.folder === "string" ? a.folder : "", dirs);
   if (typeof at === "string") return at;
   const [cmd, ...rest] = args;
-  const { err, out, errOut } = await runGit<string>(["--no-pager", "-c", "core.quotepath=false", "-c", "core.longpaths=true", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false", cmd, ...(PATCH.includes(cmd) ? ["--no-ext-diff"] : []), ...([...PATCH, "blame", "grep"].includes(cmd) ? ["--no-textconv"] : []), ...rest],
+  const { err, out, errOut } = await runGit<string>(["--no-pager", "-c", "core.quotepath=false", "-c", "core.longpaths=true", "-c", "log.showSignature=false", cmd, ...(PATCH.includes(cmd) ? ["--no-ext-diff"] : []), ...([...PATCH, "blame", "grep"].includes(cmd) ? ["--no-textconv"] : []), ...rest],
     { cwd: at.root, encoding: "utf8", timeout: MS, maxBuffer: 64 * 1024 * 1024, input: "", env: { GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1", GIT_LFS_SKIP_SMUDGE: undefined } });
   if (err?.killed && String(err.code) !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return `It took longer than ${MS / 1000} seconds and was stopped. Narrow it down: fewer commits, or paths after "--".`;
   if (out.includes("\0") && !rest.includes("-z")) return `That is no text (${out.length} characters with zeros in it).`;

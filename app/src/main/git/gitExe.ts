@@ -19,6 +19,8 @@ function find(): Promise<Git> {
   }));
 }
 
+/** For every call: a repository's settings may name a program that tells git which files have changed, and git would start it at each look. */
+const NO_WATCHER = ["-c", "core.fsmonitor=false"];
 /** Runs git once; env: the whole of it, Focus's own by default. */
 export async function runGit<T extends string | Buffer>(args: string[], o: {
   cwd: string; env?: NodeJS.ProcessEnv; maxBuffer?: number; timeout?: number; encoding: "utf8" | "buffer"; input?: string | Buffer;
@@ -30,7 +32,7 @@ export async function runGit<T extends string | Buffer>(args: string[], o: {
   }
   for (const [k, v] of Object.entries(o.env ?? {})) if (v === undefined) delete env[k];
   const r = await new Promise<{ err: ExecFileException | null; out: T; errOut: T }>((resolve) => {
-    const child = execFile(g.file, args, { cwd: o.cwd, env, maxBuffer: o.maxBuffer, timeout: o.timeout, windowsHide: true, encoding: o.encoding } as { encoding: "utf8" },
+    const child = execFile(g.file, [...NO_WATCHER, ...args], { cwd: o.cwd, env, maxBuffer: o.maxBuffer, timeout: o.timeout, windowsHide: true, encoding: o.encoding } as { encoding: "utf8" },
       (err, out, errOut) => resolve({ err, out: out as T, errOut: errOut as T }));
     if (o.input !== undefined) child.stdin?.end(o.input);
   });

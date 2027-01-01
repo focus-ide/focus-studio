@@ -64,7 +64,7 @@ export function beginWith(name: string, st: TabState, home: string): AiPick[] | 
   st.template = x.name;
   st.layout = { v: 4, split: {}, yt: { open: false }, swap: true, ...usual, by: "focus", set: plain ? String(frames ?? "none").trim() : "own", ...(plain ? {} : { own: String(frames) }),
     ...(chat?.side ? { swap: chat.side !== "left" } : {}), ...(Number(chat?.share) > 0 ? { chat: Number(chat!.share) } : {}) };
-  if (workflow) {
+  if (workflow && !/[\\/]/.test(String(workflow))) { // (a name, not a way to a file elsewhere)
     st.flow = String(workflow);
     const file = x.dir && path.join(x.dir, `${workflow}.ts`), to = path.join(tabRoot(home), `${workflow}.ts`), came = [to, folderOf(to)].filter((f) => !fs.existsSync(f));
     if (file && fs.existsSync(file)) try { // the tab works on a copy: the template changes when it is saved

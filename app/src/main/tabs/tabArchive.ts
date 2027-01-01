@@ -20,6 +20,7 @@ import { manyNamed } from "../core/folders";
 import { newest } from "../core/safeFile";
 import { RUNS, runsOf, settleRuns, unfinishedRuns } from "../flow/runsAlong";
 import type { AiMemory, HeavyPart, MemberKind, PartChoice, RunsAlong, RunsChoice } from "../../tabTypes";
+import { DOT_GIT, GitFolders, isNetwork, namesCopy, noProject, ownResult, withoutNetwork } from "./importGuards";
 import { LongZip } from "./longZip";
 import { alike, eachOnce, repeated, type SameFile, sameFiles } from "./sameFiles";
 import { SCRATCH, SCRATCH_SEEN } from "./tabScratch";
@@ -487,26 +488,51 @@ function sameIn(m: ArchiveManifest, entries: yauzl.Entry[]): (SameFile & { size:
   const sizes = new Map(entries.filter((e) => !e.fileName.endsWith("/")).map((e) => [e.fileName, e.uncompressedSize]));
   return m.same.map((x) => {
     const size = sizes.get(`${m.folder}/${x?.from}`);
-    if (typeof x?.to !== "string" || unsafeName(x.to) || GIT_ANY.test(x.to) || x.to === ".duo/state.json" || size === undefined) throw new TransferError("unsafe");
+    if (typeof x?.to !== "string" || unsafeName(x.to) || GIT_ANY.test(x.to) || STATE_ANY.test(x.to) || size === undefined) throw new TransferError("unsafe");
     return { from: x.from, to: x.to, at: Number(x.at) || 0, size: x.link ? 0 : size, ...(x.link ? { link: true as const } : {}) };
   });
+}
+/** The state of the tab and its spare copies: no export has these, and one that is newer would be read in its place. */
+const STATE_ANY = /^\.duo\/state\.json(\.|$)/i;
+
+/** The archive's git folders, looked through before anything is written. links: the .git files of branches' copies and of submodules whose repository came along, and what they say here; copies: what names
+ *  such a copy in its repository, and its .git file. Any other way from one folder to the settings of another is refused with the archive. */
+async function gitIn(zf: yauzl.ZipFile, m: ArchiveManifest, entries: yauzl.Entry[], same: SameFile[]): Promise<{ git: GitFolders; links: Map<string, string>; copies: Map<string, string> }> {
+  const prefix = `${m.folder}/`, all = entries.flatMap((e) => (e.fileName.startsWith(prefix) && e.fileName !== prefix ? [{ e, rel: e.fileName.slice(prefix.length) }] : []));
+  const git = new GitFolders([...all.map((x) => x.rel), ...same.map((x) => x.to)]), links = new Map<string, string>(), copies = new Map<string, string>();
+  const text = async (e: yauzl.Entry) => (await readBuffer(zf, e, 1 << 16)).toString("utf8");
+  if (git.short || same.some(({ to }) => git.settings(to) || git.leads(to) || GIT_HOOKS.test(git.plain(to)))) throw new TransferError("unsafe");
+  for (const { e, rel } of all) {
+    const leads = git.leads(rel);
+    if (leads === "stray" || (leads && (await text(e)).trim() !== "../..")) throw new TransferError("unsafe");
+    if (!DOT_GIT.test(rel)) continue;
+    const to = git.named(rel, await text(e), typeof m.sourceDir === "string" ? m.sourceDir : "");
+    if (to === undefined) throw new TransferError("unsafe");
+    if (!to) continue;
+    links.set(rel, `gitdir: ${path.posix.relative(path.posix.dirname(rel), to)}\n`);
+    if (namesCopy(git.plain(`${to}/gitdir`))) copies.set(`${to}/gitdir`, rel);
+  }
+  return { git, links, copies };
 }
 
 /** What the archive holds, read without unpacking: title, bytes unpacked, files, whether memory is in it. */
 export async function peekTab(file: string): Promise<{ title: string; folder: string; bytes: number; files: number; memory: boolean; exportedAt: string }> {
   const zf = await openZip(file);
   try {
-    const { manifest: m, entries } = await readHead(zf);
+    const { manifest: m, entries } = await readHead(zf), same = sameIn(m, entries);
+    await gitIn(zf, m, entries, same); // (one that is refused is refused at once)
     return {
       title: m.title, folder: m.folder, exportedAt: String(m.exportedAt ?? ""), memory: memoryOf(m).length > 0,
-      bytes: entries.reduce((s, e) => s + e.uncompressedSize, 0) + sizeOf(sameIn(m, entries)), files: entries.filter((e) => !e.fileName.endsWith("/")).length,
+      bytes: entries.reduce((s, e) => s + e.uncompressedSize, 0) + sizeOf(same), files: entries.filter((e) => !e.fileName.endsWith("/")).length,
     };
   } finally { zf.close(); }
 }
 
-const GIT_HOOKS = /(^|\/)\.git\/(.+\/)?hooks\//i, GIT_CONFIG = /(^|\/)\.git\/((modules|worktrees)\/.+\/)?config(\.worktree)?$/i;
+const GIT_HOOKS = /(^|\/)\.git\/(.+\/)?hooks\//i;
+/** The folders a repository takes objects from besides its own. */
+const GIT_BORROWS = /(^|\/)\.git\/(.+\/)?objects\/info\/alternates$/i;
 /** A repository's settings from an archive, without those that name a program (ssh command, hooks, filters, file watcher,
- *  credential helpers, includes...): only what the repository, its remotes and its branches need. */
+ *  credential helpers, includes...) or a folder of another computer: only what the repository, its remotes and its branches need. */
 function plainGitConfig(text: string): string {
   const keep: Record<string, RegExp> = {
     core: /^(repositoryformatversion|filemode|bare|symlinks|ignorecase|logallrefupdates|autocrlf|longpaths|sparsecheckout|sparsecheckoutcone)$/i,
@@ -518,7 +544,7 @@ function plainGitConfig(text: string): string {
     const s = /^\s*\[\s*([\w-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]\s*$/.exec(l);
     if (/^\s*\[/.test(l)) { ok = s ? keep[s[1].toLowerCase()] : undefined; if (ok) out.push(l.trim()); continue; }
     const v = /^\s*([A-Za-z][\w-]*)\s*=\s*(.*)$/.exec(l);
-    if (!ok || !v || !ok.test(v[1]) || /\\$/.test(l) || /^"?\s*(ext::|-)/i.test(v[2])) continue;
+    if (!ok || !v || !ok.test(v[1]) || /\\$/.test(l) || /^"?\s*(ext::|-)/i.test(v[2]) || isNetwork(v[2].replace(/"/g, ""))) continue;
     out.push(`\t${v[1]} = ${v[2]}`);
   }
   return out.join("\n") + "\n";
@@ -560,6 +586,7 @@ export async function importTab(o: ImportOptions): Promise<{ dir: string; title:
     const { manifest: m, entries } = await readHead(zf);
     const prefix = `${m.folder}/`;
     const same = sameIn(m, entries), total = entries.reduce((s, e) => s + e.uncompressedSize, 0) + sizeOf(same);
+    const { git, links, copies } = await gitIn(zf, m, entries, same);
     fs.mkdirSync(o.root, { recursive: true });
     try {
       const fsInfo = await fs.promises.statfs(o.root);
@@ -579,7 +606,10 @@ export async function importTab(o: ImportOptions): Promise<{ dir: string; title:
       if (!e.fileName.startsWith(prefix) || e.fileName === prefix) continue;
       const rel = e.fileName.slice(prefix.length);
       if (!fitsHere(rel)) { left++; continue; }
-      if (GIT_HOOKS.test(rel)) continue; // programs git would run by itself: never from an archive
+      const inGit = git.plain(rel), link = links.get(rel);
+      if (GIT_HOOKS.test(inGit)) continue; // programs git would run by itself: never from an archive
+      if (STATE_ANY.test(rel) && rel !== ".duo/state.json") continue;
+      if (namesCopy(inGit) || (DOT_GIT.test(rel) && link === undefined)) continue; // (written below for the copies that came along; the files of one whose repository did not come without git)
       const target = inside(staging, rel);
       if (rel.endsWith("/")) { fs.mkdirSync(target, { recursive: true }); continue; }
       fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -588,9 +618,9 @@ export async function importTab(o: ImportOptions): Promise<{ dir: string; title:
         try { JSON.parse(buf.toString("utf8")); } catch { throw new TransferError("notTab"); }
         fs.writeFileSync(target, buf, { flag: "wx" });
         done += buf.length;
-      } else if (GIT_CONFIG.test(rel)) {
-        const buf = await readBuffer(zf, e, 1 << 20);
-        fs.writeFileSync(target, plainGitConfig(buf.toString("utf8")), { flag: "wx" });
+      } else if (link !== undefined || git.settings(rel) || GIT_BORROWS.test(inGit)) {
+        const buf = await readBuffer(zf, e, 1 << 20), text = buf.toString("utf8");
+        fs.writeFileSync(target, link ?? (git.settings(rel) ? plainGitConfig(text) : text.split("\n").filter((l) => !isNetwork(l)).join("\n")), { flag: "wx" });
         done += buf.length;
       } else {
         const unixMode = (e.externalFileAttributes >>> 16) & 0o777;
@@ -621,6 +651,7 @@ export async function importTab(o: ImportOptions): Promise<{ dir: string; title:
     for (let i = 2; fs.existsSync(dir); i++) dir = `${base} ${i}`;
     await renameRetry(staging, dir);
     staging = undefined;
+    for (const [at, rel] of copies) try { fs.writeFileSync(inside(dir, at), `${inside(dir, rel).split(path.sep).join("/")}\n`); } catch { /* git says so when it is asked for the copies */ }
     // the conversations first: an AI goes on only with one that came along, not with one another tab here has already
     const own = new Set<string>(), kept: string[] = [];
     for (const a of memoryOf(m)) {
@@ -635,7 +666,10 @@ export async function importTab(o: ImportOptions): Promise<{ dir: string; title:
     const sf = path.join(dir, ".duo", "state.json");
     try {
       const at = fs.statSync(sf).mtime;
-      fs.writeFileSync(sf, JSON.stringify(onlyOwn(withoutSubs(placeHere(rebaseIn(JSON.parse(fs.readFileSync(sf, "utf8")), dir)) as Record<string, unknown>), own)));
+      const came = JSON.parse(fs.readFileSync(sf, "utf8")), st = rebaseIn({ ...(withoutNetwork(came) as object), result: came.result }, dir) as Record<string, unknown>; // (in this order: the tabs' own place may be on another computer)
+      placeHere(st, dir);
+      ownResult(st, dir);
+      fs.writeFileSync(sf, JSON.stringify(onlyOwn(withoutSubs(st), own)));
       fs.utimesSync(sf, at, at);
     } catch (e) { notes.push({ code: "stateFailed", vars: { error: String(e instanceof Error ? e.message : e) } }); }
     for (const rel of Array.isArray(m.rebased) ? m.rebased : []) { // the board's links to the tab's files, if it had any
@@ -666,7 +700,7 @@ function usedElsewhere(ids: string[], root: string, dir: string, source: unknown
   if (!ids.length) return used;
   let near: string[] = [];
   try { near = fs.readdirSync(root).map((d) => path.join(root, d)); } catch { /* none */ }
-  for (const d of [...near, ...(typeof source === "string" ? [source] : [])]) {
+  for (const d of [...near, ...(typeof source === "string" && !isNetwork(source) ? [source] : [])]) {
     if (key(d) === key(dir)) continue;
     const talks = new Set(runsOf(d).talks.map((x) => x.id));
     let state = "";
@@ -676,11 +710,10 @@ function usedElsewhere(ids: string[], root: string, dir: string, source: unknown
   return used;
 }
 
-/** A project the tab worked in that is not on this computer: the tab opens in its own folder. */
-function placeHere(st: unknown): unknown {
-  const p = (st as { place?: { repo?: unknown; project?: unknown } } | null)?.place, at = p?.repo ?? p?.project;
-  if (p && (typeof at !== "string" || !fs.existsSync(at))) delete (st as { place?: unknown }).place;
-  return st;
+/** A project the tab worked in that is not on this computer, or that is no project: the tab opens in its own folder. */
+function placeHere(st: Record<string, unknown>, dir: string) {
+  const p = st.place as { repo?: unknown; project?: unknown } | undefined, at = p?.repo ?? p?.project;
+  if (p && (typeof at !== "string" || !path.isAbsolute(at) || noProject(at, dir) || !fs.existsSync(at))) delete st.place;
 }
 
 const errText = (e: unknown) => String(e instanceof Error ? e.message : e);
@@ -693,10 +726,12 @@ async function placeClaude(zf: yauzl.ZipFile, entries: yauzl.Entry[], a: AgentMe
   const main = id && entries.find((e) => e.fileName === `__focus/claude/${id}.jsonl`);
   if (!id || !main) return [{ code: "claudeMissing" }];
   if (findClaudeSession(homes.claudeProjects, id)) return [{ code: "claudeKept" }];
+  const made: string[] = [];
   try {
     const to = claudeProjectDir(homes.claudeProjects, dir);
     fs.mkdirSync(to, { recursive: true });
     const file = path.join(to, `${id}.jsonl`);
+    made.push(file);
     await writeNew(counted(await zf.openReadStreamPromise(main)), file);
     const pre = `__focus/claude/${id}/`;
     for (const e of entries) {
@@ -706,12 +741,16 @@ async function placeClaude(zf: yauzl.ZipFile, entries: yauzl.Entry[], a: AgentMe
       const target = inside(path.join(to, id), rel);
       if (fs.existsSync(target)) continue;
       fs.mkdirSync(path.dirname(target), { recursive: true });
+      made.push(target);
       await writeNew(counted(await zf.openReadStreamPromise(e)), target);
     }
     const t = timeOf(a, main);
     fs.utimesSync(file, t, t); // its last work: the one-day rule reads it
     return [];
-  } catch (e) { return [{ code: "claudeFailed", vars: { error: errText(e) } }]; }
+  } catch (e) { // half a conversation would be taken for the whole one by the next import
+    for (const f of made) try { fs.rmSync(f, { force: true }); } catch { /* stays */ }
+    return [{ code: "claudeFailed", vars: { error: errText(e) } }];
+  }
 }
 
 /** Codex's session into today's folder of Codex's sessions; the folder it was recorded in becomes the new one. */

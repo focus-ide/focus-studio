@@ -24,7 +24,7 @@ import { ensureProject, skinOf } from "../projects/projects";
 import { acquireServer, releaseServer } from "../servers/servers";
 import { addRecent, homeOfSaved, savedTabs } from "../window/windowState";
 import { closeTab } from "./closeTab";
-import { tabOfFolder } from "./earlierTabs";
+import { onTheMove, tabOfFolder } from "./earlierTabs";
 import { tabFolders, isTabFolder, newHome } from "./tabFolders";
 import { placeFields, placeFor, placeWord, savePlace } from "./tabPlace";
 import { titleOf } from "./tabTitle";
@@ -46,6 +46,7 @@ async function createTab(o: CreateOpts): Promise<TabInfo | { error: string }> {
   if (o.restored && !saved) return { error: tr("main.tabGone") };
   if (o.home && !isTabFolder(o.home)) return { error: tr("earlier.gone") };
   const repo = o.repo ? path.resolve(o.repo) : undefined;
+  if ([saved?.home, o.home, repo, o.project].some((d) => d && onTheMove(d))) return { error: tr("earlier.moving") };
   const dir = saved ? homeOfSaved(saved) : o.home ? path.resolve(o.home) : newHome(), open = tabOfFolder(dir);
   if (open) return { error: tr("main.tabOpen", { title: titleOf(open) }) };
   // Stable key: the servers keep the tab's sheets under it, so a tab of the last run gets its map back.

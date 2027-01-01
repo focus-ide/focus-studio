@@ -634,6 +634,7 @@
   "earlier.deleteBusy": "At work now: {who}.",
   "earlier.deleteFailed": "The folder was not moved to the Recycle Bin: {error}",
   "earlier.isOpen": "This tab is open: close it first.",
+  "earlier.moving": "The folder of this tab is being moved to another place. Try again once it is there.",
   "earlier.gone": "This tab is not there any more (its folder was moved or deleted).",
   "earlier.sizeKB": "{n} KB",
   "earlier.sizeMB": "{n} MB",
