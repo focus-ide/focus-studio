@@ -265,6 +265,7 @@
   "expertWhy.off": "it is switched off in the settings",
   "expertWhy.queue": "{n} questions wait already",
   "expertWhy.noWay": "did not say in the first line where the work goes",
+  "expertWhy.spoilt": "you have a microskill “{id}” already, and it cannot be read: put it right or take it away first",
   "expertWhy.taken": "you have an expert “{id}” already",
   "expertWhy.runOver": "the run is over",
   "expertWhy.callOver": "the call it was asked in is over",

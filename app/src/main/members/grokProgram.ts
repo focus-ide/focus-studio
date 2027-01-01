@@ -1,9 +1,10 @@
 // Grok Build (xAI's Grok in a terminal): where it is, its conversations, the models it offers, how much of its plan is used.
-import { execFile } from "child_process";
+import * as crypto from "crypto";
+import { app } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import { log } from "../core/log";
-import { commonBinDirs, findExecutable, home } from "../core/processes";
+import { askProgram, commonBinDirs, findExecutable, home } from "../core/processes";
 import { writeSafe } from "../core/safeFile";
 import type { CodexModel } from "./codexProgram";
 import { takeLimits } from "./limits";
@@ -57,7 +58,7 @@ export function grokModels(): Promise<CodexModel[]> {
   return (modelList ??= new Promise<CodexModel[]>((resolve) => {
     const exe = findGrok();
     if (!exe) { modelList = undefined; resolve([]); return; }
-    execFile(exe, ["models"], { encoding: "utf8", windowsHide: true, timeout: 60_000, env: quiet() }, (err) => {
+    askProgram(exe, ["models"], { timeout: 60_000, env: quiet() }, (err) => {
       let list: CodexModel[] = [];
       try { list = modelsFrom(JSON.parse(fs.readFileSync(path.join(grokHome(), "agent-host", "models_cache.json"), "utf8"))); } catch { /* none yet */ }
       if (!list.length) { modelList = undefined; if (err) log(`grok models: ${err.message.split("\n")[0]}`); }
@@ -68,20 +69,39 @@ export function grokModels(): Promise<CodexModel[]> {
 
 /** The person's own model and effort as their settings name them. */
 const OWN_MODEL = /^(default|default_reasoning_effort)[ \t]*=.*(?:\r?\n|$)/gm;
-/** Their settings as they were, when nothing but that own model is another one now; undefined: they stay as they are. */
-export function ownModelBack(was: string, now: string): string | undefined {
-  const rest = (t: string) => t.replace(OWN_MODEL, "").replace(/^\[models\][ \t]*(?:\r?\n|$)/m, "").trim();
-  return was !== now && rest(was) === rest(now) ? was : undefined;
+const HEAD = /^\[models\][ \t]*(?:\r?\n|$)/m;
+/** What of the person's settings names their model, and a print of all the rest: nothing else of that file is kept. */
+export interface OwnModel { lines: string[]; head: boolean; rest: string }
+export function ownModelOf(text: string): OwnModel {
+  return { lines: (text.match(OWN_MODEL) ?? []).map((l) => l.trim()), head: HEAD.test(text), rest: crypto.createHash("sha256").update(text.replace(OWN_MODEL, "").replace(HEAD, "").trim()).digest("hex") };
 }
-/** A conversation that goes on takes another model only by the flags of its launch, and the program keeps those as the person's own choice for everything:
- *  the answer puts theirs back. */
-export function keepOwnModel(): () => void {
-  const file = path.join(grokHome(), "config.toml"), read = () => { try { return fs.readFileSync(file, "utf8"); } catch { return ""; } }, was = read();
-  return () => {
-    const back = ownModelBack(was, read());
-    if (back === undefined) return;
-    try { writeSafe(file, back); } catch (e) { log(`grok: the person's own model is not put back: ${e}`); }
-  };
+/** Their settings with their own model in them again, when nothing but that is another one now; undefined: they stay as they are. */
+export function ownModelBack(was: OwnModel, text: string): string | undefined {
+  const now = ownModelOf(text);
+  if (now.rest !== was.rest || (now.head === was.head && now.lines.join("\n") === was.lines.join("\n"))) return undefined;
+  const bare = text.replace(OWN_MODEL, "");
+  return !was.head ? `${bare.replace(HEAD, "").trimEnd()}\n` : now.head ? bare.replace(HEAD, () => `[models]\n${was.lines.map((l) => `${l}\n`).join("")}`) : `${bare.trimEnd()}\n\n[models]\n${was.lines.join("\n")}\n`;
+}
+/** So long after a launch the program has read its flags and kept them. */
+const KEPT_MS = 20_000;
+let own: OwnModel | undefined, back: NodeJS.Timeout | undefined;
+const config = () => path.join(grokHome(), "config.toml"), ownFile = () => path.join(app.getPath("userData"), "grok", "own-model.json"), read = (f: string) => { try { return fs.readFileSync(f, "utf8"); } catch { return ""; } };
+/** A conversation that goes on takes another model only by the flags of its launch, and the program keeps those as the person's own choice for everything: theirs is put back once the last of such launches is
+ *  through, at Focus's end, or at its next start. */
+export function keepOwnModel() {
+  if (!own) {
+    own = ownModelOf(read(config()));
+    try { fs.mkdirSync(path.dirname(ownFile()), { recursive: true }); writeSafe(ownFile(), JSON.stringify(own)); } catch (e) { log(`grok: the person's own model is not noted: ${e}`); }
+  }
+  clearTimeout(back);
+  back = setTimeout(giveOwnModel, KEPT_MS);
+}
+export function giveOwnModel() {
+  clearTimeout(back);
+  let was = own;
+  own = undefined;
+  if (!was) try { was = JSON.parse(read(ownFile())) as OwnModel; } catch { return; } // nothing is to be put back
+  try { const text = ownModelBack(was, read(config())); if (text !== undefined) writeSafe(config(), text); fs.rmSync(ownFile(), { force: true }); } catch (e) { log(`grok: the person's own model is not put back: ${e}`); }
 }
 
 /** For a question to the program itself: it ends by itself and leaves nothing running behind. */
@@ -103,8 +123,8 @@ export function askUsage(every = USAGE_MS) {
   const exe = findGrok(), now = Date.now();
   if (!exe || now - usageAt < every) return;
   usageAt = now;
-  execFile(exe, ["usage", "--json"], { encoding: "utf8", windowsHide: true, timeout: 60_000, env: quiet() }, (_err, out) => {
-    const w = usageFrom(String(out ?? "")), win = w && { pct: w.pct, resets: w.resets };
+  askProgram(exe, ["usage", "--json"], { timeout: 60_000, env: quiet() }, (_err, out) => {
+    const w = usageFrom(out), win = w && { pct: w.pct, resets: w.resets };
     if (w) takeLimits({ kind: "grok" }, w.k === "five" ? win : undefined, w.k === "week" ? win : undefined, now);
   });
 }

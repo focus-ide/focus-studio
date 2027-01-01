@@ -9,7 +9,7 @@ import { boardRefs, offBoard, withoutRefs } from "../board/boardHand";
 import { postToChat } from "../chat/chatMessages";
 import { saveTabState, tabState } from "../chat/chatState";
 import { win } from "../core/appState";
-import { inFolder, isWide, projectKey, realPath } from "../core/folders";
+import { inFolder, projectKey } from "../core/folders";
 import { log } from "../core/log";
 import { freeMemory, LEAST_FREE } from "../core/memory";
 import { lookAtClock, onWake } from "../core/asleep";
@@ -24,7 +24,7 @@ import { memberMark } from "../members/agentRules";
 import { autoStop, autoWhen, autoWindows, overSoft, pauseLines, worksInFact } from "../members/autopause";
 import { findCodex } from "../members/codexProgram";
 import { findGemini } from "../members/geminiProgram";
-import { findGrok, grokPictures } from "../members/grokProgram";
+import { findGrok } from "../members/grokProgram";
 import { conversationAt, pickFor, startMember, stopMember } from "../members/memberLifecycle";
 import { asksPerson, helpersOf, isBusy } from "../members/memberState";
 import { after, reckoned, spend } from "./clock";
@@ -36,6 +36,7 @@ import { flush, memberSend, typeIn } from "../members/terminalInput";
 import { runTool, SHEET, toolNamed, unitWord } from "../tools/toolHost";
 import type { Report } from "../tools/toolReport";
 import type { AiPick, MemberKind } from "../../tabTypes";
+import { drawnBy, elsewhere } from "../tabs/elsewhere";
 import { tabDataDir } from "../tabs/tabFolders";
 import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type Tab, tabs } from "../tabs/tabs";
 import { adviceWords, owed, owedWords, unadvised } from "./advice";
@@ -64,6 +65,7 @@ import { planAside } from "./tidyAside";
 import { type Asks, earlier, lacks, MOST, mostOf, type Needs, needsOf, SORTS, sum, type Takes, takesOf, together } from "./slots";
 import { against, hear, left, readable, say, saysOf, silent, unhear, unheard, unseal, wakes } from "./talk";
 import { faultLine, SORT } from "./words";
+import { toolsOver } from "../tools/toolCalls";
 import { aloneWords, answerWords, callWords, chatWords, goOnWords, lateWords, limitWords, nudgeWords, type OnlyPart, onlyWords, questionWords, sayLines, silentWords, spokenOf, workerRules } from "./workerWords";
 
 /** at: the folder the paths of the run lead into the project by. */
@@ -575,19 +577,9 @@ async function fromBoard(t: Tab, texts: string[], dir: string): Promise<FlowFile
   const kept = await keep(has.files, dir).finally(has.end);
   return typeof kept === "string" ? kept : kept.files;
 }
-/** Where the program of an AI keeps what it drew. */
-const drawnBy = (m: Member): string[] => (m.kind === "codex" ? [path.join(codexHome(m.sub), "generated_images")] : m.kind === "grok" ? [grokPictures(m.session) ?? ""] : []).filter(Boolean);
-/** Files the one who leads may not bring into a run by its word alone: they lie neither in the tab nor in the project, no AI of the chat drew them, and the user did not name them or a folder of theirs. Its own program, which asks the user about such places, can copy them into the tab. "": all may come. */
-function elsewhere(t: Tab, files: string[], dirs: string[]): string {
-  const own = [t.home, ...dirs, ...presentIn(t).flatMap(drawnBy)], plain = (x: string) => x.replace(/\\/g, "/").toLowerCase(), words = tabState(t.id).msgs.flatMap((x) => (x.from === "user" ? [plain(x.text)] : []));
-  const named_ = (p: string): boolean => {
-    for (let x = path.resolve(p); !isWide(x); x = path.dirname(x)) {
-      const k = plain(x);
-      for (const w of words) for (let i = w.indexOf(k); i >= 0; i = w.indexOf(k, i + 1)) if (/^\/?(?:$|[\s"'`»”)\],;:!?]|\.(?:\s|$))/.test(w.slice(i + k.length))) return true;
-    }
-    return false;
-  };
-  const bad = files.filter((f) => { const src = path.resolve(t.home, f.trim().replace(/^file:\/\/\/?/, "")); return !own.some((d) => inFolder(realPath(d), realPath(src))) && !named_(src); });
+/** Files the one who leads may not bring into a run by its word alone, in words; its own program, which asks the user about such places, can copy them into the tab. "": all may come. */
+function far(t: Tab, files: string[], dirs: string[]): string {
+  const bad = elsewhere(t, files, [t.home, ...dirs]);
   return bad.length ? `From elsewhere: ${bad.join(", ")}. By your word come files of this tab's folder and of the project, pictures an AI of this chat drew, and what the user named in the chat with its path. Copy the file into the tab's folder with your own program and give the copy, or ask the user to name it.` : "";
 }
 /** The work begins. most: so many calls of the AIs at most; title: what it is about; had: what an earlier run with this task had off the board. A string: why it does not. */
@@ -607,7 +599,7 @@ async function start(t: Tab, name: string, by: string, input: { text: string; fi
     const swaps = swapsOf(t.home, scheme.file), lost = await lackingExperts(s, swaps, folderOf(scheme.file));
     if (lost.length) return `Not started. ${lackWords(lost)}`;
     if (missing.length) return `Not started: these programs are not on this computer: ${missing.join(", ")}. Installed: ${installed().join(", ") || "none"}. Give those participants another AI in the scheme.`;
-    const no = (runNumbers(t).at(-1) ?? 0) + 1, alien = elsewhere(t, input.files, [place.project]);
+    const no = (runNumbers(t).at(-1) ?? 0) + 1, alien = far(t, input.files, [place.project]);
     if (alien) return `Not started. ${alien}`;
     const files = await lookOver(t.home, input.files, path.join(runsDir(t), String(no), "input"), undefined, !!parcelOf(s, s.input)!.content.folder);
     if (typeof files === "string") return `Not started. ${files}`;
@@ -1405,8 +1397,8 @@ export async function tellRuns(id: string, by: string, a: { runs: number[]; text
   if (other) return `Nobody was told anything: remark ${other.id} is of "${thing(other)}", not of "${a.item}".`;
   const has = (l: Live) => allCalls(l).flatMap((c) => c.subs ?? []).map((x) => x.key), alien = a.item ? to.filter((l) => !has(l).some((k) => k.toLowerCase() === a.item.toLowerCase())) : [];
   if (alien.length) return `Nobody was told anything: run ${alien.map((l) => l.r.no).join(", ")} has no "${a.item}". Its things: ${[...new Set(has(alien[0]))].slice(0, 40).join(", ") || "none"}.`;
-  const far = elsewhere(to[0].tab, a.files, to.flatMap(dirsOf));
-  if (far) return `Nobody was told anything. ${far}`;
+  const not = far(to[0].tab, a.files, to.flatMap(dirsOf));
+  if (not) return `Nobody was told anything. ${not}`;
   const told_: Live[] = [], lines = await Promise.all(to.map((l) => bringing(l, async () => {
     const files = a.files.length ? await keepAlong(l.tab.home, a.files.map((x) => ({ path: x })), path.join(l.dir, "chat")) : [], name = `Run ${l.r.no} ("${l.title}")`;
     if (typeof files === "string") return `${name}: NOT told. ${files}`;
@@ -1952,8 +1944,8 @@ export async function answerByAi(id: string, by: string, a: { call: number; mess
   const said = tabState(id).msgs.find((x) => x.n === a.message);
   if (!said || said.from !== "user") return "Not answered: this square is the user's. message is the number of the user's own chat message with their decision; without one ask them, or leave it to the buttons in the Workflow frame.";
   if (said.at < (c.askedAt ?? 0)) return `Not answered: the user wrote #${said.n} before this square began to wait, so it is not about what lies there now. Ask them.`;
-  const far = elsewhere(l.tab, a.files, dirsOf(l));
-  if (far) return `Not taken. ${far}`;
+  const not = far(l.tab, a.files, dirsOf(l));
+  if (not) return `Not taken. ${not}`;
   const p = at(l, c), pick = pickFrom(p.s, p.r, c, parcelOf(p.s, a.parcel) ?? { name: "", content: {}, at: { line: 0, col: 0 } });
   const { text, files, pick: picks } = parcelOf(p.s, a.parcel)?.content ?? {}, alone = !!text && !files && !picks; // (a parcel of words alone: files go along with them)
   const what = a.picked.length && pick ? `: ${a.picked.join(", ")}` : "";
@@ -2105,7 +2097,7 @@ function over(l: Live, end: boolean) {
   l.scheme.end();
   for (const p of l.procs) if (p.pid) killAll(p.pid, () => undefined);
   l.off.abort();
-  for (const m of l.workers.values()) { m.inbox = []; if (end) stopMember(m); m.gone = true; } // (nothing starts it again)
+  for (const m of l.workers.values()) { m.inbox = []; if (end) stopMember(m); m.gone = true; toolsOver(l.tab.id, m.id); } // (nothing starts it again)
   if (ended(l)) releaseFlow(l.tab.id, l.r.no, tr("expertWhy.runOver"));
   log(`workflow [${l.tab.id}]: run ${l.r.no} is ${l.r.state}`);
   save(l);

@@ -16,7 +16,7 @@ import { geminiSignals, geminiState } from "./geminiState";
 import { conversationOf, quietExit, stopMember, toMember } from "./memberLifecycle";
 import { screenMoved, showMember } from "./memberState";
 import { noteProgram } from "./programs";
-import { cannotStart, cliEnv, startPick, workDirs } from "./startCommon";
+import { cannotStart, cliEnv, frozenOf, GUARDED, startPick, workDirs } from "./startCommon";
 import { flush } from "./terminalInput";
 
 /** A rule file longer than this is cut by the CLI. */
@@ -47,12 +47,10 @@ function writePlugin(m: Member, rules: string): string {
   return m.tmpDir;
 }
 
-/** Folders of a project that stay the person's to allow, as in the CLI's own rules for a workspace. */
-const GUARDED = [".git", ".agents", ".claude", ".codex", ".gemini", ".vscode"];
 /** Settings of this launch (never saved): besides the tab's folder it works in those of workDirs, and
  *  Focus's own tools go without a question. How it asks beyond that is the person's own mode; their rules go along. */
 function launchSettings(m: Member): object {
-  const own = geminiOwn(), dirs = workDirs(m), trusted = tabTrusted(m.tab.home) ? [homeOf(m)] : [];
+  const own = geminiOwn(), dirs = workDirs(m), trusted = tabTrusted(m.tab.home) ? [homeOf(m)] : [], frozen = frozenOf(m);
   return {
     // Context, model and limits come from the status line's JSON; its own line stays empty.
     statusLine: post(m, "line", 5),
@@ -66,7 +64,7 @@ function launchSettings(m: Member): object {
       allow: [...new Set([...own.allow, `mcp(${GEMINI_SERVER}/*)`, ...dirs.flatMap((d) => [`read_file(${d})`, `write_file(${d})`]),
         ...(m.worker?.allow ?? []).map((x) => (x === "web" ? "read_url(*)" : `command(${x})`))])],
       ask: [...new Set([...own.ask, ...dirs.flatMap((d) => GUARDED.map((g) => `write_file(${path.join(d, g)})`)), ...(m.worker && !m.worker.home ? [`write_file(${path.join(m.tab.home, ".duo")})`] : [])])],
-      deny: own.deny,
+      deny: [...own.deny, ...(frozen ? [`write_file(${frozen})`] : [])],
     },
   };
 }

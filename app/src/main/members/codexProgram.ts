@@ -5,7 +5,7 @@ import * as path from "path";
 import { type MemberId, saveTabState, tabState } from "../chat/chatState";
 import { isWin } from "../core/env";
 import { log } from "../core/log";
-import { commonBinDirs, findExecutable } from "../core/processes";
+import { askProgram, commonBinDirs, findExecutable } from "../core/processes";
 import { loadSettings, saveSettings } from "../core/settings";
 import { memberOf } from "../tabs/tabs";
 import { geminiModels } from "./geminiProgram";
@@ -98,8 +98,8 @@ export function codexModels(sub?: string): Promise<CodexModel[]> {
   const asked = new Promise<CodexModel[]>((resolve) => {
     const exe = findCodex();
     if (!exe) { resolve([]); return; }
-    require("child_process").execFile(exe, ["debug", "models"], { env: cliEnv({ kind: "codex", sub }), encoding: "utf8", windowsHide: true, timeout: 60_000, maxBuffer: 64 << 20 },
-      (err: Error | null, out: string) => {
+    askProgram(exe, ["debug", "models"], { env: cliEnv({ kind: "codex", sub }), timeout: 60_000, maxBuffer: 64 << 20 },
+      (err, out) => {
         let list: CodexModel[] = [];
         try {
           const j = JSON.parse(out), all: any[] = Array.isArray(j) ? j : Array.isArray(j?.models) ? j.models : [];

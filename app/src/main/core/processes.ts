@@ -1,5 +1,5 @@
 // Programs and ports of this computer: finding a CLI, a free port, ending a process with its children.
-import { execFile } from "child_process";
+import { execFile, type ExecFileOptions } from "child_process";
 import * as fs from "fs";
 import * as net from "net";
 import * as os from "os";
@@ -68,6 +68,19 @@ export function killTree(pid: number | undefined) {
     if (isWin) taskkill(pid, () => undefined);
     else process.kill(pid, "SIGTERM");
   } catch { /* already gone */ }
+}
+
+/** How a program is started with its arguments: what npm put there on Windows is a .cmd, which only the command line starts. */
+export function launched(exe: string, args: string[]): { file: string; args: string[]; windowsVerbatimArguments?: true } {
+  if (!isWin || !/\.(cmd|bat)$/i.test(exe)) return { file: exe, args };
+  const odd = [exe, ...args].find((a) => /[%\r\n]/.test(a) || (a.includes('"') && /[&|<>^]/.test(a)));
+  if (odd !== undefined) throw new Error(`${path.basename(exe)} is a batch file, this cannot be handed to it: ${odd.slice(0, 80)}`);
+  return { file: process.env.ComSpec || "cmd.exe", args: ["/d", "/s", "/c", `"${[exe, ...args].map((a) => `"${a.replace(/"/g, '\\"')}"`).join(" ")}"`], windowsVerbatimArguments: true };
+}
+/** A question to a program that answers and ends. It never throws: what does not start is an error in the answer, as all else that goes wrong. */
+export function askProgram(exe: string, args: string[], o: ExecFileOptions, done: (err: Error | null, out: string) => void) {
+  try { const x = launched(exe, args); execFile(x.file, x.args, { windowsHide: true, ...o, encoding: "utf8", ...(x.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}) }, (err, out) => done(err, String(out ?? ""))); }
+  catch (e) { setImmediate(() => done(e instanceof Error ? e : new Error(String(e)), "")); }
 }
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

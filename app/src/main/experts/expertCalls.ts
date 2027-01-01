@@ -1,7 +1,7 @@
 // The experts as the AIs of the chat call them: expert_help, ask_expert, expert_answer, release_expert; and what the rules of an AI say of them. The calls come as those of the chat do (servers/toolAddress.ts).
 import * as fs from "fs";
 import * as path from "path";
-import { inFolder, isWide } from "../core/folders";
+import { inFolder, isPrivate, isWide, realPath } from "../core/folders";
 import { MINUTES } from "../flow/graph";
 import { answerForWorker, askByWorker, expertsFor, releaseByWorker } from "../flow/run";
 import { aiOf, homeOf, type Member, projectDirs, TAB_GONE, tabs } from "../tabs/tabs";
@@ -43,8 +43,10 @@ export function questionFiles(question: string, list: string[], minutes: number 
   const files = list.map((f) => (path.isAbsolute(f) ? [path.resolve(f)] : roots.map((r) => path.resolve(r, f))).find((p) => fs.existsSync(p))), lost = list.filter((_f, i) => !files[i]);
   if (lost.length) return `Not asked: there is no such file: ${lost.join(", ")}. ${hint}`;
   // they may read the folder a file lies in: one that holds everything is not opened for the sake of a file
-  const wide = (files as string[]).filter((f) => { const d = fs.statSync(f).isDirectory() ? f : path.dirname(f); return !roots.some((r) => inFolder(r, f)) && isWide(d); });
+  const opened = (files as string[]).filter((f) => !roots.some((r) => inFolder(realPath(r), realPath(f)))).map((f) => ({ f, d: realPath(fs.statSync(f).isDirectory() ? f : path.dirname(f)) }));
+  const wide = opened.filter((x) => isWide(x.d)).map((x) => x.f), closed = opened.filter((x) => isPrivate(x.d)).map((x) => x.f);
   if (wide.length) return `Not asked: ${wide.join(", ")} would open the whole disk or the user's whole folder to them. ${near}`;
+  if (closed.length) return `Not asked: ${closed.join(", ")} would open a folder to them in which programs keep sign-ins and keys. ${near}`;
   return files as string[];
 }
 /** What the one who asked hears at once; files: how it names more. */

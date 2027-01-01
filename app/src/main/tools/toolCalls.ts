@@ -4,20 +4,27 @@ import * as fs from "fs";
 import * as path from "path";
 import { tabState } from "../chat/chatState";
 import { inFolder, realPath } from "../core/folders";
+import { builtinPluginsDir, guideDir } from "../core/paths";
 import { uiLang } from "../core/strings";
 import { aiOf, homeOf, type Member, projectDirs, TAB_GONE, tabs } from "../tabs/tabs";
 import { microskillHelp } from "../flow/microskills";
 import { findFlow, folderOf } from "../flow/places";
 import { TRIES } from "../flow/tidy";
+import { elsewhere } from "../tabs/elsewhere";
 import { SCRATCH } from "../tabs/tabScratch";
 import { runTool, SHEET, toolHelp, toolNamed } from "./toolHost";
 import { mayStart } from "./toolSpec";
 
 /** So long a call waits for its answer: the AIs' programs give up after a minute. So many jobs of one tab go on at the same time. */
 const WAIT_MS = 45_000, MOST = 8;
-interface Job { tab: string; tool: string; from: number; answer: Promise<string>; over?: true }
+/** So long an answer that is there waits to be fetched. */
+const KEPT_MS = 10 * 60_000;
+interface Job { tab: string; by: string; tool: string; from: number; answer: Promise<string>; off: AbortController; over?: true }
 const jobs = new Map<number, Job>();
 let last = 0, folders = 0;
+
+/** The tab is closed, or one of its AIs is gone for good: what it had begun ends, and nobody will fetch what came of it. */
+export function toolsOver(tab: string, by?: string) { for (const [no, j] of jobs) if (j.tab === tab && (by === undefined || j.by === by)) { j.off.abort(); jobs.delete(no); } }
 
 const roots = (m: Member) => [homeOf(m), ...projectDirs(m)];
 /** A file as an AI names it: a full path, or one from the folder it works in (the tab's), else from the project's; "role=" stays before it. */
@@ -90,13 +97,15 @@ export async function toolCall(id: string, msg: any): Promise<string> {
   const away = m.worker ? list.flatMap((x: string, i: number) => m.worker!.away(bare(files[i] ?? x)) || []) : [];
   if (away.length) return `Not run. ${away.join(" ")}`;
   if (lost.length) return `Not run: there is no such file: ${lost.join(", ")}. Give full paths, or paths from ${m.worker?.home ? "your" : "the tab's"} folder (${homeOf(m)}).`;
+  const far = elsewhere(t, files.map((f: string | undefined) => bare(f!)), m.worker?.home ? roots(m) : [t.home, ...roots(m), guideDir(), builtinPluginsDir()], !!m.worker?.home);
+  if (far.length) return `Not run: ${far.join(", ")} ${far.length > 1 ? "lie" : "lies"} outside of ${roots(m).join(" and ")}. ${m.worker ? "A tool reads what you were handed and what lies there." : "Copy it into the tab's folder with your own program, or ask the user to name it in the chat with its path."}`;
   const out = answerDir(m, String(msg.out ?? "").trim(), name);
   if (!out) return `Not run: out is a folder inside of ${roots(m).join(" or ")}.`;
   if ([...jobs.values()].filter((j) => j.tab === id && !j.over).length >= MOST) return `Not run: ${MOST} jobs of this tab are at work already. Wait for one of them.`;
-  const nr = ++last, j: Job = { tab: id, tool: name, from: Date.now(), answer: Promise.resolve("") };
-  j.answer = runTool({ tool: name, files, set, sheets: [path.join(projectDirs(m)[0] || homeOf(m), SHEET)], ...out, lang: uiLang() }).then(
+  const nr = ++last, j: Job = { tab: id, by: m.id, tool: name, from: Date.now(), answer: Promise.resolve(""), off: new AbortController() };
+  j.answer = runTool({ tool: name, files, set, sheets: [path.join(projectDirs(m)[0] || homeOf(m), SHEET)], ...out, lang: uiLang(), stop: j.off.signal }).then(
     (r) => { const all = [...r.files, ...r.images], beside = all.length > 0 && !out.report; return `${r.text}\n\n${all.length ? `Files in ${out.out}: ${[...all, ...(beside ? ["report.json"] : [])].join(", ")}. ` : ""}${beside ? "" : `All of it exactly: ${path.join(out.report ?? out.out, "report.json")}. `}${r.seconds} s.`; },
-    (e) => `Not done. ${e instanceof Error ? e.message : e}`).finally(() => { j.over = true; });
+    (e) => `Not done. ${e instanceof Error ? e.message : e}`).finally(() => { j.over = true; setTimeout(() => jobs.delete(nr), KEPT_MS).unref?.(); });
   jobs.set(nr, j);
   return waited(nr, j);
 }

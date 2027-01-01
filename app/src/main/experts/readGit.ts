@@ -25,7 +25,7 @@ export function gitRefuses([cmd = "", ...args]: string[]): string {
     if (long ? !FINE.includes(long) && NOT.some((n) => n.startsWith(long)) : /^-[^-]/.test(a) && notShort(cmd, a)) return `The option ${a} is not open to you: it writes, starts a program or reads a file from anywhere.`;
   }
   // with a path outside of the repository "git diff" compares any two files of the computer
-  const far = cmd === "diff" && args.find((a, i) => (!a.startsWith("-") || (end >= 0 && i > end)) && (path.isAbsolute(a) || a.split(/[\\/]/).includes("..")));
+  const far = cmd === "diff" && args.find((a, i) => (!a.startsWith("-") || (end >= 0 && i > end)) && (path.isAbsolute(a) || /^[a-z]:/i.test(a) || a.split(/[\\/]/).includes("..")));
   return far ? `${far}: paths are relative to the root of the repository and stay within it.` : "";
 }
 

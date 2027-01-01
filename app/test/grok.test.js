@@ -49,10 +49,13 @@ test("its models: its maker's own, with the efforts each has; its plan: the week
 
 test("the person's own model comes back after a launch that named another; any other change of theirs stays", () => {
   const was = "[cli]\nchannel = \"unified\"\n", named = `${was}\n[models]\ndefault = "grok-4.6"\ndefault_reasoning_effort = "low"\n`;
-  assert.equal(program.ownModelBack(was, named), was);
-  assert.equal(program.ownModelBack(named, named.replace("4.6", "4.7")), named);
-  assert.equal(program.ownModelBack(was, was), undefined);
-  assert.equal(program.ownModelBack(was, `${named}\n[ui]\ntheme = "day"\n`), undefined);
+  const back = (then, now) => program.ownModelBack(program.ownModelOf(then), now);
+  assert.equal(back(was, named), was);
+  assert.equal(back(named, named.replace("4.6", "4.7")), named);
+  assert.equal(back(named, was), named);
+  assert.equal(back(was, was), undefined);
+  assert.equal(back(was, `${named}\n[ui]\ntheme = "day"\n`), undefined);
+  assert.equal(JSON.stringify(program.ownModelOf(`${was}key = "secret"\n`)).includes("secret"), false);
 });
 
 test("Focus's tools stand in the settings of its folder beside what is there; its hooks are the same for every one of them", () => {
@@ -96,18 +99,22 @@ test("a turn of it: begins, does, asks, is answered, ends; what a helper of its 
   assert.equal(st().state, "busy");
   await hook("notify", { notificationType: "permission_prompt" });
   assert.equal(st().state, "wait");
+  takeGrokScreen(m, { asks: false }); // its question is not drawn yet
+  assert.equal(st().state, "wait");
   takeGrokScreen(m, { asks: true, ctx: 12, model: "Grok 4.7", effort: "high" });
   assert.deepEqual([st().state, st().ctx, st().model.id, st().model.effort], ["wait", 12, "grok-4.7", "high"]);
+  await hook("post", { toolName: "read_file", toolUseId: "4" }); // another call of the same step is over
+  assert.equal(st().state, "wait");
   takeGrokScreen(m, { asks: false });
   assert.equal(st().state, "busy"); // answered; its tool runs on
   await hook("substart", { subagentId: "kid", subagentType: "general-purpose" });
   await hook("prompt", { sessionId: "kid", subagentType: "general-purpose" });
   await hook("pre", { sessionId: "kid", subagentType: "general-purpose", toolName: "focus__open_branch", toolUseId: "k1" });
-  assert.deepEqual([m.session, helpersOf(m), st().doing.what, [...m.subCalls]], ["s1", 1, "Generate image", ["focus__open_branch"]]);
+  assert.deepEqual([m.session, helpersOf(m), st().doing.what, [...m.ownCalls.values()]], ["s1", 1, "Generate image", [{ name: "focus__open_branch", child: "kid" }]]);
   await hook("stop", { sessionId: "kid", subagentType: "general-purpose", lastAssistantMessage: "x" });
   assert.equal(st().state, "busy");
   await hook("substop", { sessionId: "kid", subagentId: "kid" });
-  assert.equal(helpersOf(m), 0);
+  assert.deepEqual([helpersOf(m), m.ownCalls.size], [0, 0]); // (it was cut in the middle of the call)
   await hook("stop", { reason: "end_turn", lastAssistantMessage: "done" });
   assert.deepEqual([st().state, isBusy(m)], ["done", false]);
   await hook("notify", { notificationType: "permission_prompt" }); // of a turn that is over

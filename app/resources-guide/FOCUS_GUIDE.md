@@ -1044,7 +1044,7 @@ answer. They change nothing.
 
 - **The Tech Review** (`tech-review`) comes with Focus, for technical decisions: the strongest Claude, ChatGPT and Gemini. Each thinks alone first and does not see the others; then Focus gives each the words of the others and they answer them, one round, or two while they do not all agree; the first
   one writes the answer: the decision, why, what breaks, the first step, where they did not agree, what nobody checked. An expert may also be a single AI: it answers at once.
-- **What they may do**: read the tab's folder, the project it works in and the folders of the files named in the question, and the web. `ask_expert` answers with these folders: what matters elsewhere has to be named in `files`. Claude, Gemini and Grok are held within them; ChatGPT is told of them
+- **What they may do**: read the tab's folder, the project it works in and the folders of the files named in the question, and the web. `ask_expert` answers with these folders: what matters elsewhere has to be named in `files`. A whole disk, the user's whole folder and the folders in which programs keep sign-ins (`.ssh`, `AppData`) are not opened. Claude, Gemini and Grok are held within them; ChatGPT is told of them
   but not held there, only writing is closed to it: it could read other files of the computer. They have no terminal, no tools of Focus, none of the user's MCP servers and nothing to write with; nobody is ever asked for a permission,
   what is not allowed is refused at once. Their programs run out of sight and end after each turn.
 - **git, to look only**: they look into the repositories of the folders open to them by themselves (log, show, diff, blame, grep, status and the like, the whole history). Focus runs the command; whatever writes, fetches or starts another program is refused.
@@ -1200,7 +1200,7 @@ Workflow (see "Workflow"):
 Precise tools (see "Precise tools"), for the AIs of the chat and the participants of a workflow alike:
 - `tool_help(name?)` — which there are; with a name: when to take it, which files it wants, every check and number that can be set.
 - `tool_run(name, files, set?, out?)` — run one: faults, what somebody has to look at, what could not be checked, or clean. What takes longer than 45 seconds answers with the
-  number of its job; `tool_run(job)` waits for it.
+  number of its job; `tool_run(job)` waits for it. Files are taken from the tab's folder, the project, what an AI of the chat drew, and what the user named in the chat with its path; anything else the AI copies into the tab first.
 
 Microskills (see "Microskills"), for the AIs of the chat:
 - `microskill_help(name?)` — which there are, a line each, those for the one who leads first; with a name: its text.

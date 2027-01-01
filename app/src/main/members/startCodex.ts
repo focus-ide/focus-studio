@@ -38,7 +38,7 @@ export function startCodex(m: Member, keep: boolean) {
     ...(resume ? ["resume"] : []),
     "--no-alt-screen", "-C", home, ...codexMode(m.sub), ...(tabTrusted(tab.home) ? trustForCodex(home) : []),
     // where its sandbox lets it write besides the tab's folder (--add-dir would not let it start in a read-only folder)
-    "-c", `sandbox_workspace_write.writable_roots=[${[...new Set([...codexOwnRoots(m.sub), ...workDirs(m)])].map(toml).join(",")}]`,
+    "-c", `sandbox_workspace_write.writable_roots=[${[...new Set([...codexOwnRoots(m.sub), ...workDirs(m, true)])].map(toml).join(",")}]`,
     // a participant of a workflow that the person allowed the internet
     ...(m.worker?.allow.includes("web") ? ["--search", "-c", "sandbox_workspace_write.network_access=true"] : []),
     ...(pick.model ? ["-m", pick.model] : []), ...(pick.effort ? ["-c", `model_reasoning_effort=${toml(pick.effort)}`] : []),

@@ -43,6 +43,9 @@ class Blender {
    *  break the signature of the program on a Mac.) Until it says it is up; what it says goes line by line to whoever waits. */
   private async up() {
     if (this.p) return;
+    try { await this.start(); } catch (e) { this.end(); throw e; } // (one that hangs at its start, or never was: the next job gets another)
+  }
+  private async start() {
     const from = Date.now(), p = spawn(this.exe, ["-b", "--factory-startup", "--python", path.join(this.lib, "blender.py")], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, PYTHONUTF8: "1", PYTHONDONTWRITEBYTECODE: "1" } });
     this.p = p;
     const hear = (d: Buffer) => {
@@ -58,7 +61,7 @@ class Blender {
     p.stdout!.on("data", hear);
     p.stderr!.on("data", (d: Buffer) => { this.said = (this.said + d.toString("utf8")).slice(-200_000); });
     p.on("error", (e) => this.gone?.(e));
-    p.on("exit", (code) => { this.p = undefined; this.left(this); this.gone?.(new Error(`${ENDED} (${code}).\n${this.tail()}`)); });
+    p.on("exit", (code) => { if (this.p && this.p !== p) return; this.p = undefined; this.left(this); this.gone?.(new Error(`${ENDED} (${code}).\n${this.tail()}`)); });
     p.stdin!.on("error", () => undefined); // (it is gone: exit tells)
     await new Promise<void>((ok, no) => {
       const late = setTimeout(() => no(new Error(`Blender did not come up in ${UP_MS / 1000} seconds.\n${this.tail()}`)), UP_MS);
@@ -95,7 +98,7 @@ class Blender {
       if (this.jobs >= JOBS) this.end(); else { this.timer = setTimeout(() => { log("tools: Blender has had nothing to do, it is closed"); this.end(); }, IDLE_MS); this.timer.unref?.(); }
     }
   }
-  end() { clearTimeout(this.timer); const p = this.p; if (p?.pid) killAll(p.pid, () => undefined); this.p = undefined; this.left(this); }
+  end() { clearTimeout(this.timer); const p = this.p; if (p?.pid) killAll(p.pid, () => undefined); this.p = undefined; this.left(this); const gone = this.gone; this.gone = undefined; gone?.(new Error("Blender was closed.")); }
 }
 
 const all = new Set<Blender>(), waiting = new Line();

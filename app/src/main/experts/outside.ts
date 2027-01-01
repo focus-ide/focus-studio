@@ -7,7 +7,7 @@ import * as fs from "fs";
 import type { IncomingMessage, ServerResponse } from "http";
 import * as path from "path";
 import { isWin } from "../core/env";
-import { isWide, realPath } from "../core/folders";
+import { isPrivate, isWide, realPath } from "../core/folders";
 import { log } from "../core/log";
 import { loadSettings, saveSettings } from "../core/settings";
 import { tr } from "../core/strings";
@@ -55,6 +55,7 @@ export function switchOutside(on: boolean) {
   if (on === isOpen()) return;
   saveSettings({ outsideExperts: on });
   tellCommand();
+  if (!on) for (const a of outsideAtWork()) stopConsult(OUTSIDE, a.no, tr("expertWhy.byUser")); // (nobody could fetch what comes of it)
   log(`experts: the access from outside is ${on ? "on" : "off"}`);
 }
 
@@ -91,6 +92,7 @@ async function ask(m: Outsider, id: string, msg: any): Promise<Reply> {
   for (const d of m.dirs) {
     if (!path.isAbsolute(d) || !fs.existsSync(d) || !fs.statSync(d).isDirectory()) return no(`Not asked: there is no such folder: ${d}.`);
     if (isWide(d) || isWide(realPath(d))) return no(`Not asked: ${d} would open the whole disk or the user's whole folder to them. Name the folder the matter is about.`);
+    if (isPrivate(d)) return no(`Not asked: ${d} lies where programs keep sign-ins and keys. Copy what matters into a folder of its own and name that.`);
   }
   const files = questionFiles(question, texts(msg.files), minutes, m.dirs, "Give its full path.", "Copy it into a folder of its own and name it there.");
   if (typeof files === "string") return no(files);
@@ -140,4 +142,4 @@ export function outsideRequest(req: IncomingMessage, res: ServerResponse) {
   });
 }
 /** Those at work for an AI outside: an update would cut them off. */
-export const outsideAtWork = () => consultsOf(OUTSIDE).flatMap((c) => c.asks.filter((a) => a.state === "queued" || a.state === "thinking").map((a) => ({ kind: a.seats[0]?.kind ?? ("claude" as const), name: c.expert.name, tab: c.by.name })));
+export const outsideAtWork = () => consultsOf(OUTSIDE).flatMap((c) => c.asks.filter((a) => a.state === "queued" || a.state === "thinking").map((a) => ({ kind: a.seats[0]?.kind ?? ("claude" as const), name: c.expert.name, tab: c.by.name, no: a.no })));

@@ -216,7 +216,8 @@ const likeOf = (b: Book, s: Kept, a: Ask): Like => { const m = s.like || !b.host
 const isDir = (f: string) => { try { return fs.statSync(f).isDirectory(); } catch { return false; } };
 
 async function consult(b: Book, set: Kept, ask: Ask) {
-  const r: Run = { ask, turns: new Set() }, asker = () => likeOf(b, set, ask), from = Date.now(), name = `experts [${b.host.id}] #${ask.no}`;
+  const r: Run = { ask, turns: new Set() }, asker = () => likeOf(b, set, ask), name = `experts [${b.host.id}] #${ask.no}`;
+  let from = Date.now();
   runs.set(b.host.id, r);
   Object.assign(ask, { state: "thinking", startedAt: from });
   log(`${name}: ${set.expert.id} begins, asked by ${set.by.id}`);
@@ -226,6 +227,7 @@ async function consult(b: Book, set: Kept, ask: Ask) {
   try {
     const c = card(set.expert.id), seats = await seatsNow(c, asker());
     if (r.over) return;
+    from = Date.now(); // (who can come was asked of the programs themselves: that is not their time to think)
     ask.seats = seats.map((s) => ({ kind: s.kind, name: s.name, state: s.missing ? "out" : "waits", ...(s.missing ? { why: s.missing } : {}) }));
     for (;;) {
       const left = from + time.all - Date.now(), talkTill = left - time.answer, n = next(ask, !time.talk || talkTill < time.turn / 3); // (a round there is hardly time for would only make them drop out)

@@ -20,7 +20,7 @@ import { ensureSessionIn } from "./claudeSessions";
 import { conversationOf, quietExit, stopMember, toMember } from "./memberLifecycle";
 import { isBusy, screenMoved, setMemberState, showMember, since } from "./memberState";
 import { claudeVersionNow, noteProgram } from "./programs";
-import { cannotStart, cliEnv, startPick } from "./startCommon";
+import { cannotStart, cliEnv, frozenOf, startPick } from "./startCommon";
 import { flushLater } from "./terminalInput";
 import { trustForClaude } from "./trust";
 
@@ -33,7 +33,7 @@ export const ruleDir = (d: string) => `/${path.resolve(d).replace(/^([A-Za-z]):/
  *  wherever the tab's tools look. */
 function writeClaudeConfig(m: Member): { mcp: string; settings: string } {
   m.tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "focus-"));
-  const mcp = path.join(m.tmpDir, "mcp.json");
+  const mcp = path.join(m.tmpDir, "mcp.json"), frozen = frozenOf(m);
   fs.writeFileSync(mcp, JSON.stringify({
     mcpServers: { focus: { type: "http", url: `http://127.0.0.1:${statusPort}/mcp`, headers: { "X-Focus-Tab": m.tab.id, "X-Focus-Agent": m.id } } },
   }, null, 2));
@@ -60,7 +60,7 @@ function writeClaudeConfig(m: Member): { mcp: string; settings: string } {
     permissions: { allow: [...(m.worker?.allow ?? []).flatMap((x) => (x === "web" ? ["WebSearch", "WebFetch"] : [`Bash(${x})`, `Bash(${x}:*)`, `PowerShell(${x})`, `PowerShell(${x}:*)`])),
       ...[guideDir(), builtinPluginsDir()].map((d) => `Read(${ruleDir(d)}/**)`), ...["Read", "Edit"].map((x) => `${x}(${ruleDir(m.worker?.home ?? m.worker?.dir ?? ownRoot())}/**)`)],
       // the run's copy of what the scheme brings along stays as the person agreed to it
-      ...(m.worker && !m.worker.home ? { deny: [`Edit(${ruleDir(path.join(m.worker.dir, "folder"))}/**)`] } : {}) },
+      ...(frozen ? { deny: [`Edit(${ruleDir(frozen)}/**)`] } : {}) },
     // Context and limits come from the status line JSON; Claude's own line stays empty.
     statusLine: { type: "command", command: `curl -s -m 5 -X POST --data-binary @- "http://127.0.0.1:${statusPort}/line?tab=${m.tab.id}&m=${m.id}"`, refreshInterval: 30 },
     // The voice buttons hold Claude's push-to-talk key (space) for the person.

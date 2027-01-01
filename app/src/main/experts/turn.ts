@@ -8,7 +8,7 @@ import * as os from "os";
 import * as path from "path";
 import type { MemberKind } from "../../tabTypes";
 import { isWin } from "../core/env";
-import { inFolder } from "../core/folders";
+import { inFolder, realPath } from "../core/folders";
 import { log } from "../core/log";
 import { commonBinDirs, findExecutable, killAll } from "../core/processes";
 import { tr } from "../core/strings";
@@ -103,12 +103,23 @@ export function expertHook(body: string, turn: string): string {
   const call = args as { ServerName?: string; ToolName?: string } | undefined;
   if (name === `mcp_${GEMINI_GIT.server}_${GEMINI_GIT.tool}` || (name === "call_mcp_tool" && call?.ServerName === GEMINI_GIT.server && call.ToolName === GEMINI_GIT.tool)) return "{}"; // (it looks at the folders itself)
   if (!GEMINI_TOOLS.test(String(name))) return deny(ONLY_READS);
-  return within(pathsIn(args), turn);
+  return reads(String(name), args, turn);
 }
 const ONLY_READS = "You advise here: you may read files, git with its tool, and the web, nothing else. Nobody can be asked. Go on without it.";
 function within(paths: string[], turn: string): string {
-  const dirs = turns.get(turn)?.reads ?? [], far = paths.find((p) => !dirs.some((d) => inFolder(d, p)));
+  const dirs = turns.get(turn)?.reads ?? [], far = paths.find((p) => !dirs.some((d) => inFolder(realPath(d), realPath(p)))); // (a link in a folder that is open may lead out of it)
   return far ? deny(`${far} is outside of what you may read here: ${dirs.join(", ")}. Go on without it; if it matters, say in your answer that you have not seen it.`) : "{}";
+}
+const texts = (input: unknown) => Object.entries(input && typeof input === "object" ? input : {}).filter((x): x is [string, string] => typeof x[1] === "string");
+const isPath = (k: string) => /(file|path|directory|dir|folder)$/i.test(k);
+/** What a field named so holds is a path, from the folder it stands in when it is not a full one. */
+const namedIn = (input: unknown) => texts(input).filter(([k]) => isPath(k)).map(([, v]) => (/^file:/i.test(v) ? v : path.resolve(room(), v.replace(/^~(?=[\\/]|$)/, () => os.homedir()))));
+/** A pattern of names that leaves its folder. */
+const leaves = (input: unknown) => texts(input).some(([k, v]) => !isPath(k) && /pattern|glob|include|filter/i.test(k) && /(^|[\\/])\.\.([\\/]|$)/.test(v));
+/** Whether a tool that reads stays within the folders; what it looks for in the files is no path. */
+function reads(name: string, input: unknown, turn: string): string {
+  const own = /grep/.test(name) ? Object.fromEntries(Object.entries(input && typeof input === "object" ? input : {}).filter(([k]) => !/^(pattern|regex|query)$/i.test(k))) : input;
+  return leaves(own) ? deny(ONLY_READS) : within([...namedIn(own), ...pathsIn(own)], turn);
 }
 /** What an adviser on Grok may use: its tools that read, those that look up others, git of Focus. */
 const GROK_TOOLS = /^(read_file|list_dir|glob|grep|web_search|web_fetch|search_tool|use_tool|GetDynamicTools)$/;
@@ -118,10 +129,7 @@ function grokAnswer(name: string, input: unknown, turn: string): string {
   if (name === "focus__git" || (name === "use_tool" && inner === "focus__git")) return "{}";
   if (!GROK_TOOLS.test(name) || name === "use_tool") return deny(ONLY_READS);
   if (!/^(read_file|list_dir|glob|grep)$/.test(name)) return "{}";
-  const all = Object.entries(input && typeof input === "object" ? input : {}).filter((x): x is [string, string] => typeof x[1] === "string");
-  if (name !== "grep" && all.some(([k, v]) => /pattern/i.test(k) && /(^|[\\/])\.\.([\\/]|$)/.test(v))) return deny(ONLY_READS); // (a pattern that leaves its folder)
-  const named = all.filter(([k]) => /(file|path|directory|dir|folder)$/i.test(k)).map(([, v]) => (/^file:/i.test(v) ? v : path.resolve(room(), v.replace(/^~(?=[\\/]|$)/, () => os.homedir()))));
-  return within([...named, ...(name === "grep" ? [] : pathsIn(input))], turn);
+  return reads(name, input, turn);
 }
 /** Gemini (the Antigravity CLI). Its settings for this launch take the place of the user's: their modes and their lists of what is allowed and asked about do not count; deny goes before everything else. */
 function gemini(t: Turn, tmp: string, no: string): Launch {

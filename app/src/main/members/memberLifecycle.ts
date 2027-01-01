@@ -36,7 +36,7 @@ export function stopMember(m: Member): number[] {
   clearInterval(m.poll); clearInterval(m.again); clearTimeout(m.upTimer); clearTimeout(m.flushTimer);
   const p = m.pty, pid = p?.pid;
   if (p) quietExit.add(p);
-  Object.assign(m, { again: undefined, pty: undefined, up: false, busy: false, blocked: false, ask: undefined, update: undefined, subagents: undefined, helperRuns: undefined, subCalls: undefined, kids: undefined,
+  Object.assign(m, { again: undefined, pty: undefined, up: false, busy: false, blocked: false, ask: undefined, update: undefined, subagents: undefined, helperRuns: undefined, subCalls: undefined, ownCalls: undefined, onScreen: undefined, kids: undefined,
     subEnd: undefined, stopAt: undefined, limitAt: undefined, wentOnAt: undefined, queued: undefined, spinnerAt: undefined, sentAt: undefined, sentCmd: undefined, byHand: undefined, transcript: undefined, team: undefined, toolsAt: undefined, linking: undefined, output: "" });
   setMemberState(m, "");
   try { p?.kill(); } catch { /* gone */ }

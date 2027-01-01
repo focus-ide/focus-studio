@@ -57,8 +57,10 @@ class Looked {
     net.onErrorOccurred((d) => { if (d.error !== "net::ERR_ABORTED") this.tell("request", `${d.error} ${d.url}`, undefined, d.resourceType); });
     net.onCompleted((d) => this.tell("request", `${d.statusCode} ${d.url}`, undefined, d.resourceType));
   }
-  static async open(o: Look): Promise<Looked> {
+  /** opened: it is there, though its page is still on the way. */
+  static async open(o: Look, opened: (me: Looked) => void): Promise<Looked> {
     const me = new Looked(o), d = me.win.webContents.debugger;
+    opened(me);
     if (o.offline) {
       const u = me.only ? new URL(me.only) : undefined, at = u && `${u.hostname}:${u.port || (u.protocol === "https:" ? 443 : 80)}`;
       await me.win.webContents.session.setProxy({ mode: "fixed_servers", proxyRules: NOWHERE, proxyBypassRules: ["<-loopback>", ...(u ? [`${u.protocol}//${at}`, `${u.protocol.replace("http", "ws")}//${at}`] : [])].join(";") });
@@ -102,11 +104,11 @@ export async function inPage(m: Order, stop: AbortSignal, clock: Clock): Promise
   closed();
   const glb = glbMaker(m, stop, clock);
   const w = new BrowserWindow({ show: false, width: 1280, height: 800, frame: false, skipTaskbar: true, focusable: false, webPreferences: { ...SAFE, offscreen: true, partition: PART, preload: PRELOAD } }), c: WebContents = w.webContents, open = new Map<number, Looked>();
-  let n = 0, said = "";
+  let n = 0, said = "", ended = false;
   /** An address of the web comes from the one who calls, never from what a tool has read. */
   const named = (url: unknown) => { if (WEB.test(String(url).trim()) && !wordsIn(m.settings.set).some((x) => originOf(x) === originOf(url))) throw new Error(`${url}: only an address named in the settings of the call is opened`); };
   c.setAudioMuted(true);
-  const over = () => { for (const x of open.values()) x.close(); if (!w.isDestroyed()) w.destroy(); glb.end(); };
+  const over = () => { ended = true; for (const x of open.values()) x.close(); if (!w.isDestroyed()) w.destroy(); glb.end(); };
   try {
     return await new Promise((ok, no) => {
       stop.addEventListener("abort", () => no(new Error("stopped")), { once: true });
@@ -122,7 +124,8 @@ export async function inPage(m: Order, stop: AbortSignal, clock: Clock): Promise
       c.ipc.handle("glb", (_e, p: string) => glb.of(String(p)));
       c.ipc.handle("open", async (_e, o: Look) => {
         named(o.url);
-        const x = await Looked.open(o); open.set(++n, x); return n;
+        const id = ++n, off = () => { open.get(id)?.close(); open.delete(id); };
+        try { await Looked.open(o, (x) => { open.set(id, x); if (ended) { off(); throw new Error("stopped"); } }); return id; } catch (e) { off(); throw e; }
       });
       c.ipc.handle("on", async (_e, id: number, op: string, ...a: unknown[]) => {
         const x = open.get(id);

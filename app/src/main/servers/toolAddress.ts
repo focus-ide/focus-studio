@@ -104,9 +104,9 @@ async function proxyMcp(req: http.IncomingMessage, res: http.ServerResponse) {
   // Gemini names the conversation of the call and the one it was begun in: a helper's differ
   const conv = (k: string) => new RegExp(`"antigravity\\.google/${k}"\\s*:\\s*"([^"]+)"`).exec(meta)?.[1];
   // Grok says nothing of it: its hook for that very call has come just before
-  const named = m?.kind === "grok" && calls?.size && /"method"\s*:\s*"tools\/call"/.test(head) ? `focus__${/"name"\s*:\s*"(\w+)"/.exec(head)?.[1]}` : undefined;
+  const named = m?.kind === "grok" && m.ownCalls?.size && /"method"\s*:\s*"tools\/call"/.test(head) ? `focus__${/"name"\s*:\s*"(\w+)"/.exec(head)?.[1]}` : undefined;
   const moves = /"name"\s*:\s*"(open_branch|use_project|jump_here|review_branch)"/.test(head);
-  const helper = m?.kind === "gemini" ? conv("root_conversation_id") !== conv("conversation_id") : m?.kind === "codex" ? moves && (await helperMoves(m)) : named ? calls!.has(named) : !!call && calls!.has(call);
+  const helper = m?.kind === "gemini" ? conv("root_conversation_id") !== conv("conversation_id") : m?.kind === "codex" ? moves && (await helperMoves(m)) : named ? !![...m!.ownCalls!.values()].reverse().find((x) => x.name === named)?.child : !!call && calls!.has(call);
   if (moves) { tab.byHelper ??= new Set(); if (helper) tab.byHelper.add(agent); else tab.byHelper.delete(agent); }
   delete req.headers["x-focus-worker"];
   // x-focus-home: the tab's own folder - canvas_draw takes the window's picture only from there; x-focus-chat: where the server asks for

@@ -18,7 +18,7 @@ import { grokState } from "./grokState";
 import { conversationOf, quietExit, stopMember, toMember } from "./memberLifecycle";
 import { screenMoved, showMember } from "./memberState";
 import { noteProgram } from "./programs";
-import { cannotStart, cliEnv, startPick, workDirs } from "./startCommon";
+import { cannotStart, cliEnv, frozenOf, GUARDED, startPick, workDirs } from "./startCommon";
 import { flush } from "./terminalInput";
 
 /** Its events by Focus's word for each, and so long an answer may take (sec): a command waits while a branch is being switched. */
@@ -60,6 +60,8 @@ function allowed(m: Member): string[] {
   return ["MCPTool(focus__*)", ...[guideDir(), builtinPluginsDir()].map((d) => `Read(${grokDir(d)})`), ...workDirs(m).flatMap((d) => [`Read(${grokDir(d)})`, `Edit(${grokDir(d)})`]),
     ...(m.worker?.allow ?? []).flatMap((x) => (x === "web" ? ["WebSearch", "WebFetch"] : [`Bash(${x})`, `Bash(${x} *)`]))].flatMap((r) => ["--allow", r]);
 }
+/** What its tools never write, whatever is let: the folders that tell programs what to start (a command in its terminal may, there it asks), and what a run keeps as it was. */
+const barred = (m: Member): string[] => { const frozen = frozenOf(m); return [...GUARDED.map((g) => `**/${g}/**`), ...(frozen ? [grokDir(frozen)] : [])].flatMap((d) => ["--deny", `Edit(${d})`]); };
 
 /** It has said nothing of a conversation by then: it stands before a question of its own (the sign-in, the first run, the trust in a folder). */
 const START_MS = 25_000;
@@ -75,7 +77,7 @@ export function startGrok(m: Member, keep: boolean) {
   grokTools(home, "http://127.0.0.1:${FOCUS_PORT}/mcp", { "X-Focus-Tab": "${FOCUS_TAB}", "X-Focus-Agent": "${FOCUS_AGENT}" });
   const args = [
     "--plugin-dir", grokPlugin("hooks", EVENTS, (e) => `hook?tab=\${FOCUS_TAB}&m=\${FOCUS_AGENT}&e=${e}`),
-    "--rules", rulesFor(m, goesOn), "--no-plan", ...(tabTrusted(tab.home) ? ["--trust"] : []), ...allowed(m),
+    "--rules", rulesFor(m, goesOn), "--no-plan", ...(tabTrusted(tab.home) ? ["--trust"] : []), ...allowed(m), ...barred(m),
     // what a participant learns belongs to its run
     ...(m.worker ? ["--no-memory"] : []),
     ...(other && pick.model ? ["--model", pick.model] : []), ...(other && pick.effort ? ["--effort", pick.effort] : []),
@@ -95,7 +97,7 @@ export function startGrok(m: Member, keep: boolean) {
   });
   const pty = require("@lydell/node-pty") as typeof import("@lydell/node-pty");
   log(`grok [${tab.id}:${m.id}]: ${exe} ${resume ? `resume ${resume}` : "new"}`);
-  const back = other ? keepOwnModel() : undefined;
+  if (other) keepOwnModel();
   let p: IPty;
   try { p = pty.spawn(exe, args, { name: "xterm-256color", cols: m.cols, rows: m.rows, cwd: home, env }); }
   catch (e) { cannotStart(m, String(e instanceof Error ? e.message : e)); return; }
@@ -103,7 +105,6 @@ export function startGrok(m: Member, keep: boolean) {
   noteProgram(m, exe);
   showMember(m);
   askUsage();
-  if (back) setTimeout(back, 20_000); // (kept at its start)
   // The sign-in, xAI's terms and the trust in a folder are the person's to answer: Focus never does.
   m.upTimer = setTimeout(() => {
     if (m.pty !== p || m.up || m.eventAt) return;

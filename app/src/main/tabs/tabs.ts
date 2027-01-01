@@ -96,7 +96,9 @@ export interface Member extends MemberInfo {
   inputAt?: number;    // when the person last typed into it
   subagents?: Map<string, number>; // running subagents (SubagentStart..SubagentStop): agent_id -> last event
   subEnd?: number;     // when the last of them stopped
-  subCalls?: Set<string>; // their calls of Focus's tools under way (tool_use_id; Grok: the tool's name)
+  subCalls?: Set<string>; // Claude: their calls of Focus's tools under way (tool_use_id)
+  ownCalls?: Map<string, { name: string; child: string }>; // Grok: calls of Focus's tools under way, its own and its helpers', by their ids, the newest last
+  onScreen?: true;     // Grok: its question stands on its screen
   // Codex, Gemini, Grok
   started: number;
   busy?: boolean;      // a turn is running (its session file, its state)

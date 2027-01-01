@@ -60,11 +60,13 @@ export const CARRIED = "experts";
 export const carriedCard = (folder: string, id: string): Card | undefined => { const dir = path.join(folder, CARRIED, id); return isId(id) && isDir(dir) ? cardAt(id, dir, true) : undefined; };
 /** It becomes one of the user's own. What they have by the same names stays as it is. "" or why not. */
 export function takeOver(folder: string, id: string): string {
-  if (expertIds().includes(id)) return tr("expertWhy.taken", { id });
+  if (expertIds().includes(id) || (isId(id) && fs.existsSync(path.join(ownRoot(), id)))) return tr("expertWhy.taken", { id });
   const to = path.join(ownRoot(), id), made: string[] = [];
   try {
     const c = carriedCard(folder, id);
     if (!c) return tr("expertWhy.none", { id });
+    const spoilt = c.microskills.find((x) => !known(x) && fs.existsSync(path.join(ownMicroskills(), x)));
+    if (spoilt) return tr("expertWhy.spoilt", { id: spoilt });
     const copy = (from: string, dir: string, files: string[]) => { made.push(dir); for (const f of files) { const at = path.join(dir, f); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, fs.readFileSync(path.join(from, f))); } };
     for (const x of c.microskills) if (!known(x)) { const from = path.join(c.dir, INSIDE, x); copy(from, path.join(ownMicroskills(), x), filesIn(from)); }
     copy(c.dir, to, ["EXPERT.md", "texts.json", "expert.json"].filter((f) => fs.existsSync(path.join(c.dir, f))));

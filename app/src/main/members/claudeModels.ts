@@ -4,7 +4,7 @@ import { ipcMain } from "electron";
 import { spawn } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
-import { commonBinDirs, findExecutable } from "../core/processes";
+import { commonBinDirs, findExecutable, launched } from "../core/processes";
 import { log } from "../core/log";
 import type { CodexModel } from "./codexProgram";
 import { cliEnv } from "./startCommon";
@@ -30,9 +30,9 @@ function ask(exe: string, sub?: string): Promise<CodexModel[]> {
   return new Promise((resolve) => {
     let out = "", err = "", done = false;
     // none of the person's hooks and tools is needed for the question; nothing of it is kept
-    const p = spawn(exe, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
-      "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--settings", '{"disableAllHooks":true,"remoteControlAtStartup":false}'],
-    { cwd: os.tmpdir(), env: cliEnv({ kind: "claude", sub }), windowsHide: true, stdio: "pipe" });
+    const how = launched(exe, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+      "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--settings", '{"disableAllHooks":true,"remoteControlAtStartup":false}']);
+    const p = spawn(how.file, how.args, { windowsVerbatimArguments: how.windowsVerbatimArguments, cwd: os.tmpdir(), env: cliEnv({ kind: "claude", sub }), windowsHide: true, stdio: "pipe" });
     const end = (list: CodexModel[], why = "") => {
       if (done) return;
       done = true;
@@ -69,7 +69,7 @@ export function claudeModels(sub?: string): Promise<CodexModel[]> {
   try { stamp += fs.statSync(exe).mtimeMs; } catch { /* asked by its name */ }
   const key = sub ?? "", was = asked.get(key);
   if (was?.exe === stamp && Date.now() - was.at < FRESH) return was.list;
-  const list = ask(exe, sub).then(async (l) => {
+  const list = ask(exe, sub).catch((e): CodexModel[] => { log(`claude models: ${e}`); return []; }).then(async (l) => {
     if (l.length) return l;
     // no answer now: what it said before; asked again next time
     if (asked.get(key)?.list === list) { if (was) asked.set(key, was); else asked.delete(key); }
