@@ -18,3 +18,16 @@ test("a version not known yet: the hook runs curl", () => {
     assert.match(h.command, new RegExp(`/hook\\?tab=t1&m=m1&e=${e}"$`));
   }
 });
+
+test("a Claude whose word of its start was lost is awake once its status line comes; one that is awake is left as it is", async () => {
+  const { takeStatusLine } = main("members/claudeStatusLine"), { claudeHook } = main("members/claudeHooks");
+  const [john, mary] = addTab("t2", [["m1", "claude", "John"], ["m2", "claude", "Mary"]]).members;
+  for (const m of [john, mary]) Object.assign(m, { pty: { pid: 0, write() {}, kill() {} }, up: false, state: "" });
+  takeStatusLine(john, JSON.stringify({ session_id: "s-john" }));
+  takeStatusLine(mary, JSON.stringify({ session_id: "s-old" }));
+  assert.equal(john.up, false); // its own word may still come
+  await claudeHook(mary, "start", JSON.stringify({ session_id: "s-mary" }));
+  await claudeHook(mary, "prompt", "{}");
+  await new Promise((r) => setTimeout(r, 5200));
+  assert.deepEqual([john.up, john.session, mary.up, mary.session, mary.state], [true, "s-john", true, "s-mary", "busy"]);
+});

@@ -46,7 +46,7 @@ function writeClaudeConfig(m: Member): { mcp: string; settings: string } {
       PostToolUse: [{ matcher: "*", hooks: hook("post", 10) }],
       PostToolUseFailure: [{ matcher: "*", hooks: hook("fail") }],
       // Its conversation's id: the tab resumes it at its next opening.
-      SessionStart: [{ hooks: hook("start") }],
+      SessionStart: [{ hooks: hook("start", 20) }],
       UserPromptSubmit: [{ hooks: hook("prompt") }],
       Stop: [{ hooks: hook("stop") }],
       // the other ways a turn ends (an older Claude does not know these events)

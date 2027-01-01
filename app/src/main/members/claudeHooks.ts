@@ -30,6 +30,26 @@ function cutQueued(m: Member) {
   }, 3500);
 }
 
+/** Its program has begun a conversation and takes what is typed. */
+function awake(m: Member, session: unknown) {
+  m.up = true;
+  setMemberState(m, "");
+  if (typeof session === "string" && session && session !== m.session) { m.session = session; saveMembers(m.tab); }
+}
+const LATE_MS = 5000;
+/** Its status line is drawn, so it is awake. The word of its start goes through a program of its own and may be lost on a computer that is out of breath: without it nothing would ever be typed
+ *  into this Claude. It gets a moment to come first. */
+export function seenAwake(m: Member, session: unknown) {
+  const p = m.pty;
+  if (m.up || !p) return;
+  setTimeout(() => {
+    if (m.up || m.pty !== p) return;
+    log(`claude [${m.tab.id}:${m.id}]: the word of its start did not come, its status line tells that it is awake`);
+    awake(m, session);
+    flush(m);
+  }, LATE_MS);
+}
+
 export async function claudeHook(m: Member, e: string, body: string): Promise<string> {
   let j: any = {};
   try { j = JSON.parse(body); } catch { /* no input: the event alone */ }
@@ -85,11 +105,7 @@ export async function claudeHook(m: Member, e: string, body: string): Promise<st
     if (e === "failed") log(`claude [${m.tab.id}:${m.id}]: the turn failed (${String(j?.error ?? "?").slice(0, 60)})`);
   }
   else if (e === "notify") { if (m.state === "busy") setMemberState(m, "wait"); } // after Stop it is only "idle"
-  else if (e === "start") {
-    m.up = true;
-    setMemberState(m, "");
-    if (typeof j?.session_id === "string" && j.session_id && j.session_id !== m.session) { m.session = j.session_id; saveMembers(m.tab); }
-  }
+  else if (e === "start") awake(m, j?.session_id);
   // What waits for it goes in when the turn is over, or once a fresh claude has drawn its input.
   if (e === "stop" || e === "start" || e === "cut") setTimeout(() => flush(m), e === "stop" ? 500 : 2500);
   if (e === "failed") flushLater(m, 20_000); // not at once: what failed now would fail again
