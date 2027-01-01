@@ -238,7 +238,7 @@ test("what was given stays as it was given; the same file, given again by its pa
   await turn();
   fs.writeFileSync(at(101, "model.txt"), body("m")); fs.writeFileSync(at(101, "paint.txt"), body("p"));
   assert.match(await given("t2k", ann(), 101, { parcel: "Note", text: "1", files: [at(101, "model.txt"), at(101, "paint.txt")] }), /^Taken/);
-  assert.throws(() => fs.writeFileSync(at(101, "paint.txt"), "spoilt"), { code: "EPERM" });
+  assert.throws(() => fs.writeFileSync(at(101, "paint.txt"), "spoilt"), { code: /^(EPERM|EACCES)$/ });
   await run.giveByPerson("t2k", 102, { parcel: "More", text: "another paint" });
   await turn();
   // the model by the path it has, a copy of the first paint, a new one
@@ -260,8 +260,8 @@ test("what was given stays as it was given; the same file, given again by its pa
   await exportTab({ dir: t.home, out: zip, title: "Two", withMemory: false, homes, focusVersion: "0" });
   const back = await importTab({ zip, root: path.join(tmp, "t2k-new"), homes }), there = (n, f) => path.join(back.dir, "workflow", "runs", "1", `call-${n}`, f);
   assert.deepEqual([fs.readFileSync(there(103, "model.txt"), "utf8") === body("m"), (await peekTab(zip)).files > 0], [true, true]);
-  assert.throws(() => fs.writeFileSync(there(103, "paint.txt"), "spoilt"), { code: "EPERM" });
-  assert.throws(() => fs.writeFileSync(there(101, "model.txt"), "spoilt"), { code: "EPERM" });
+  assert.throws(() => fs.writeFileSync(there(103, "paint.txt"), "spoilt"), { code: /^(EPERM|EACCES)$/ });
+  assert.throws(() => fs.writeFileSync(there(101, "model.txt"), "spoilt"), { code: /^(EPERM|EACCES)$/ });
   run.stopRun("t2k");
 });
 
@@ -650,7 +650,7 @@ test("a tab goes to another computer with its unfinished runs: their participant
   run.flowClosed(t.id);
   // in the new place, without the scheme's file even: everything stands as after Focus was closed, and goes on
   for (const x of ["Trio.ts", "Trio"]) fs.rmSync(path.join(back.dir, "workflow", x), { recursive: true });
-  assert.throws(() => fs.writeFileSync(path.join(back.dir, "workflow", "runs", "2", "folder", "rules.md"), "x"), { code: "EPERM" });
+  assert.throws(() => fs.writeFileSync(path.join(back.dir, "workflow", "runs", "2", "folder", "rules.md"), "x"), { code: /^(EPERM|EACCES)$/ });
   const to = addTab("moves2", [["m1", "claude", "John"]]);
   to.home = to.project = back.dir;
   tabState(to.id).flow = "Trio";
@@ -1531,7 +1531,7 @@ test("a run works with the scheme's folder as it was at its beginning; programs 
   fs.writeFileSync(path.join(copy, "more.js"), "x");
   assert.match(await run.resumeRun(t), /^Files have come into .*folder.*: more\.js/);
   assert.equal(fs.readFileSync(path.join(copy, "part.js"), "utf8"), "module.exports = 1;");
-  assert.throws(() => fs.writeFileSync(path.join(copy, "part.js"), "x"), { code: "EPERM" });
+  assert.throws(() => fs.writeFileSync(path.join(copy, "part.js"), "x"), { code: /^(EPERM|EACCES)$/ });
   fs.rmSync(path.join(copy, "more.js"));
   const on = await run.resumeRun(t);
   await run.answerByAi("own", "m1", { call: on.r.calls.at(-1).id, text: "the file is back" });
