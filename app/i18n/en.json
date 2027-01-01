@@ -1205,7 +1205,7 @@
   "flow.schemeTip": "Show the scheme \"{name}\"",
   "flow.schemeHeld": "A run of \"{name}\" is at work: another scheme opens once it is over",
   "flow.schemesMore": "The other schemes of the tab",
-  "flow.strange": "“{title}” came out of an archive. May its workflows start programs and AIs?",
+  "flow.strange": "The tab “{title}” came out of an archive. May its workflows start programs and AIs?",
   "flow.strangeProgram": "Program",
   "flow.strangeTool": "Tool",
   "flow.strangeAi": "AI",
