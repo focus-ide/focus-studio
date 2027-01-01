@@ -99,9 +99,10 @@ test("a state from an archive comes without what lies outside of the tab, or on 
   for (const [p, stays] of [[project, true], [tmp, false], [path.parse(tmp).root, false], ["mine", false]]) assert.equal(!!(await read({ place: { project: p } }))[1].place, stays, p);
   // the runs of its workflows
   const run = (x) => ({ "workflow/runs/1/run.json": JSON.stringify({ v: 2, name: "L", run: { no: 1, state: "done", calls: [], givens: [{ files: x.map((p) => ({ path: p })) }] }, place: { project, repo: net, name: "P" } }) });
+  // (an address of Windows' network leads nowhere on another system)
   const made = (await come(run([out, "..\\..\\mine\\secret.txt", `${net}\\x.png`, "workflow\\runs\\1\\a.png"]))).dir, d = JSON.parse(fs.readFileSync(path.join(made, "workflow", "runs", "1", "run.json"), "utf8"));
   const gone = (name) => path.join("workflow", "runs", "1", "elsewhere", name);
-  assert.deepEqual([d.run.givens[0].files.map((f) => f.path), d.place], [[gone("secret.txt"), gone("secret.txt"), gone("x.png"), "workflow\\runs\\1\\a.png"], { project, repo: gone("share"), name: "P" }]);
+  assert.deepEqual([d.run.givens[0].files.map((f) => f.path), d.place], [[gone("secret.txt"), gone("secret.txt"), gone("x.png"), "workflow\\runs\\1\\a.png"], { project, repo: process.platform === "win32" ? gone("share") : net, name: "P" }]);
 });
 
 test("a conversation that came only half is not kept", async () => {

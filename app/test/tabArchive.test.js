@@ -105,7 +105,7 @@ test("the same files go into the archive once and come out each in its place; na
   fs.writeFileSync(there("b/two.bin"), "mine"); // what may be written to is a file by itself
   assert.equal(read("a/one.bin"), body("x"));
   assert.equal(fs.statSync(there("g/kept.bin")).nlink, 2);
-  assert.throws(() => fs.writeFileSync(there("g/kept.bin"), "spoilt"), { code: "EPERM" });
+  assert.throws(() => fs.writeFileSync(there("g/kept.bin"), "spoilt"), { code: /^(EPERM|EACCES)$/ });
 });
 
 test("a tab of many thousands of folders goes into the archive whole", async () => {
