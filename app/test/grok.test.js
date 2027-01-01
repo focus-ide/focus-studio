@@ -5,7 +5,7 @@ const path = require("node:path");
 const { before, test } = require("node:test");
 const { addTab, main, tmp } = require("./setup");
 
-const program = main("members/grokProgram"), { grokHook, takeGrokScreen } = main("members/grokState"), { grokPlugin, grokTools } = main("members/startGrok"), turn = main("experts/turn");
+const program = main("members/grokProgram"), { grokHook, takeGrokScreen } = main("members/grokState"), { barred, grokPlugin, grokTools } = main("members/startGrok"), turn = main("experts/turn");
 const { memberState, helpersOf, isBusy } = main("members/memberState"), { stopTurn } = main("members/autopause");
 let grokScreen, parseGrokAsk;
 before(async () => { // the window reads the screen: a module of its own that imports nothing
@@ -31,10 +31,17 @@ test("its question: what it is about, the answers by their numbers; the one that
   assert.equal(p.about, "A permission rule asks before this action.");
   assert.deepEqual(p.options.map((o) => [o.num, o.label, !!o.no]), [[2, "Yes, allow edits in home2/ and memory for this session", false], [3, "Yes", false], [4, "No, reject", true]]);
   assert.equal(p.cursor, 1);
-  assert.equal(grokScreen(edit).asks, true);
+  assert.deepEqual([grokScreen(edit).asks, grokScreen(edit).sure], [true, true]);
+  const typing = edit.map((l) => l.replace("2/4:select", "Enter:send")); // words after a no: it stands there still
+  assert.deepEqual([grokScreen(typing).asks, grokScreen(typing).sure, parseGrokAsk(typing)], [true, undefined, null]);
+  assert.equal(grokScreen(["  Which one?", "  (•) this", "  (○) that", ...INPUT("Grok 4.7 (high)")]).asks, false); // words of an answer
   const command = parseGrokAsk(["  │", "  │  >  Initialize git repo in sub2", "  │  │ git init sub2", "  │", "  │  1 (○) Always allow: git init", "  │  3 (•) Yes, proceed", "  │  4 (○) No, reject (type to add feedback)", "  │  5 (○) Never allow: git init", "", "  1/5:select"]);
   assert.deepEqual([command.title, command.about, command.cursor], ["Initialize git repo in sub2", "git init sub2", 1]);
   assert.deepEqual(command.options.filter((o) => o.no).map((o) => o.num), [4, 5]);
+  const auto = [...HEAD, "  │", "  │  >  Check free memory and the notes folder", "  │  │ Get-ChildItem notes", "  │  Auto-review can't approve this action on its own.", "  │", "  │  2 (•) Yes, proceed", "  │  3 (○) No, reject (type to add feedback)", "  │    (○) Yes, and don't ask again for anything (always-approve mode)",
+    "", "  2/3:select  │  Tab:next option  │  Ctrl+c:cancel"];
+  assert.equal(grokScreen(auto).sure, true);
+  assert.deepEqual([parseGrokAsk(auto).title, parseGrokAsk(auto).options.map((o) => [o.num, !!o.no])], ["Check free memory and the notes folder", [[2, false], [3, true]]]);
   assert.equal(parseGrokAsk([...HEAD, "  │  ♦ Thinking…", "  │", "  │  1. one", "  │  2. two", ...INPUT("Grok 4.7 (high)")]), null);
 });
 
@@ -81,6 +88,14 @@ function grok() {
   return { m, keys, hook: (e, j = {}) => grokHook(m, e, JSON.stringify({ sessionId: "s1", cwd: t.home, ...j })) };
 }
 
+test("what its tools never write: what tells programs what to start; the pictures it draws are saved", () => {
+  const bans = barred({}).filter((a) => a !== "--deny").map((r) => new RegExp("^" + /^Edit\((.*)\)$/.exec(r)[1].replace(/[.]/g, "\\.").replace(/\[!/g, "[^").replace(/\*\*\/?|\*/g, (x) => (x === "*" ? "[^/]*" : ".*")) + "$"));
+  const held = (p) => bans.some((b) => b.test(p));
+  for (const p of ["D:/a/.git/hooks/pre-commit", "D:/a/.grok/config.toml", "C:/u/.grok/config.toml", "C:/u/.grok/hooks/x.json", "C:/u/.grok/agents/x.md", "C:/u/.grok/installed-plugins/a/b.json", "C:/u/.grok/agent-host/x.json", "C:/u/.grok/agent-host/sessions/1/meta.json",
+    "C:/u/.grok/agent-host/projects/D-a/mcp.json", "D:/a/.vscode/tasks.json"]) assert.ok(held(p), p);
+  for (const p of ["C:/u/.grok/agent-host/projects/D-a/assets/red-circle.jpg", "D:/a/src/grok.ts"]) assert.ok(!held(p), p);
+});
+
 test("a turn of it: begins, does, asks, is answered, ends; what a helper of its does is not its own", async () => {
   const { m, hook } = grok(), st = () => memberState(m);
   await hook("start", { source: "new" });
@@ -119,6 +134,39 @@ test("a turn of it: begins, does, asks, is answered, ends; what a helper of its 
   assert.deepEqual([st().state, isBusy(m)], ["done", false]);
   await hook("notify", { notificationType: "permission_prompt" }); // of a turn that is over
   assert.equal(st().state, "done");
+  clearTimeout(m.flushTimer);
+});
+
+test("a question on its screen waits for the person though nothing told of it, and after the turn too", async () => {
+  const { m, hook } = grok(), st = () => memberState(m).state, asks = { asks: true, sure: true };
+  takeGrokScreen(m, asks); // before its first word: the trust in a folder is gone through in the console
+  assert.equal(st(), "");
+  await hook("start", { source: "new" });
+  await hook("prompt");
+  takeGrokScreen(m, { asks: true });
+  assert.equal(st(), "busy");
+  takeGrokScreen(m, asks);
+  assert.equal(st(), "wait");
+  await hook("post", { toolName: "read_file", toolUseId: "1" });
+  assert.equal(st(), "wait");
+  takeGrokScreen(m, { asks: false });
+  assert.equal(st(), "busy");
+  await hook("notify", { notificationType: "permission_prompt" });
+  await hook("post", { toolName: "read_file", toolUseId: "2" }); // over before the question is drawn: it undoes the word
+  assert.equal(st(), "busy");
+  takeGrokScreen(m, asks);
+  assert.equal(st(), "wait");
+  await hook("stop", { reason: "end_turn", lastAssistantMessage: "" }); // a helper's
+  assert.equal(st(), "wait");
+  takeGrokScreen(m, { asks: false });
+  assert.deepEqual([st(), isBusy(m)], ["done", false]);
+  takeGrokScreen(m, asks); // of a helper that works on after the turn
+  await hook("prompt");
+  assert.equal(st(), "wait");
+  await hook("stop", { reason: "end_turn", lastAssistantMessage: "" });
+  assert.equal(st(), "wait");
+  takeGrokScreen(m, { asks: false });
+  assert.deepEqual([st(), isBusy(m)], ["done", false]);
   clearTimeout(m.flushTimer);
 });
 

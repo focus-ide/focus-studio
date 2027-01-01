@@ -37,16 +37,17 @@ function comesUp(m: Member) {
   }, 200);
 }
 
-/** A turn of its is over. */
+/** A turn of its is over. A question that still stands on its screen (a helper's) waits on. */
 function ends(m: Member, wait: number) {
-  Object.assign(m, { busy: false, blocked: false, ask: undefined, onScreen: undefined, running: undefined, ownCalls: undefined, stopAt: Date.now() });
+  Object.assign(m, { busy: false, blocked: !!m.blocked && !!m.onScreen, ask: undefined, running: undefined, ownCalls: undefined, stopAt: Date.now() });
   grokState(m);
   afterClaudeGit(m.tab);
   askUsage();
   flushLater(m, wait);
 }
-/** It works: a turn has begun, or a question of it is answered and its call goes on. */
+/** It works: a turn has begun, or a question of it is answered and its call goes on. (Another call may begin or be over while a question stands: that one waits on) */
 function goesOn(m: Member) {
+  if (m.blocked && m.onScreen) { m.busy = true; return; }
   if (!m.blocked && m.busy) return;
   Object.assign(m, { blocked: false, byHand: undefined, ask: undefined, busy: true });
   m.doing ??= [...(m.running?.values() ?? [])].pop() ?? { k: "think" };
@@ -108,7 +109,7 @@ async function toolHook(m: Member, e: "pre" | "post" | "fail", j: any, child: st
   // whose call of a Focus tool it is, known by this when it comes to the tool (proxyMcp)
   if (name.startsWith("focus__")) { m.ownCalls ??= new Map(); m.ownCalls.delete(id); if (e === "pre") m.ownCalls.set(id, { name, child }); }
   const does = e === "pre" ? { ...doingOfGrok(name, input), ...(toMain(m.tab, file, command) ? { main: true as const } : {}) } : undefined;
-  if (child) helperRuns(m, child, id, does); else { toolRuns(m, id, does); if (!m.onScreen) goesOn(m); } // (another call of the same step may be over while the question stands)
+  if (child) helperRuns(m, child, id, does); else { toolRuns(m, id, does); goesOn(m); }
   showMember(m);
   if (e !== "pre" && known === "Bash") afterClaudeGit(m.tab);
   if (e !== "fail" && file && /^(Write|Edit|Read)$/.test(known)) {
@@ -123,9 +124,13 @@ export function takeGrokScreen(m: Member, s: GrokScreen) {
   if (m.kind !== "grok" || !m.pty) return;
   if (typeof s.ctx === "number" && s.ctx >= 0 && s.ctx <= 100) m.ctx = s.ctx;
   if (typeof s.model === "string" && s.model) m.model = { name: s.model.slice(0, 60), id: s.model.toLowerCase().replace(/[^a-z0-9.]+/g, "-"), effort: typeof s.effort === "string" ? s.effort : null };
-  // answered in its console or on the card: its next word comes only when what it asked for is done. (Its word that it asks comes before the question is drawn: a screen without one is no answer yet)
   const stood = m.onScreen;
   m.onScreen = s.asks === true || undefined;
-  if (stood && !m.onScreen && m.blocked && !m.byHand) goesOn(m);
+  // its own word that it asks may be lost, come while it is taken for free, or be undone by another call of the same step: a question on its screen waits for the person all the same
+  if (s.sure === true && !m.blocked && m.eventAt) { Object.assign(m, { blocked: true, ask: undefined }); grokState(m); }
+  // answered in its console or on the card: its next word comes only when what it asked for is done. (Its word that it asks comes before the question is drawn: a screen without one is no answer yet)
+  else if (stood && !m.onScreen && m.blocked && !m.byHand) {
+    if (m.busy) goesOn(m); else { m.blocked = false; grokState(m); flushLater(m, 500); } // (asked by a helper after the turn)
+  }
   showMember(m);
 }
