@@ -8,37 +8,45 @@ import * as path from "path";
 import type { FlowCall, FlowFile } from "../../flowTypes";
 import { inFolder, projectKey } from "../core/folders";
 import { log } from "../core/log";
+import { writeSafe } from "../core/safeFile";
 import { COPY } from "./microskills";
+import { partsOf } from "./each";
+import { unfinished } from "./runsAlong";
 import { TRIES } from "./tidy";
 
 const root = () => path.join(app.getPath("userData"), "apart");
-/** Which run each of them belongs to, by its folder: beside them, where nobody who works in one sees it. One whose run is no longer there (its tab was deleted) goes after so long. */
-const listed = () => path.join(root(), "runs.json"), OLD_MS = 30 * 24 * 3600_000;
-const runsOf = (): Record<string, string> => { try { return JSON.parse(fs.readFileSync(listed(), "utf8")); } catch { return {}; } };
+/** The folder a call has; none: it has none yet, or what stands in the run is no name of Focus's own (it came from elsewhere, and a path would lead out of here). */
+const there = (c: FlowCall): string | undefined => (c.apart && /^[0-9a-f]{10}$/.test(c.apart.name) ? path.join(root(), c.apart.name) : undefined);
+/** Which run each of them belongs to, by its folder: beside them, where nobody who works in one sees it. One whose run was deleted goes after so long; when all around the run is gone too (the tab was deleted, or moved,
+ *  or its disk is not here) much later. */
+const listed = () => path.join(root(), "runs.json"), DAY = 24 * 3600_000, OLD_MS = 30 * DAY, GONE_MS = 180 * DAY;
+/** undefined: the list cannot be read now. */
+function runsOf(): Record<string, string> | undefined { try { return JSON.parse(fs.readFileSync(listed(), "utf8")); } catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT" ? {} : undefined; } }
 let swept = false;
 function sweepOld() {
   if (swept) return;
   swept = true;
   const runs = runsOf();
+  if (!runs) return;
   try {
     for (const n of fs.readdirSync(root())) {
-      const d = path.join(root(), n), st = fs.statSync(d);
-      if (st.isDirectory() && !(runs[n] && fs.existsSync(runs[n])) && Date.now() - st.mtimeMs > OLD_MS) fs.rmSync(d, { recursive: true, force: true });
+      const d = path.join(root(), n), st = fs.statSync(d), run = runs[n];
+      if (st.isDirectory() && !(run && fs.existsSync(run)) && Date.now() - st.mtimeMs > (run && fs.existsSync(path.dirname(run)) ? OLD_MS : GONE_MS)) fs.rmSync(d, { recursive: true, force: true });
     }
     const left = Object.entries(runs).filter(([n]) => fs.existsSync(path.join(root(), n)));
-    if (left.length < Object.keys(runs).length) fs.writeFileSync(listed(), JSON.stringify(Object.fromEntries(left)));
+    if (left.length < Object.keys(runs).length) writeSafe(listed(), JSON.stringify(Object.fromEntries(left)));
   } catch { /* none yet, or held: the next time */ }
 }
 /** The folder of this call belongs to the run that lies there. */
 export function belongs(c: FlowCall, run: string) {
   const dir = apartDir(c), runs = runsOf();
-  if (runs[path.basename(dir)] === run) return;
-  try { fs.writeFileSync(listed(), JSON.stringify({ ...runs, [path.basename(dir)]: run })); } catch (e) { log(`workflow: the folder of call ${c.id} is not listed: ${e}`); }
+  if (!runs || runs[path.basename(dir)] === run) return;
+  try { writeSafe(listed(), JSON.stringify({ ...runs, [path.basename(dir)]: run })); } catch (e) { log(`workflow: the folder of call ${c.id} is not listed: ${e}`); }
 }
 /** The folder of a call; it is made when it is not there. */
 export function apartDir(c: FlowCall): string {
-  if (!c.apart) { sweepOld(); c.apart = { name: randomBytes(5).toString("hex"), files: [] }; }
-  const dir = path.join(root(), c.apart.name);
+  if (!there(c)) { sweepOld(); c.apart = { name: randomBytes(5).toString("hex"), files: [] }; }
+  const dir = there(c)!;
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -106,11 +114,14 @@ export const bring = (c: FlowCall, file: string): string => { apartDir(c); retur
 /** ... one that Focus itself wrote for the call: under its own name. */
 export const bringOwn = (c: FlowCall, file: string): string => put(c, file, path.basename(file));
 const lies = (file: string, own: string) => { try { return fs.statSync(file).isFile() || (inFolder(own, file) && fs.existsSync(file)); } catch { return false; } };
+/** How a folder may stand in words: with either slash. */
+const spelt = (d: string) => (path.sep === "/" ? "/" : "") + path.resolve(d).split(/[\\/]+/).filter(Boolean).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\\\/]+");
+/** Words in which a folder is called by another one's path, however its own was written. */
+export const calledBy = (text: string, from: string, to: string): string => text.replace(new RegExp(`${spelt(from)}(?![\\w-])`, "gi"), () => to);
 /** Words with every path into these folders taken out: what lies in the folder of the call is named by its place there, a file that does not is only said to be elsewhere. find: such words come from the scheme's author, or are
  *  meant for this very call, so the files they name come along, and the folders in this one, the scheme's own. home: from where a path that begins with workflow/ leads. */
 export function noPaths(c: FlowCall, text: string, home: string, dirs: string[], find?: string): string {
-  const esc = (d: string) => path.resolve(d).split(/[\\/]+/).filter(Boolean).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\\\/]+"), lead = path.sep === "/" ? "/" : "";
-  const roots = [...new Set([home, ...dirs])].sort((a, b) => b.length - a.length).map((d) => lead + esc(d)), at = new RegExp(`(?:file:/+)?((?:${roots.join("|")})(?![\\w-])|(?<![\\w.\\\\/-])workflow(?=[\\\\/]))((?:[\\\\/][^"'<>|*?\\r\\n\`]*)?)`, "gi");
+  const roots = [...new Set([home, ...dirs])].sort((a, b) => b.length - a.length).map(spelt), at = new RegExp(`(?:file:/+)?((?:${roots.join("|")})(?![\\w-])|(?<![\\w.\\\\/-])workflow(?=[\\\\/]))((?:[\\\\/][^"'<>|*?\\r\\n\`]*)?)`, "gi");
   return text.replace(at, (_all, top: string, rest: string) => {
     // the longest beginning that is a file: what follows it are words again
     for (let r = rest; ; r = r.replace(/[\s,;:.)\]]*[^\s,;:.)\]]*$/, "")) {
@@ -139,7 +150,7 @@ export function givenBack(c: FlowCall, list: string[], callDir: string, was: Flo
   return list.map((raw) => {
     const f = path.resolve(dir, raw.trim().replace(/^file:\/\/\/?/, "")), one = c.apart!.files.find((x) => projectKey(path.join(dir, x.as)) === projectKey(f)), old = was.find((x) => bare(nameThere(c, x.path) ?? "").toLowerCase() === bare(f).toLowerCase());
     try {
-      if (one && (copied(one.path) ?? fs.readFileSync(one.path)).equals(fs.readFileSync(f))) return one.path;
+      if (one && fs.existsSync(one.path) && fs.statSync(f).isFile() && !changed(one.path, f)) return one.path;
       if (!old || !fs.statSync(f).isFile()) return f;
       const to = path.join(callDir, bare(old.name) + path.extname(f));
       fs.mkdirSync(callDir, { recursive: true });
@@ -170,7 +181,9 @@ function changed(from: string, to: string): boolean {
 /** What it made in its folder besides, by the names under which that is kept, and where it lies: all but its tries and what it was handed and left as it was. What it had from before counts with it, unless it made that anew.
  *  look: into the copies too, to see whether they were worked on. */
 function own(c: FlowCall, look = true): Map<string, string> {
-  const dir = path.join(root(), c.apart!.name), out = new Map<string, string>(), had = new Map(c.apart!.files.map((x) => [x.as.replace(/\\/g, "/").toLowerCase(), x.path])), tops = new Set([...had.keys()].map((x) => x.split("/")[0]));
+  const dir = there(c), out = new Map<string, string>();
+  if (!dir) return out;
+  const had = new Map(c.apart!.files.map((x) => [x.as.replace(/\\/g, "/").toLowerCase(), x.path])), tops = new Set([...had.keys()].map((x) => x.split("/")[0]));
   for (const n of namesIn(dir)) {
     if (n === TRIES || n === BEFORE) continue;
     if (!tops.has(n.toLowerCase())) { out.set(n, path.join(dir, n)); continue; }
@@ -181,7 +194,7 @@ function own(c: FlowCall, look = true): Map<string, string> {
   return out;
 }
 /** So many things it has made there so far. */
-export const madeThere = (c: FlowCall): number => (c.apart ? [...own(c, false).values()].filter((f) => !inFolder(path.join(root(), c.apart!.name, BEFORE), f)).length : 0);
+export const madeThere = (c: FlowCall): number => (c.apart ? [...own(c, false).values()].filter((f) => !inFolder(path.join(there(c)!, BEFORE), f)).length : 0);
 /** What the same AI kept beside its work in an earlier call comes along when the work comes back to it. given: names of files that were given then. */
 export function bringBefore(c: FlowCall, was: FlowCall, callDir: string, given: string[]): string | undefined {
   const to = path.join(apartDir(c), BEFORE), not = new Set(given.map((n) => n.toLowerCase()));
@@ -191,13 +204,44 @@ export function bringBefore(c: FlowCall, was: FlowCall, callDir: string, given: 
   try { for (const [n, f] of all) fs.cpSync(f, path.join(to, n), { recursive: true }); } catch (e) { log(`workflow: what lay beside the work does not come into the folder of call ${c.id}: ${e}`); }
   return to;
 }
-/** The call is over: what it made besides goes into its folder in the run, tries and copies are deleted with the folder. false: a program still holds it. */
+/** Where what an AI kept beside its parcel lies in the folder of a call that came with an archive, until the call goes on. */
+const KEPT = "apart";
+/** What the AIs at unfinished calls of a tab have made in such folders so far, for its archive: the folders themselves are not the tab's. */
+export function apartAlong(home: string): { rel: string; abs: string }[] {
+  return unfinished(home).flatMap(({ at, d }) => partsOf(d.scheme, d.run).flatMap((p) => p.r.calls).filter((c) => c.state !== "done" && there(c)).flatMap((c) => {
+    const its = { ...c, apart: { ...c.apart!, files: c.apart!.files.map((x) => ({ ...x, path: path.resolve(home, x.path) })) } };
+    return [...own(its)].flatMap(([n, f]) => (fs.statSync(f).isDirectory() ? filesIn(f).map((x) => [`${n}/${x}`, path.join(f, x)]) : [[n, f]])).map(([n, f]) => ({ rel: `workflow/runs/${path.basename(at)}/call-${c.id}/${KEPT}/${n}`, abs: f }));
+  }));
+}
+/** ... and comes back to them as the call goes on in the new place. */
+export function comesBack(c: FlowCall, callDir: string) {
+  const from = path.join(callDir, KEPT);
+  if (there(c) || !fs.existsSync(from)) return;
+  try { fs.cpSync(from, apartDir(c), { recursive: true }); fs.rmSync(from, { recursive: true, force: true }); } catch (e) { log(`workflow: what was made in call ${c.id} does not come into its folder: ${e}`); }
+}
+/** The very same lies there: a file, or a folder with all that is in this one. */
+function same(from: string, to: string): boolean {
+  try {
+    if (fs.statSync(from).isDirectory()) return fs.statSync(to).isDirectory() && filesIn(from).every((f) => same(path.join(from, f), path.join(to, f)));
+    const a = fs.statSync(from), b = fs.statSync(to);
+    return b.isFile() && a.size === b.size && (a.size > READ ? Math.abs(a.mtimeMs - b.mtimeMs) <= CLOCK : fs.readFileSync(from).equals(fs.readFileSync(to)));
+  } catch { return false; }
+}
+/** The call is over: what it made besides goes into its folder in the run, tries and copies are deleted with the folder. Nothing is deleted before the whole of it lies there. false: a program still holds it. */
 export function dissolve(c: FlowCall, callDir: string): boolean {
-  const dir = path.join(root(), c.apart!.name);
+  const dir = there(c);
+  if (!dir) return true;
   try {
     for (const [n, from] of own(c)) {
-      const to = path.join(callDir, n);
-      if (!fs.existsSync(to)) fs.cpSync(from, to, { recursive: true }); // (what was given lies there under its name already)
+      const { dir: sub, name, ext } = path.parse(n);
+      let to = path.join(callDir, n);
+      for (let no = 2; fs.existsSync(to) && !same(from, to); no++) to = path.join(callDir, sub, `${name}-${no}${ext}`); // (what was given may bear the name of another file it kept)
+      if (!fs.existsSync(to)) {
+        const part = `${to}.part`;
+        fs.rmSync(part, { recursive: true, force: true });
+        fs.cpSync(from, part, { recursive: true, preserveTimestamps: true });
+        fs.renameSync(part, to);
+      }
       fs.rmSync(from, { recursive: true, force: true });
     }
     fs.rmSync(dir, { recursive: true, force: true });

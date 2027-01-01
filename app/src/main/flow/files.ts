@@ -43,8 +43,13 @@ export async function keep(list: FlowFile[], dir: string, { rests = dir, given =
     let to = f.path;
     if (f.size && !inFolder(dir, to) && !(f.kind === "image" && inFolder(rests, to))) { // (a folder is read where it lies)
       const { name, ext } = path.parse(f.path);
-      for (let n = 1; ; n++) { to = path.join(dir, n === 1 ? name + ext : `${name}-${n}${ext}`); if (!fs.existsSync(to)) break; }
-      try { fs.mkdirSync(dir, { recursive: true }); copied.push(to); if (!given.some((x) => x.path === f.path && x.size === f.size && lockedNow(x.path)) || !await alsoNamed(f.path, to)) await fs.promises.copyFile(f.path, to); } catch (e) { drop(copied); return `The file was not copied: ${f.path}: ${e instanceof Error ? e.message : e}`; }
+      const same = given.some((x) => x.path === f.path && x.size === f.size && lockedNow(x.path));
+      for (let n = 1; ; n++) {
+        to = path.join(dir, n === 1 ? name + ext : `${name}-${n}${ext}`);
+        if (fs.existsSync(to)) continue;
+        try { fs.mkdirSync(dir, { recursive: true }); if (!same || !await alsoNamed(f.path, to)) await fs.promises.copyFile(f.path, to, fs.constants.COPYFILE_EXCL); copied.push(to); break; }
+        catch (e) { if ((e as NodeJS.ErrnoException).code === "EEXIST") continue; copied.push(to); drop(copied); return `The file was not copied: ${f.path}: ${e instanceof Error ? e.message : e}`; } // (another copy may have taken the name this moment)
+      }
     }
     let print: string | undefined;
     if (f.size) try { print = await sum(to); } catch (e) { drop(copied); return `The file cannot be read: ${to}: ${e instanceof Error ? e.message : e}`; }

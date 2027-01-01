@@ -159,6 +159,10 @@ export function markBack(s: FlowScheme): FlowFault[] {
     else    faults.push({ ...(back?.at ?? {}), text: `The circle ${back ? `${name(back.from)} -> ${name(back.to)}` : `through ${name(endless)}`} has neither a valve nor the user in it: ` +
       "it could go round for ever. Add rounds and then to the arrow that returns the work, e.g. { rounds: 3, then: check }." });
   }
+  if (!endless) for (const q of s.squares) if (q.wait) { // what goes by itself when the user does not come is no stop
+    const back = s.arrows.find((a) => a.from === q.id && a.parcel === q.wait!.then && a.back && !a.context && a.rounds === undefined);
+    if (back) faults.push({ ...back.at, warn: true, text: `When the user does not answer in time, [${back.parcel}] goes back up to ${name(back.to)} by itself, and the work goes round without them: after three times the step waits for them. Let then be a parcel that leads on, or add rounds and then to this arrow.` });
+  }
   return faults;
 }
 

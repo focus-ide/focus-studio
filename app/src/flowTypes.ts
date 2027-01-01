@@ -238,6 +238,8 @@ export interface FlowShot {
   name: string; file: string; scheme?: FlowScheme; faults: FlowFault[]; run?: FlowRun; copy?: number; copies: FlowCopy[]; others: MemberInfo[]; changed?: true;
   /** The schemes of the tab when there are several, this one among them; held: a run of it is at work, so no other can be opened now. */
   schemes?: string[]; held?: true;
+  /** The tab came out of an archive, and the user is asked whether its workflows may begin: what they would start, each with a word for what it is. */
+  strange?: [what: string, text: string][];
   workers: Record<string, MemberInfo>;
   /** The case of the run that is looked at; who of each run at work would hear a word at once: the ids of its AIs; deaf: those of them who see only what they were handed, what is said to all does not reach them; heard: up to which word each of these has them. */
   case?: FlowCase; hears: Record<number, string[]>; deaf: Record<number, string[]>; heard: Record<number, Record<string, number>>;

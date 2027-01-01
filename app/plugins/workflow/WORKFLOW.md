@@ -102,7 +102,7 @@ content = {
   series?: true,                                // with files: each file is a thing of its own, see "Series"
   revise?: Parcel,                              // instead of files: which things of that series are to be made again
   folder?: true,                                // instead of files: one folder, read where it lies (a base of 200 files is not copied)
-  hidden?: true,                                // the user does not see it before the run ends (an examiner's key, points)
+  hidden?: true,                                // the user does not see it before the run ends (an examiner's key, points), unless a square of theirs is handed it
 }
 arrow options = {
   rounds?: number, then?: Square | Square[],    // the valve, see below
@@ -359,7 +359,7 @@ const makes = maker.does("builds the form", { shows: [sketch] });
 eye.watches(shape, "compares the form with the sketch", { shows: [sketch] });
 ```
 
-- `watches` is no square on the way: no arrow leads to it or from it, and it gives one thing alone, its remarks. It is called with every giving of the parcel, looks only at the newest, and takes a place among those at work only when the work itself
+- `watches` is no square on the way: no arrow leads to it or from it, and it gives one thing alone, its remarks. It is called with every giving of the parcel but the one that ends the run, looks only at the newest, and takes a place among those at work only when the work itself
   needs none. Of what it is called with a program may have made pictures first: `eye.watches(pictures, "...", { of: shape })` - called by the pictures, its remarks are on [Shape].
 - Focus tells it how to remark, its prompt need not: a flag for the user of at most six words ("square steering wheel"; longer ones are not taken), and apart from it, for the one who mends it, all that is needed to do it right. In the scheme
   a small card beside the step shows who looks there and the flags, with a raised hand; a click opens the whole.
@@ -454,7 +454,7 @@ draws.onCall(async (call) => {
 draws.onGive(async (call, given) => given.files.every((f) => f.name.endsWith(".png")) ? undefined : "PNG files are needed.");
 ```
 
-- `onCall` adds a note to the call: a string, or `{ note, refs }` where `refs` are paths of files to look at. If it fails, the call is made
+- `onCall` adds a note to the call: a string, or `{ note, refs }` where `refs` are paths of files to look at: of the tab's folder, the project or the scheme's folder, others are not handed over. If it fails, the call is made
   without the note and the one who leads the run is told.
 - `onGive` returns a string when the parcel is not to be taken: the AI reads it and gives again. Nothing returned: taken.
 - `call`: `{ id, n, came, last(parcel), all(parcel) }`, `n` — which call of this square it is. `last` and `all` take the parcel or its name; `last` gives

@@ -53,10 +53,12 @@ function printOf(file: string): string {
   const s = fs.statSync(file), mark = `${s.size}:${s.mtimeMs}:${s.ctimeMs}`, was = known.get(file);
   if (was?.mark === mark) return was.print;
   const print = createHash("sha1").update(fs.readFileSync(file)).digest("hex");
-  if (known.size > 5000) known.clear();
-  if (Date.now() - s.ctimeMs > 2000) known.set(file, { mark, print }); // (one that is just being written may change within the same moment)
+  if (Date.now() - s.ctimeMs > 2000) keepPrint(file, mark, print); // (one that is just being written may change within the same moment)
   return print;
 }
+/** So many of them are kept, the oldest go. */
+const MOST_KNOWN = 50_000;
+function keepPrint(file: string, mark: string, print: string) { known.delete(file); known.set(file, { mark, print }); if (known.size > MOST_KNOWN) known.delete(known.keys().next().value!); }
 /** What each of them holds. */
 export const printsOf = (dir: string): Record<string, string> => Object.fromEntries(filesIn(dir).map((f) => [f, printOf(path.join(dir, f))]));
 /** The files of a folder (there may be none) and of those that come into it, by their places in it. more: the place of each, and where it lies now. */
@@ -68,6 +70,10 @@ export async function freeze(from: string, to: string, more: Record<string, stri
     await fs.promises.mkdir(path.dirname(copy), { recursive: true });
     await fs.promises.copyFile(file, copy);
     lock(copy, true);
+    const sum = createHash("sha1"); // (read in pieces beside the copying: a big folder would hold up the window)
+    for await (const part of fs.createReadStream(copy)) sum.update(part as Buffer);
+    const s = fs.statSync(copy);
+    keepPrint(copy, `${s.size}:${s.mtimeMs}:${s.ctimeMs}`, sum.digest("hex"));
   }
   fs.mkdirSync(to, { recursive: true });
   return printsOf(to);

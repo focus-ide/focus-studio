@@ -18,6 +18,8 @@ import type { SchemeOrder, SchemeReply } from "./schemeWorker";
 const BUILD_MS = 8000;
 /** The scheme's own code on a call; on a given parcel (the AI that gave it waits, and its program for no more than a minute). */
 const CODE_MS = { call: 120_000, give: 45_000, run: 120_000 };
+/** One whose turn in that process never comes waits no longer than this. */
+const TURN_MS = 300_000;
 
 export interface Scheme extends FlowBuild {
   file: string;
@@ -61,25 +63,31 @@ export async function openScheme(home: string, file: string, as?: string, folder
   const me: Scheme = {
     ...now.built, faults: [...now.built.faults, ...far], file, source, end,
     code: async (on, r, call, given, ran) => {
+      const a = await once(on, r, call, given, ran);
+      return "again" in a ? once(on, r, call, given, ran).then((x) => ("again" in x ? { fault: x.fault } : x)) : a;
+    },
+  };
+  /** again: it did not come to an end because the code of another call hung, and that took the process with it. */
+  async function once(on: "call" | "give" | "run", r: FlowRun, call: FlowCall, given?: FlowGiven, ran?: Ran | Report): Promise<{ value?: unknown; fault?: FlowFault; again?: true }> {
       if (!ended && !now.p.connected) now = await (again ??= raise(home, source, name, folder).finally(() => { again = undefined; })); // the last code hung or broke it: a fresh one
       if (ended) { now.p.kill(); return { fault: { text: "The scheme's process is gone." } }; }
       const { p, waiting } = now, id = ++n;
       if (!p.connected) return { fault: now.built.faults[0] ?? { text: "The scheme's process is gone." } };
       return new Promise((done) => {
-        const late = setTimeout(() => {
+        const hangs = (ms: number) => setTimeout(() => {
           waiting.delete(id);
-          done({ fault: { text: `${{ call: "onCall", give: "onGive", run: "The code" }[on]} of "${call.square}" did not answer in ${CODE_MS[on] / 1000} seconds.` } });
+          done({ fault: { text: `${{ call: "onCall", give: "onGive", run: "The code" }[on]} of "${call.square}" did not answer in ${ms / 1000} seconds.` } });
           p.kill(); // it may be in a loop without an end
-        }, CODE_MS[on]);
-        waiting.set(id, (a) => { clearTimeout(late); done(a); });
+        }, ms);
+        let late = hangs(TURN_MS);
+        waiting.set(id, { begun: () => { clearTimeout(late); late = hangs(CODE_MS[on]); }, over: (a) => { clearTimeout(late); done(a); } }); // (all of them share one thread: its time counts from its turn)
         p.send({ op: "code", id, on, square: call.square, call, came: call.came.flatMap((c) => givenOf(r, c.given) ?? []), givens: [...(r.above ?? []), ...r.givens], given, ran, before: me.before } satisfies SchemeOrder);
       });
-    },
-  };
+  }
   return me;
 }
 
-interface Raised { p: ChildProcess; built: FlowBuild; waiting: Map<number, (r: { value?: unknown; fault?: FlowFault }) => void> }
+interface Raised { p: ChildProcess; built: FlowBuild; waiting: Map<number, { begun(): void; over(r: { value?: unknown; fault?: FlowFault; again?: true }): void }> }
 /** A process with the file built in it. */
 function raise(home: string, source: string, name: string, folder: string): Promise<Raised> {
   const p = start(home, folder), waiting: Raised["waiting"] = new Map();
@@ -90,14 +98,15 @@ function raise(home: string, source: string, name: string, folder: string): Prom
     const late = setTimeout(() => { p.kill(); done({ faults: [{ text: `The file did not end in ${BUILD_MS / 1000} seconds: a loop without an end?` }] }); }, BUILD_MS);
     p.on("message", (r: SchemeReply) => {
       if (r.op === "built") { done(r.build); return; }
-      waiting.get(r.id)?.(r);
+      if (r.op === "begun") { waiting.get(r.id)?.begun(); return; }
+      waiting.get(r.id)?.over(r);
       waiting.delete(r.id);
     });
     p.on("error", (e) => { log(`workflow: the scheme's process: ${e}`); done({ faults: [{ text: `The scheme's process did not start: ${e.message}` }] }); });
     p.on("exit", (code) => {
       if (code && said.trim()) log(`workflow: the scheme's process ended (${code}): ${said.trim()}`);
       done({ faults: [{ text: `The scheme's process ended by itself (${code}).` }] });
-      for (const over of waiting.values()) over({ fault: { text: `The scheme's process ended (${code ?? "stopped"}).` } });
+      for (const x of [...waiting.values()]) x.over({ fault: { text: `The scheme's process ended (${code ?? "stopped"}).` }, again: true });
       waiting.clear();
     });
     if (p.connected) p.send({ op: "build", source, name, folder: shownFile(home, folder).replace(/\\/g, "/") } satisfies SchemeOrder);

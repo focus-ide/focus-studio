@@ -6,6 +6,7 @@ import { readTabState, saveTimers, tabStates, writeTabState } from "../chat/chat
 import { win } from "../core/appState";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
+import { apartAlong } from "../flow/apart";
 import { expertsAlong } from "../flow/flowExperts";
 import { goAlong } from "../flow/microskills";
 import { keepRuns } from "../flow/run";
@@ -124,7 +125,7 @@ async function exportToZip(dir: string, withMemory: boolean, parts: PartChoice[]
     if (again.response) return {};
   }
   try {
-    const more = [...goAlong(d), ...await expertsAlong(d)];
+    const more = [...goAlong(d), ...await expertsAlong(d), ...(runs === "none" ? [] : apartAlong(d))];
     const x = await stoppable(job, (stop) => TabArchive.exportTab({ dir: d, out, title, withMemory, parts, runs, more, homes: agentHomes(), focusVersion: app.getVersion(), onProgress: transferProgress(job), stop }));
     transferFiles.add(out);
     const notes: string[] = [];

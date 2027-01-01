@@ -242,6 +242,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   flowStop: (id: string, no: number) => ipcRenderer.send("flow-stop", id, no),
   flowCut: (id: string, no: number) => ipcRenderer.invoke("flow-cut", id, no),
   flowResume: (id: string, no: number) => ipcRenderer.invoke("flow-resume", id, no),
+  flowStrange: (id: string, yes: boolean) => ipcRenderer.send("flow-strange", id, yes), // whether the workflows of a tab out of an archive may begin
   flowOpen: (id: string, name: string) => ipcRenderer.send("flow-open", id, name), // another scheme of the tab
   flowShow: (id: string, no: number) => ipcRenderer.send("flow-show", id, no), // which of its runs is looked at, 0: the scheme
   flowHold: (id: string, ids: string[]) => ipcRenderer.send("flow-hold", id, ids), // whose consoles are open before the user, whom they write to

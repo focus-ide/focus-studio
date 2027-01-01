@@ -63,3 +63,39 @@ test("git's own folder is opened to a sandbox alone", () => {
   const m = { ...t.members[0], tab: t, worker: { dirs: () => [copy] } };
   assert.deepEqual([workDirs(m), workDirs(m, true)], [[copy], [copy, path.join(repo, ".git")]]);
 });
+
+test("a folder of Focus's own goes only by a name of its own; what lies in it is never lost on the way into the run", () => {
+  const { dissolve, apartDir, calledBy } = main("flow/apart"), call = path.join(tmp, "call-1"), theirs = path.join(tmp, "theirs");
+  fs.mkdirSync(theirs, { recursive: true });
+  fs.writeFileSync(path.join(theirs, "a.txt"), "a");
+  const bad = { id: 1, apart: { name: path.relative(path.join(tmp, "data", "apart"), theirs), files: [] } };
+  assert.equal(dissolve(bad, call), true);
+  assert.deepEqual(fs.readdirSync(theirs), ["a.txt"]);
+  assert.equal(path.dirname(apartDir(bad)), path.join(tmp, "data", "apart"));
+  // beside what was given under the same name, and past a copy that broke off
+  const c = { id: 2 }, dir = apartDir(c);
+  fs.mkdirSync(call, { recursive: true });
+  for (const [f, text] of [["chair.txt", "draft"], ["same.txt", "one"], ["new.txt", "whole"]]) fs.writeFileSync(path.join(dir, f), text);
+  for (const [f, text] of [["chair.txt", "given"], ["same.txt", "one"], ["new.txt.part", "wh"]]) fs.writeFileSync(path.join(call, f), text);
+  assert.equal(dissolve(c, call), true);
+  assert.deepEqual(fs.readdirSync(call).map((f) => [f, fs.readFileSync(path.join(call, f), "utf8")]), [["chair-2.txt", "draft"], ["chair.txt", "given"], ["new.txt", "whole"], ["same.txt", "one"]]);
+  assert.equal(calledBy(`see ${dir.replace(/\\/g, "/").toUpperCase()}/a.png`, dir, "X"), "see X/a.png");
+});
+
+test("the folders apart of an archive's runs are not taken over: what an AI had made there comes along and back to it", () => {
+  const { apartDir, apartAlong, comesBack } = main("flow/apart"), { settleRuns } = main("flow/runsAlong"), home = path.join(tmp, "tab-a"), at = path.join(home, "workflow", "runs", "1");
+  const c = { id: 101, square: "q", state: "open", at: 1, came: [] }, over = { id: 100, square: "q", state: "done", at: 1, came: [], apart: { name: "../../x", files: [] } };
+  fs.writeFileSync(path.join(apartDir(c), "draft.txt"), "draft");
+  fs.mkdirSync(at, { recursive: true });
+  fs.writeFileSync(path.join(at, "run.json"), JSON.stringify({ scheme: { squares: [{ id: "q", who: "Ann", shows: [] }], arrows: [], ais: [], parcels: [] }, run: { no: 1, state: "running", calls: [over, c], givens: [], boxes: {} } }));
+  const [one, ...rest] = apartAlong(home);
+  assert.deepEqual([one.rel, rest.length], ["workflow/runs/1/call-101/apart/draft.txt", 0]);
+  const to = path.join(home, one.rel);
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.copyFileSync(one.abs, to);
+  settleRuns(home, new Set());
+  const kept = JSON.parse(fs.readFileSync(path.join(at, "run.json"), "utf8")).run.calls;
+  assert.deepEqual(kept.map((x) => x.apart), [undefined, undefined]);
+  comesBack(kept[1], path.join(at, "call-101"));
+  assert.deepEqual([fs.readdirSync(apartDir(kept[1])), fs.existsSync(path.dirname(to))], [["draft.txt"], false]);
+});

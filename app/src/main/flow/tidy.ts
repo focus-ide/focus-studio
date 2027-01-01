@@ -145,11 +145,20 @@ export async function planTidy(dir: string, s: FlowScheme, r: FlowRun, told: Spo
 
 async function sumOf(file: string): Promise<string> { const h = createHash("sha1"); for await (const part of fs.createReadStream(file)) h.update(part as Buffer); return h.digest("hex"); }
 
-/** Deletes what is free, at once: between the last look at what was said (told) and the end of it nobody says anything. files: what was given. What a program holds, or wrote meanwhile, is for another time (held). */
-export function sweep(plan: Tidy, files: FlowFile[], dir: string, told: Spoken): { files: number; bytes: number; held: number } {
+/** Of what was found free that of which nobody has spoken meanwhile either. */
+export const stillFree = (plan: Tidy, dir: string, told: Spoken): Tidy => ({ ...plan, free: plan.free.filter((x) => !meant(dir, x, told)) });
+/** So many files are deleted in one go: the window waits that long. */
+const AT_ONCE = 40;
+/** Deletes what is free. still: nobody has said anything since that was looked at last, asked before each handful; else the rest is for another time, as what a program holds or wrote meanwhile (held). files: what was given. */
+export async function sweep(plan: Tidy, files: FlowFile[], dir: string, still: () => boolean = () => true): Promise<{ files: number; bytes: number; held: number }> {
   const out = { files: 0, bytes: 0, held: plan.unread ? 1 : 0 };
-  for (const x of plan.free) if (/^call-\d+[\\/]tmp$/.test(path.relative(dir, x.at)) && !meant(dir, x, told)) {
-    for (const f of x.files) try { const st = fs.lstatSync(f.at); if (st.size !== f.size || st.mtimeMs !== f.mtime) throw new Error("another one by now"); fs.unlinkSync(f.at); out.files++; out.bytes += f.size; } catch { if (fs.existsSync(f.at)) out.held++; }
+  let n = 0;
+  for (const x of plan.free) if (/^call-\d+[\\/]tmp$/.test(path.relative(dir, x.at))) {
+    if (!still()) { out.held++; break; }
+    for (const f of x.files) {
+      if (++n % AT_ONCE === 0) { await new Promise((go) => setImmediate(go)); if (!still()) { out.held++; break; } }
+      try { const st = fs.lstatSync(f.at); if (st.size !== f.size || st.mtimeMs !== f.mtime) throw new Error("another one by now"); fs.unlinkSync(f.at); out.files++; out.bytes += f.size; } catch { if (fs.existsSync(f.at)) out.held++; }
+    }
     noEmpty(x);
   }
   if (out.files) seal(files, dir); // (one name of a read-only file is deleted: the mark may be lost with its other names)

@@ -210,12 +210,12 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
     let wait: FlowSquare["wait"];
     if (v.wait !== undefined || v.then !== undefined) {
       const m = /^(\d+)\s*(m|h|d)$/.exec(String(v.wait ?? "")), then = parcelName(v.then, "does, then"), p = all.find((x) => x.name === then)?.content;
-      if (!m) bad(`does: wait is how long the user is waited for: "30m", "12h", "2d"; got ${quote(v.wait)}.`);
+      if (!m || !Number(m[1])) bad(`does: wait is how long the user is waited for: "30m", "12h", "2d"; got ${quote(v.wait)}.`);
       if (p && (p.text || p.files || p.pick)) bad(`does: then is a parcel that is its name alone (nobody writes a text when the user does not answer), [${then}] holds more.`);
       if (m && then) wait = { ms: Number(m[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[m[2] as "m" | "h" | "d"], then };
     }
     const lead = v.lead === undefined ? undefined : /^(\d+)\s*m$/.exec(v.lead === true ? "1m" : String(v.lead));
-    if (lead === null) bad(`does: lead is how long after the opinion of the one who leads it goes in the user's place, "1m", "5m", or true for one minute; got ${quote(v.lead)}.`);
+    if (lead === null || (lead && !Number(lead[1]))) bad(`does: lead is how long after the opinion of the one who leads it goes in the user's place, "1m", "5m", or true for one minute; got ${quote(v.lead)}.`);
     if (lead && wait) bad("does: lead and wait do not go together: either the one who leads chooses when the user does not come, or one parcel goes by itself.");
     if (v.tells !== undefined && v.tells !== true) bad(`does: tells is true (the one who leads is woken when the square opens) or left out; got ${quote(v.tells)}.`);
     if (shows !== undefined && !Array.isArray(shows)) bad(`does: shows is a list of parcels; got ${quote(shows)}.`);
@@ -564,6 +564,8 @@ function whole(s: FlowScheme, around?: FlowScheme): FlowFault[] {
     if (pair) out.push({ ...p.at, warn: true, text: `[${p.name}] is given by ${label(pair[0])} and ${label(pair[1])}, which may work at the same time: shows and last() give only the later one. Two parcels tell them apart.` });
   }
   for (const q of s.squares) if (q.wait && !s.arrows.some((a) => a.from === q.id && a.parcel === q.wait!.then)) out.push({ ...q.at, text: `${label(q)}: then is [${q.wait.then}], but no arrow carries it from there.` });
+  for (const p of s.parcels) if (p.content.hidden) for (const q of s.squares) if (!q.who && (q.shows.includes(p.name) || s.arrows.some((a) => a.to === q.id && a.parcel === p.name))) out.push({ ...q.at, warn: true, text: `${label(q)} lays [${p.name}] before the user, which is hidden from them till the run ends: there they see it.` });
+  for (const w of s.watchers ?? []) if (s.arrows.some((a) => a.parcel === w.watches && a.to === "end")) out.push({ ...w.at, warn: true, text: `${label(w)} looks at [${w.watches}], and that ends the run: the one it ends with is looked at by nobody.` });
   for (const q of s.squares) if (q.each) out.push(...whole(q.each.scheme, s));
   for (const x of s.stages ?? []) if (!s.squares.some((q) => stagesAround(s, q.stage).includes(x.name))) out.push({ ...x.at, text: `The stage "${x.name}" has no squares: those told after its line, or in its function, belong to it.` });
   // one that was written at the end of the file, under a stage that is not its own

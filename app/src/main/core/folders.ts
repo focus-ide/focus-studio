@@ -11,6 +11,8 @@ export function inFolder(dir: string, p: string): boolean {
   const d = projectKey(dir), k = projectKey(p);
   return k === d || k.startsWith(d.endsWith(path.sep) ? d : d + path.sep);
 }
+/** A place on another computer: to look there may take long when that one does not answer. */
+export const onNetwork = (p: string) => /^[\\/]{2}(?![?.][\\/])/.test(p);
 /** A folder that holds everything: a disk, the user's own folder or what it lies in. */
 export const isWide = (d: string) => path.dirname(d) === d || inFolder(d, home) || projectKey(d) === projectKey(home);
 /** Where programs keep sign-ins and keys: what begins with a dot right in the user's own folder (.ssh), and the folder of the programs' data, but for the temporary files in it. */

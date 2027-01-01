@@ -15,6 +15,8 @@ export interface FlowApi extends FlowPartsApi, AttachApi, VoiceApi {
   /** no: the run they were asked about. */
   flowStop(id: string, no: number): void;
   /** Another scheme of the tab is opened. */
+  /** The answer to FlowShot.strange. */
+  flowStrange(id: string, yes: boolean): void;
   flowOpen(id: string, name: string): void;
   /** Which run is looked at, 0: the scheme; a run that is over goes off the view. */
   flowShow(id: string, no: number): void;

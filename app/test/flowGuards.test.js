@@ -6,7 +6,7 @@ const { afterEach, test } = require("node:test");
 const { addTab, main, tmp, withScheme } = require("./setup");
 
 withScheme(); // (node alone is started, for the command)
-const electron = require("electron"), members = main("members/memberLifecycle"), input = main("members/terminalInput"), processes = main("core/processes"), told = [];
+const members = main("members/memberLifecycle"), input = main("members/terminalInput"), processes = main("core/processes"), told = [];
 members.startMember = (m) => { m.pty = { pid: 0, write() {}, kill() {} }; m.up = true; };
 members.stopMember = (m) => { m.pty = undefined; return []; };
 input.memberSend = (m, text) => told.push([m.name, text]);
@@ -44,21 +44,23 @@ test("a \"for each\" with a thing nobody has begun does not merely wait", () => 
 });
 
 test("a tab out of an archive starts nothing before the user's yes, and asks once", async () => {
-  const t = tab("g1"), asked = [];
-  let answer = 1;
-  electron.dialog.showMessageBox = async (_w, o) => { asked.push(o.detail); return { response: answer }; };
+  const t = tab("g1", { Notes: NOTES.replace('prompt: "write" }', 'prompt: "write", allow: ["powershell", "web"] }') }), asks = () => run.flowShot("g1").strange;
   fs.mkdirSync(path.join(t.home, ".duo"), { recursive: true });
   fs.writeFileSync(path.join(t.home, ".duo", "imported"), "");
   const l = await start(t, "one"), call = l.r.calls[0];
+  await until(asks);
+  assert.deepEqual(asks(), [["AI", "Ann (Claude). May without a question: powershell, web"]]);
+  assert.deepEqual([told.length, call.trouble], [0, undefined]);
+  run.answerStrange("g1", false);
   await until(() => call.trouble);
-  assert.deepEqual([asked.length, told.length, call.trouble.k, call.state], [1, 0, "failed", "waiting"]);
-  assert.match(asked[0], /AIs: Ann \(/);
-  answer = 0;
+  assert.deepEqual([asks(), told.length, call.trouble.k, call.state], [undefined, 0, "failed", "waiting"]);
   await run.answerByAi("g1", "m1", { call: call.id, parcel: "", text: "go on", files: [], picked: [] });
+  await until(asks);
+  run.answerStrange("g1", true);
   await until(() => told.length);
   await start(t, "two");
   await turn();
-  assert.deepEqual([asked.length, told.length], [2, 2]);
+  assert.deepEqual([asks(), told.length], [undefined, 2]);
 });
 
 test("a command that leaves a program behind, which holds its output, is over when it is over", async () => {
@@ -119,6 +121,27 @@ test("the one who leads brings files of the tab, and others only when the user n
   assert.match(await run.tellRuns("g4", "m1", { runs: [], text: "see", quote: "", files: [far], item: "", allow: [] }), /^Nobody was told anything\. From elsewhere/);
   postToChat("g4", "user", `take "${path.dirname(far)}"`);
   assert.equal((await start(t, "two", [far])).r.givens[0].files.length, 1);
+});
+
+const WAITS = `export default (flow) => {
+  const block = flow.block("Notes"), task = block.input("Task", { text: true }), note = block.parcel("Note", { text: true }), ok = block.parcel("Ok"), again = block.parcel("Again");
+  const ann = block.ai("claude", { name: "Ann", prompt: "write" }).does("writes"), you = block.person.does("reads", { shows: [note], wait: "1m", then: again });
+  block.arrow(block.start, ann, task); block.arrow(ann, you, note); block.arrow(you, block.end, ok); block.arrow(you, ann, again);
+};`;
+test("a step that answers by itself sends the work round three times, then it waits for the user", async () => {
+  assert.match(build(WAITS).faults.map((f) => f.text).join(), /goes round without them/);
+  const t = tab("g7", { Notes: WAITS }), l = await start(t, "one"), yours = () => l.r.calls.filter((c) => c.square.startsWith("/")).at(-1);
+  for (let i = 0; i < 4; i++) {
+    await gives(t, l, `v${i}`);
+    const c = yours();
+    assert.equal(c.state, "open");
+    c.askedAt -= 120_000;
+    run.flowLimits();
+    await until(() => c.state === "done" || c.term?.held);
+    assert.deepEqual([i, c.state, !!c.term?.held], i < 3 ? [i, "done", false] : [i, "open", true]);
+    await turn();
+  }
+  assert.match(tabState("g7").msgs.at(-1).text, /3 times in a row/);
 });
 
 test("a run whose last parcel was not written and that is stopped then is not told of as done", async () => {

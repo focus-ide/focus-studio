@@ -3,6 +3,7 @@ import { type ChildProcess, spawn } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import type { FlowCode, FlowTool } from "../../flowTypes";
+import { log } from "../core/log";
 import { commonBinDirs, findExecutable, isWin, killAll } from "../core/processes";
 import type { Ran } from "./build";
 import { TRIES } from "./tidy";
@@ -44,6 +45,7 @@ export async function runCommand(argv: string[], cwd: string, seconds: number, o
     : spawn(exe, args, { cwd, env, windowsHide: true, detached: !isWin, stdio: ["ignore", "pipe", "pipe"] });
   started(p);
   const from = Date.now(), file = fs.createWriteStream(out);
+  file.on("error", (e) => { kept = MOST_KEPT; log(`workflow: what a command says is not kept whole in ${out}: ${e}`); });
   let tail = "", kept = 0, all = 0, timedOut = false, late: NodeJS.Timeout | undefined, grace: NodeJS.Timeout | undefined;
   const code = await new Promise<number | null>((done, no) => {
     let over: { code: number | null } | undefined;

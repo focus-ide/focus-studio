@@ -27,7 +27,7 @@ function locked() {
 /** From scheme.ts: build this file; run its code for a call, or on what was given in it. */
 export type SchemeOrder = { op: "build"; source: string; name: string; folder: string } |
   { op: "code"; id: number; on: "call" | "give" | "run"; call: FlowCall; square: string; came: FlowGiven[]; givens: FlowGiven[]; given?: FlowGiven; ran?: Ran | Report; before?: FlowGiven[] };
-export type SchemeReply = { op: "built"; build: FlowBuild } | { op: "answer"; id: number; value?: unknown; fault?: FlowFault };
+export type SchemeReply = { op: "built"; build: FlowBuild } | { op: "begun"; id: number } | { op: "answer"; id: number; value?: unknown; fault?: FlowFault };
 
 const tell = (r: SchemeReply) => own.send!(r);
 let built: Built | undefined, source = "";
@@ -42,6 +42,7 @@ own.on("message", async (o: SchemeOrder) => {
     built = build(o.source, o.name, o.folder);
     return tell({ op: "built", build: { scheme: built.scheme, faults: built.faults } });
   }
+  tell({ op: "begun", id: o.id });
   try {
     const view = callView(o.call, o.came, o.givens, o.before), code = built?.handlers;
     const value = o.on === "run" ? await code?.run.get(o.square)?.(view, o.ran) : o.on === "call" ? await code?.call.get(o.square)?.(view) : await code?.give.get(o.square)?.(view, o.given!);

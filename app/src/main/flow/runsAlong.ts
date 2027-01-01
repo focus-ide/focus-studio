@@ -2,7 +2,7 @@
 // those of the chat's AIs do; in the new place what of them has come is kept. Plain files, the tab need not be open. No electron here.
 import * as fs from "fs";
 import * as path from "path";
-import type { FlowAi, FlowRun, FlowScheme } from "../../flowTypes";
+import type { FlowAi, FlowCall, FlowRun, FlowScheme } from "../../flowTypes";
 import type { MemberKind } from "../../tabTypes";
 import { newest, writeSafe } from "../core/safeFile";
 import { filesOf } from "./each";
@@ -27,7 +27,7 @@ function kept(dir: string): { at: string; d: Kept }[] {
     } catch { return []; } // not a run's folder
   });
 }
-const unfinished = (dir: string) => kept(dir).filter(({ d }) => d.run.state !== "done" && d.run.state !== "stopped");
+export const unfinished = (dir: string) => kept(dir).filter(({ d }) => d.run.state !== "done" && d.run.state !== "stopped");
 
 const nameOfRun = ({ d }: { d: Kept }) => d.title || d.name || String(d.run.no);
 /** The names of the tab's runs that are not over. */
@@ -51,6 +51,9 @@ export function runsOf(dir: string): { names: string[]; talks: { kind: MemberKin
 /** The tab has come to a new place. own: the conversations that are there for it: a participant without one begins anew. The subscriptions are those of the other
  *  computer. Nobody is to write into the copy of the scheme's folder: an archive does not keep that. */
 export function settleRuns(dir: string, own: Set<string>) {
+  // the folders in which AIs worked apart are the other computer's, or another tab's here: what an AI had made there came along (apart.ts)
+  const alone = (calls: FlowCall[] = []): boolean => calls.map((c) => { const had = !!c.apart; delete c.apart; return [had, ...(c.subs ?? []).map((x) => alone(x.run?.calls))].some(Boolean); }).some(Boolean);
+  for (const { at, d } of kept(dir)) try { if ([alone(d.run.calls), alone(d.run.gone?.calls)].some(Boolean)) writeSafe(path.join(at, "run.json"), JSON.stringify(d, null, 1)); } catch { /* one that is not understood stays as it came */ }
   // what a run was given is not to be written to here either
   for (const { at, d } of kept(dir)) try { seal(filesOf(d.scheme, d.run).map((f) => ({ ...f, path: path.resolve(dir, path.sep === "/" ? f.path.replace(/\\/g, "/") : f.path) })), at); } catch { /* one that is not understood stays as it came */ }
   for (const { at, d } of unfinished(dir)) try {

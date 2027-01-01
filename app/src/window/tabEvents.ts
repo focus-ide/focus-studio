@@ -3,6 +3,7 @@ import type { AllLimits, SubInfo } from "../tabTypes.js";
 import { api } from "./boot.js";
 import { showError } from "./confirmDialogs.js";
 import { showEmpty } from "./emptyScreen.js";
+import { askStrange } from "./flow/flowStrange.js";
 import { holdMarks } from "./marking.js";
 import { OUTSIDE } from "./outsideExperts.js";
 import { outside } from "./stateSummary.js";
@@ -43,7 +44,7 @@ export function wireTabEvents() {
   api.onChatMsg((id, m) => pages.get(id)?.message(m));
   api.onGrabKey((held) => { holdMarks(held ? current?.root : undefined); });
   api.onBoardHand((no, id, ids) => void (pages.get(id)?.board.hand(ids) ?? Promise.resolve({ error: "" })).catch((e) => ({ error: String(e) })).then((x) => api.boardHanded(no, x)));
-  api.onFlow((id, shot, front) => pages.get(id)?.setFlow(shot, front));
+  api.onFlow((id, shot, front) => { const p = pages.get(id); p?.setFlow(shot, front); if (p) askStrange(api, id, p.info.title || p.info.id, shot); });
   api.onFlowTime((id, no, time) => pages.get(id)?.flow.worked(no, time));
   api.onResult((id, info) => pages.get(id)?.result.show(info));
   api.onResultReload((id, files) => pages.get(id)?.result.reload(false, files));

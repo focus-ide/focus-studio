@@ -266,7 +266,7 @@ test("what was given stays as it was given; the same file, given again by its pa
 });
 
 test("of the folder of a call only tmp is ever deleted, once its parcel was taken, and not when anything leads into it: a word, a file, what an AI was told", async () => {
-  const t = writing("t2t"), file = path.join(places.tabRoot(t.home), "Notes.ts"), { planTidy, sweep, tabSpoken, tidyRun } = main("flow/tidy"), { bringBack } = main("flow/putAway"), { filesOf } = main("flow/each");
+  const t = writing("t2t"), file = path.join(places.tabRoot(t.home), "Notes.ts"), { planTidy, stillFree, sweep, tabSpoken, tidyRun } = main("flow/tidy"), { bringBack } = main("flow/putAway"), { filesOf } = main("flow/each");
   fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('block.parcel("Note", { text: true })', 'block.parcel("Note", { text: true, files: [1, 3] })'));
   const l = await run.startRun(t, "Notes", "m1", { text: "x", files: [] }), dir = l.dir, lay = (n, rel, text = `made by ${n}`) => { const f = path.join(dir, `call-${n}`, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
   l.tidies = undefined; // (by hand here)
@@ -313,14 +313,15 @@ test("of the folder of a call only tmp is ever deleted, once its parcel was take
   assert.deepEqual(await free(), ["call-101"]);
   // the last look is right before it is deleted; then only tmp goes. By hand it is carried away and can be brought back
   const plan = await look(), before = here(101);
-  assert.deepEqual([sweep(plan, filesOf(l.s, l.r), dir, await told("x.y")).files, here(101)], [0, before]);
+  assert.deepEqual([(await sweep(stillFree(plan, dir, await told("x.y")), filesOf(l.s, l.r), dir)).files, here(101)], [0, before]);
+  assert.deepEqual([(await sweep(plan, filesOf(l.s, l.r), dir, () => false)).files, here(101)], [0, before]); // somebody speaks
   const to = path.join(tmp, "t2t-away"), left = [...own, "hat.obj"].sort();
   assert.equal((await tidyRun(dir)).plan.free.length, 1);
   await tidyRun(dir, to);
   assert.deepEqual([here(101), fs.existsSync(path.join(dir, "call-101", "tmp")), here(103)], [left, false, ["tmp/hat.gltf", "tmp/tex.png"]]);
   assert.deepEqual([await bringBack(to), here(101)], [{ back: 5, stays: [] }, before]);
   await run.giveByPerson("t2t", 106, { parcel: "Ok" });
-  assert.deepEqual([sweep(await look(), filesOf(l.s, l.r), dir, await told()).files, here(101)], [5, left]);
+  assert.deepEqual([(await sweep(await look(), filesOf(l.s, l.r), dir)).files, here(101)], [5, left]);
 });
 
 test("a word in another run of the tab while a run is looked over: what it names stays", async () => {

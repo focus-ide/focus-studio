@@ -1,7 +1,6 @@
 // The workflows of the tabs: the scheme that is open in each, its run, the participants at work. The rules of the course are in
 // engine.ts; here the AIs are started and called, their limits and failures are seen to, the parcels are kept in the tab's folder.
 import type { ChildProcess } from "child_process";
-import { dialog } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import type { FlowAi, FlowAnswer, FlowCall, FlowChecked, FlowFile, FlowGiven, FlowLet, FlowLetAnswer, FlowPlaces, FlowPoint, FlowPut, FlowRemark, FlowReturn, FlowRun, FlowSay, FlowScheme, FlowShot, FlowSlot, FlowSquare, FlowTime, FlowTold } from "../../flowTypes";
@@ -40,7 +39,7 @@ import { drawnBy, elsewhere } from "../tabs/elsewhere";
 import { tabDataDir } from "../tabs/tabFolders";
 import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type Tab, tabs } from "../tabs/tabs";
 import { adviceWords, owed, owedWords, unadvised } from "./advice";
-import { apartDir, belongs, bring, bringAll, bringBefore, bringOwn, dissolve, givenBack, madeThere, noPaths } from "./apart";
+import { apartDir, belongs, bring, bringAll, bringBefore, bringOwn, calledBy, comesBack, dissolve, givenBack, madeThere, noPaths } from "./apart";
 import { asked, begin, behindJoin, callOf, castOf, cut, give, givenOf, type Gift, goOn, handed as handedTo, made, parcelOf, pass, pickFrom, refusal, restsAt, roundOf, seesOnly, squareOf, stop, toAsk, waysOut, wrongIn } from "./engine";
 import { tellTitle, titleOf as titleOf_ } from "../tabs/tabTitle";
 import { closedAt } from "../window/windowState";
@@ -60,7 +59,7 @@ import { byAnswer, foundBy, foundWords } from "./toolSquare";
 import { findFlow, folderOf, freeze, isDir, melt, mended, ofTab, putTypes, shownFile, tabRoot } from "./places";
 import { openScheme, type Scheme } from "./scheme";
 import { once, seal } from "./store";
-import { type Known, stampNow, sweep, tabSpoken, wordsIn } from "./tidy";
+import { type Known, stampNow, sweep, wordsIn } from "./tidy";
 import { planAside } from "./tidyAside";
 import { type Asks, earlier, lacks, MOST, mostOf, type Needs, needsOf, SORTS, sum, type Takes, takesOf, together } from "./slots";
 import { against, hear, left, readable, say, saysOf, silent, unhear, unheard, unseal, wakes } from "./talk";
@@ -218,7 +217,7 @@ export function flowShot(id: string): FlowShot | undefined {
   const mine = ofTab(t.home).map((x) => x.name), schemes = mine.includes(f.name) ? mine : [f.name, ...mine];
   return {
     name: f.name, file: shownFile(t.home, goes ? l.scheme.file : f.file), scheme, faults: l ? [] : f.draft.faults,
-    ...(schemes.length > 1 ? { schemes, ...(stays(f) ? { held: true as const } : {}) } : {}),
+    ...(schemes.length > 1 ? { schemes, ...(stays(f) ? { held: true as const } : {}) } : {}), ...(firstAsks.has(id) ? { strange: firstAsks.get(id)!.rows } : {}),
     microskills: Object.fromEntries((scheme ? microskillsOf(scheme) : []).map((x) => [x, calledSo(x, uiLang(), skillsAt(f))])),
     experts: scheme ? expertsNow(scheme, swapsIn(f), skillsAt(f)) : {},
     accounts: Object.fromEntries((scheme ? seatsIn(scheme) : []).map(([seat, a]) => [seat, account(seat, a)])),
@@ -734,20 +733,30 @@ const markOf = (t: Tab) => path.join(tabDataDir(t.home), "imported");
 const strange = (t: Tab): boolean => { try { return fs.readFileSync(markOf(t), "utf8").trim() !== LET; } catch { return false; } };
 /** What begins when it goes on, not the user's own step. */
 const starts = (who: string) => !!who && who !== EACH;
-const firstAsks = new Map<string, Promise<boolean>>();
-/** Before the first program or AI that a workflow of such a tab starts the user is asked, once for the tab: the programs stand there as they would be started. */
+const firstAsks = new Map<string, { rows: [what: string, text: string][]; answer: (yes: boolean) => void; asked: Promise<boolean> }>();
+/** The user has answered in the window. */
+export function answerStrange(id: string, yes: boolean) { firstAsks.get(id)?.answer(yes); }
+/** Before the first program or AI that a workflow of such a tab starts the user is asked, once for the tab, in the window (FlowShot.strange): every command stands there whole, every tool with its settings, every AI with
+ *  what it may do without a question. */
 function mayBegin(l: Live): Promise<boolean> {
-  const t = l.tab, asked_ = firstAsks.get(t.id);
-  if (asked_) return asked_;
-  const cut_ = (x: string) => (x.length > 160 ? `${x.slice(0, 159)}…` : x), all = [...new Set(allSquares(l.s).flatMap((q) => (q.code?.argv ? [cut_(q.code.argv.join(" "))] : [])))], ais = [...new Set(allAis(l.s).map((a) => `${a.name} (${SORT[a.kind]})`))];
-  const detail = [all.length ? `${tr("flow.strangePrograms", { name: l.name })}\n${all.slice(0, 12).join("\n")}${all.length > 12 ? `\n+${all.length - 12}` : ""}` : "", ais.length ? `${tr("flow.strangeAis")} ${ais.join(", ")}` : "", tr("flow.strangeWhy")].filter(Boolean).join("\n\n");
-  const answer = dialog.showMessageBox(win!, { type: "warning", buttons: [tr("flow.strangeYes"), tr("flow.strangeNo")], defaultId: 1, cancelId: 1, noLink: true, message: tr("flow.strange"), detail }).then(({ response }) => {
-    log(`workflow [${t.id}]: out of an archive, its programs ${response ? "are not let begin" : "may begin"}`);
-    if (!response) writeSafe(markOf(t), LET);
-    return !response;
-  }).finally(() => firstAsks.delete(t.id));
-  firstAsks.set(t.id, answer);
-  return answer;
+  const t = l.tab, was = firstAsks.get(t.id);
+  if (was) return was.asked;
+  const codes = allSquares(l.s).flatMap((q) => q.code ?? []), rows: [string, string][] = [
+    ...codes.flatMap((c): [string, string][] => (c.argv ? [[tr("flow.strangeProgram"), c.argv.join(" ")]] : [])),
+    ...codes.flatMap((c): [string, string][] => (c.tool ? [[tr("flow.strangeTool"), [c.tool.name, ...c.tool.files, ...(c.tool.set ? [JSON.stringify(c.tool.set)] : [])].join(" ")]] : [])),
+    ...[...new Map(allAis(l.s).map((a) => [`${a.name} ${a.kind} ${a.allow}`, a])).values()].map((a): [string, string] => [tr("flow.strangeAi"), `${a.name} (${SORT[a.kind]})${a.allow?.length ? `. ${tr("flow.strangeAllow")} ${a.allow.join(", ")}` : ""}`]),
+  ];
+  let answer = (_yes: boolean) => { /* set below */ };
+  const asked = new Promise<boolean>((ok) => { answer = ok; }).then((yes) => {
+    log(`workflow [${t.id}]: out of an archive, its programs ${yes ? "may begin" : "are not let begin"}`);
+    firstAsks.delete(t.id);
+    if (yes) writeSafe(markOf(t), LET);
+    show(t.id);
+    return yes;
+  });
+  firstAsks.set(t.id, { rows: [...new Map(rows.map((x) => [x.join(" "), x])).values()], answer, asked });
+  show(t.id, true);
+  return asked;
 }
 /** ... for the calls whose time has come: with a yes they are made, else they stand until somebody has them made again, which asks once more. */
 function askFirst(l: Live) {
@@ -859,6 +868,7 @@ let workerSeq = 1;
 const only = (l: Live, c: FlowCall) => seesOnly(at(l, c).s, c);
 /** Where a participant is at work in a call, and by which rules: its program starts with both. */
 function seated(l: Live, c: FlowCall, m: Member) {
+  if (only(l, c)) comesBack(c, callDir(l, c));
   const w = m.worker!, apart = only(l, c) ? apartDir(c) : undefined;
   if (w.rules && !apart && !w.home) return;
   if (apart) belongs(c, l.dir);
@@ -1066,6 +1076,8 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
   const last = (name: string) => (newest_(name) ?? newest_(name.slice(0, colon(name)))?.filter((x) => x.role === name.slice(colon(name) + 1)) ?? []).map((x) => x.path);
   if (q.code!.argv) {
     let p: ChildProcess | undefined;
+    const none = q.gate || q.code!.gives ? [...new Set(q.code!.argv.flatMap((w) => [...w.matchAll(/\{files?:([^}]*)\}/g)].map((x) => x[1])).filter((x) => !last(x).length))] : [];
+    if (none.length) throw new Error(`${none.map((x) => `[${x}]`).join(", ")} ${none.length > 1 ? "hold" : "holds"} no file for this command, so it was not started: it would have checked nothing.`);
     if (l.place.repo) while (moving.has(projectKey(l.place.repo))) { await sleep(500); if (gone()) return; } // (branches change their folders right now)
     const cwd = cwdOf(l, q, dir), done = commandAt(cwd, titleOf_(t), `Workflow (${q.what})`);
     ran = await runCommand(filled(q.code!.argv, dir, ownFolder(l), last), cwd, q.code!.timeout!, path.join(dir, "output.txt"), (x) => { p = x; l.procs.add(x); l.ends.set(c.id, () => { if (x.pid) killAll(x.pid, () => undefined); }); }).finally(() => { done(); if (p) l.procs.delete(p); l.ends.delete(c.id); });
@@ -1097,7 +1109,8 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
   if (x.fault) throw new Error(faultLine(x.fault, shownFile(t.home, l.scheme.file)));
   const v = x.value as { parcel?: unknown; text?: unknown; files?: unknown; pick?: unknown; points?: unknown; checked?: unknown } | undefined, name = q.gate?.on ?? q.code!.gives ?? (typeof v?.parcel === "string" ? v.parcel : (v?.parcel as { name?: string } | undefined)?.name);
   if (!v || !name) throw new Error("The square's code returned no parcel: it must return { parcel, text, files }.");
-  const files = (Array.isArray(v.files) ? v.files : []).map((one: unknown) => {
+  if (v.files !== undefined && v.files !== null && !Array.isArray(v.files)) throw new Error(`The square's code returned files that are no list: ${JSON.stringify(v.files).slice(0, 80)}.`);
+  const files = ((v.files ?? []) as unknown[]).map((one: unknown) => {
     if (typeof one === "string") return path.resolve(dir, one);
     const o = one as { name?: unknown; text?: unknown }, to = path.join(dir, path.basename(String(o?.name ?? "").replace(/[<>:"|?*\x00-\x1f]/g, "_")));
     if (!o?.name || typeof o.text !== "string" || to === dir) throw new Error("files: names of files that lie in the call's folder, or { name, text } for new ones.");
@@ -1267,7 +1280,9 @@ async function ask(l: Live, c: FlowCall, all: Member[], a: Ask) {
     // what the code would have added is missing, the work itself can be done: the one who leads hears of it
     if (x.fault) tell(l, "flow.codeFailed", { square: squareName(l, c), why: `onCall: ${faultLine(x.fault, shownFile(l.tab.home, l.scheme.file))}` }, { chat: true });
     a.note = typeof v === "string" ? v : typeof v?.note === "string" ? v.note : undefined;
-    a.refs = typeof v === "object" && Array.isArray(v?.refs) ? v.refs.map((f) => path.resolve(l.tab.home, String(f))) : undefined;
+    const refs = typeof v === "object" && Array.isArray(v?.refs) ? v.refs.map(String) : [], strays = [...new Set([...elsewhere(l.tab, refs, [l.tab.home, ...dirsOf(l), ownFolder(l)], true), ...refs.filter((f) => !isOne(path.resolve(l.tab.home, f), !only(l, c)))])];
+    a.refs = refs.length ? refs.filter((f) => !strays.includes(f)).map((f) => path.resolve(l.tab.home, f)) : undefined;
+    if (strays.length) tell(l, "flow.codeFailed", { square: squareName(l, c), why: `onCall, refs: ${strays.join(", ")}: no file of the tab's folder, of the project or of the scheme's folder` }, { chat: true });
     const over = all.find((m) => heldTill(m)); // the code may have taken long
     if (over) { l.asks.delete(c.id); held(l, c, over, heldTill(over)!); return; }
   }
@@ -1286,6 +1301,8 @@ async function ask(l: Live, c: FlowCall, all: Member[], a: Ask) {
   save(l);
   show(l.tab.id);
 }
+/** A file is there, or a folder where one will do. */
+const isOne = (f: string, folder: boolean) => { try { const s = fs.statSync(f); return s.isFile() || (folder && s.isDirectory()); } catch { return false; } };
 /** What an AI is told in a call beside the parcels stays with the call: the files that were named to it are not deleted. */
 function tells(c: FlowCall, words: (string | undefined)[], refs: string[] = []) { const all = [c.told?.note, ...words].filter(Boolean).join("\n"), files = [...c.told?.refs ?? [], ...refs.map((f) => ({ path: f }))]; if (all || files.length) c.told = { ...(all ? { note: all } : {}), ...(files.length ? { refs: files } : {}) }; }
 /** The microskills of a call, whole, with a copy of them in its folder: every time the call is told, so that no lost conversation takes them away. */
@@ -1577,6 +1594,18 @@ function spent(l: Live) {
   if (l.r.time && now - k.told >= TELL_MS) { k.told = now; win?.webContents.send("flow-time", l.tab.id, l.r.no, l.r.time); }
   if (now - k.kept >= KEEP_MS && !l.unsaved && !l.behind) { k.kept = now; save(l); }
 }
+/** So many times one after another a step of the user is answered without them while that sends the work round again. */
+const ALONE = 3;
+/** ... then it stands until they come: with nobody there the work would go round for ever. */
+function roundAlone(l: Live, c: FlowCall, parcel: string): boolean {
+  const p = at(l, c), its = p.r.calls.filter((x) => x.square === c.square && x.state === "done" && !x.off).slice(-ALONE);
+  if (!p.s.arrows.some((a) => a.from === c.square && a.parcel === parcel && a.back && !a.context && a.rounds === undefined) || its.length < ALONE || !its.every((x) => givenOf(p.r, x.gave ?? 0)?.term)) return false;
+  c.term = { ...c.term, held: true };
+  tell(l, "flow.roundAlone", { square: squareName(l, c), n: ALONE }, { quiet: true, chat: true });
+  save(l);
+  show(l.tab.id);
+  return true;
+}
 function look(l: Live) {
   if ((l.unsaved || l.behind) && ["running", "done"].includes(l.r.state)) settled(l); // (the last parcel of a run may be what is not written yet)
   if (l.r.state !== "running") return;
@@ -1589,6 +1618,7 @@ function look(l: Live) {
   for (const c of allCalls(l)) { // the user did not answer for as long as the scheme waits
     const w = c.state === "open" ? squareOfCall(l, c).wait : undefined;
     if (!w || c.term?.no !== undefined || c.term?.held || l.taking.has(c.id) || Date.now() - (c.term?.from ?? c.askedAt ?? 0) <= w.ms) continue;
+    if (roundAlone(l, c, w.then)) continue;
     const square = squareName(l, c), parcel = onButton(at(l, c).s, c.square, w.then), not = (why: string) => { if (c.state !== "open" || l.r.state !== "running") return; c.term = { ...c.term, no: why }; tell(l, "flow.waitedNot", { square, parcel, why }, { quiet: true, chat: true }); save(l); show(l.tab.id); };
     void take(l, c, { parcel: w.then, term: true }, { taken: () => tell(l, "flow.waited", { square, parcel }, { quiet: true, chat: true }) }).then((why) => { if (why) not(why); }, (e) => not(e instanceof Error ? e.message : String(e)));
   }
@@ -1596,6 +1626,7 @@ function look(l: Live) {
     const ms = c.state === "open" ? squareOfCall(l, c).lead?.ms : undefined, o = c.opinion;
     if (ms && l.r.seeks && !c.term?.held) { c.term = { ...c.term, held: true }; save(l); show(l.tab.id); } // (they are there: they have just sent the one who leads to look for the mistake)
     if (!ms || !o || c.term?.held || c.term?.no !== undefined || l.taking.has(c.id) || Date.now() - o.at <= ms) continue;
+    if (roundAlone(l, c, o.parcel)) continue;
     const square = squareName(l, c), parcel = `${onButton(at(l, c).s, c.square, o.parcel)}${o.picked?.length ? `: ${o.picked.join(", ")}` : ""}`, not = (why: string) => { if (c.state !== "open" || l.r.state !== "running") return; c.term = { ...c.term, no: why }; tell(l, "flow.waitedNot", { square, parcel, why }, { quiet: true, chat: true }); save(l); show(l.tab.id); };
     void take(l, c, { parcel: o.parcel, text: o.text, picked: o.picked, by: o.by, term: true }, { taken: () => tell(l, "flow.leadChose", { square, parcel }, { quiet: true, chat: true }) }).then((why) => { if (why) not(why); }, (e) => not(e instanceof Error ? e.message : String(e)));
   }
@@ -1812,11 +1843,12 @@ async function tidyNow(l: Live, again: number) {
   l.known = a.known;
   if (a.plan.unread) log(`workflow [${id}]: run ${l.r.no}: its folders are left as they are, a file cannot be read now: ${a.plan.unread}`);
   if (a.plan.free.length) { // what was said and given while that went on, in whichever run of the tab, counts too
-    const now = wordsNow(id), told = await tabSpoken(home, all(), more()), same = await stampNow(l.dir) === a.plan.stamp;
+    const now = wordsNow(id), last = await planAside({ home, dir: l.dir, s: l.s, r: l.r, live: all(), more: more(), known: {}, again: a.plan }), same = await stampNow(l.dir) === a.plan.stamp;
+    if (!last.plan) throw new Error(last.error);
     if (!settledIn(l)) return;
     if (!same) { tidyUp(l, CALM.held, again); return; } // somebody writes: what they wrote is looked into the next time
     if (!now || wordsNow(id) !== now) { tidyUp(l, CALM.ms, again); return; }
-    const { files, bytes, held } = sweep(a.plan, filesOf(l.s, l.r), l.dir, told);
+    const { files, bytes, held } = await sweep(last.plan, filesOf(l.s, l.r), l.dir, () => settledIn(l) && wordsNow(id) === now);
     if (files) { l.tidied = { files: (l.tidied?.files ?? 0) + files, bytes: (l.tidied?.bytes ?? 0) + bytes }; save(l); log(`workflow [${id}]: run ${l.r.no}: ${files} files in tmp of calls that are over are deleted, ${(bytes / 1024 ** 2).toFixed(0)} MB`); }
     if (held && again < 5) tidyUp(l, CALM.held, again + 1);
   } else if (a.plan.unread && again < 5) tidyUp(l, CALM.held, again + 1);
@@ -1851,7 +1883,7 @@ async function giveIt(id: string, by: string, call: number, g: Parameters<typeof
   if (unknown) return unknown;
   const { home } = l.tab, apart = only(l, c) ? apartDir(c) : undefined, x = apart ? parcelOf(p.s, g.parcel) : undefined;
   // (what it gives out of its folder apart is kept in the folder of the call: its words name it there)
-  const gift = !apart ? g : { ...g, text: g.text.split(apart).join(callDir(l, c)), files: givenBack(c, g.files, callDir(l, c), x && asked(p.s, p.r, x, c)?.was.files) };
+  const gift = !apart ? g : { ...g, text: calledBy(g.text, apart, callDir(l, c)), files: givenBack(c, g.files, callDir(l, c), x && asked(p.s, p.r, x, c)?.was.files) };
   const why = await take(l, c, gift, { only: [...(apart ? [apart, callDir(l, c), ...c.apart!.files.map((f) => f.path)] : [home, ...dirsOf(l)]), ...drawnBy(m)], who: as(m), ...(apart ? { from: apart } : {}) });
   return why ? (why.startsWith("Not taken") ? why : `Not taken. ${why}`) : `Taken: [${g.parcel}].${l.unsaved ? UNSAVED : ""} End your turn now, without a summary.`;
 }
@@ -2140,6 +2172,7 @@ export function flowClosed(id: string, atQuit = false, again: (title: string) =>
   for (const l of f.lives) { while (l.unsaved && again(l.title)) save(l); clearInterval(l.timer); }
   if (tabState(id).flowAt !== f.at) { tabState(id).flowAt = f.at; saveTabState(id); }
   closeWatch(f);
+  answerStrange(id, false);
   flows.delete(id);
   openings.delete(id);
   inHands.delete(id);

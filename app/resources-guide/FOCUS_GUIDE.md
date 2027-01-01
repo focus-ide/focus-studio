@@ -179,7 +179,7 @@ themselves lie where Codex keeps all of them. Those of an added subscription lie
 those folders itself, empty, and marks them as trusted, so none of the programs asks about them (Settings → Working with AI, "Trust the
 folders of new tabs", on by default). Turned off, the question comes in every new tab as a card in the chat, and the answer is the
 user's; the card's "Yes, and in all Focus tabs" turns the setting on again. About a tab unpacked from an archive the programs always ask:
-its files came from elsewhere. So does Focus, once for such a tab, before its workflow starts the first program or AI: the window lists what would be started, "Not now" leaves the step standing, and a word to the AI to go on brings the question again.
+its files came from elsewhere. So does Focus, once for such a tab, before its workflow starts the first program or AI: the window lists every program whole, every tool and every AI with what it may do without a question, "No" leaves the step standing, and a word to the AI to go on brings the question again.
 
 **Subscriptions.** Claude and ChatGPT work under the login that is on the computer. Settings → "AI subscriptions" adds more of
 them beside it, e.g. one for work, and AIs under both work at the same time, in one tab too. "Add a Claude subscription" / "Add a GPT

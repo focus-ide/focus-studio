@@ -7,6 +7,7 @@ import { entered, gateWay, knows, wrongPoints } from "./case";
 import { coverOf, pointLine } from "./caseWords";
 import { asked, begin, castOf, type Gift, give, handed, made, parcelOf, refusal, roundOf, squareOf, toAsk, waysOut } from "./engine";
 import { adviceWords } from "./advice";
+import { onNetwork } from "../core/folders";
 import { aiAt, CODE, doneBy } from "./graph";
 import { joined } from "./join";
 import { microskillBrief } from "./microskills";
@@ -26,7 +27,9 @@ const EXT: Record<FlowKind, string> = { image: ".png", model: ".glb", video: ".m
 /** Stand-in files in a folder of their own; gone after the try. */
 class Stage {
   private n = 0;
-  constructor(readonly dir: string, private readonly kindOf: (file: string) => FlowKind) { fs.mkdirSync(dir, { recursive: true }); }
+  readonly dir: string;
+  /** home: the tab's folder. Two tries may go on at the same time. */
+  constructor(home: string, private readonly kindOf: (file: string) => FlowKind) { const runs = path.join(home, "workflow", "runs"); fs.mkdirSync(runs, { recursive: true }); this.dir = fs.mkdtempSync(path.join(runs, "try-")); }
   file(name: string): FlowFile {
     const to = path.join(this.dir, `${++this.n}`, path.basename(name)), body = this.kindOf(name) === "image" ? PNG : Buffer.from(`a stand-in of ${name}\n`);
     fs.mkdirSync(path.dirname(to), { recursive: true });
@@ -46,7 +49,7 @@ class Stage {
     const names = roles ?? (again ? again.was.files.filter((f) => again.keys.includes(f.name.replace(/\.[^.]*$/, "").toLowerCase())).map((f) => f.name) : Array.from({ length: n }, (_x, i) => `${plain(p.name)}-${i + 1}${ext}`));
     return { parcel: p.name, ...(c.text ? { text: `(the text of [${p.name}], 1)` } : {}), files: c.folder ? [this.folder(plain(p.name))] : names.map((x) => this.file(x)), picked: c.pick ? Array.from({ length: c.pick[0] }, (_x, i) => i + 1) : [] };
   }
-  end() { fs.rmSync(this.dir, { recursive: true, force: true }); }
+  end() { try { fs.rmSync(this.dir, { recursive: true, force: true }); } catch { /* a program looks into it */ } }
 }
 /** What a square that sums up others gives, or what is wrong with their answers. */
 const summed = (s: FlowScheme, r: FlowRun, c: FlowCall): { value?: Gift; fault?: FlowFault } => { try { return { value: joined(s, r, c) }; } catch (e) { return { fault: { text: e instanceof Error ? e.message : String(e) } }; } };
@@ -61,7 +64,7 @@ const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t)
 
 /** The scheme's own code on stand-ins, along the way straight down. */
 export async function tryCode(scheme: Scheme, file: string, home: string, kindOf: (f: string) => FlowKind, showCalls: boolean, called = (id: string): { id: string; name: string; about: string } => ({ id, name: id, about: "" })): Promise<string> {
-  const lines: string[] = [], shown = new Set<string>(), stage = new Stage(path.join(home, "workflow", "runs", "try"), kindOf);
+  const lines: string[] = [], shown = new Set<string>(), stage = new Stage(home, kindOf);
   /** Down one scheme; the small one of a "for each" with one thing. */
   const walk = async (s: FlowScheme, above?: FlowRun) => {
     const input = s.parcels.find((p) => p.name === s.input)!, first = stage.gift(s, { givens: [] } as unknown as FlowRun, input);
@@ -84,6 +87,7 @@ export async function tryCode(scheme: Scheme, file: string, home: string, kindOf
         const x: { value?: unknown; fault?: FlowFault } = q.code.join ? summed(s, r, c) : q.code.tool?.pass ? { value: stage.gift(s, r, parcelOf(s, q.code.tool.pass)!, c) } : await scheme.code("run", r, c, undefined, q.code.tool ? standIn(q.code.tool) : q.code.argv ? { code: 0, ok: true, timedOut: false, seconds: 1, text: "(the program is not run in a try)" } : undefined);
         const v = x.value as { parcel?: string | { name: string }; points?: unknown; text?: string; files?: (string | { name: string })[]; pick?: number[]; picked?: number[] } | undefined, name = q.gate?.on ?? q.code.gives ?? (typeof v?.parcel === "string" ? v.parcel : v?.parcel?.name);
         if (x.fault) lines.push(`code of ${who}: ${faultLine(x.fault, file)}`);
+        else if (v?.files && !Array.isArray(v.files)) lines.push(`ERROR code of ${who} returned files that are no list: ${cut(JSON.stringify(v.files), 80)}`);
         else {
           gift = q.code.tool?.pass ? v as Gift : { parcel: name ?? "", text: v?.text || (q.gate || q.code.gives ? "(nothing was found)" : undefined), ...(q.gate || q.code.gives ? foundBy(v ?? {}, !!q.gate) : {}), files: (v?.files ?? []).map((f) => stage.file(typeof f === "string" ? f : f.name)), picked: v?.picked ?? v?.pick };
           const no = refusal(s, r, c, gift) ?? wrongPoints(s, r, { s, r }, c, gift.points ?? [], { parcel: gift.parcel });
@@ -120,10 +124,10 @@ export async function tryCode(scheme: Scheme, file: string, home: string, kindOf
 
 /** A script of answers played through the real checks. */
 export async function trySteps(scheme: Scheme, file: string, home: string, kindOf: (f: string) => FlowKind, input: { text: string; files: string[] }, steps: Step[]): Promise<string> {
-  const s = scheme.scheme!, stage = new Stage(path.join(home, "workflow", "runs", "try"), kindOf), lines: string[] = [];
+  const s = scheme.scheme!, stage = new Stage(home, kindOf), lines: string[] = [];
   const real = (parcel: string) => (f: string): FlowFile => {
     const at = path.resolve(home, f), folder = !!parcelOf(s, parcel)?.content.folder;
-    try { const st = fs.statSync(at); if (folder ? st.isDirectory() : st.isFile()) return { name: path.basename(at), path: at, kind: folder ? "any" : kindOf(at), size: folder ? 0 : st.size }; } catch { /* a stand-in */ }
+    if (!onNetwork(at)) try { const st = fs.statSync(at); if (folder ? st.isDirectory() : st.isFile()) return { name: path.basename(at), path: at, kind: folder ? "any" : kindOf(at), size: folder ? 0 : st.size }; } catch { /* a stand-in */ }
     return folder ? stage.folder(f) : stage.file(f);
   };
   let bad = 0;
