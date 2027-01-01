@@ -31,10 +31,8 @@ jobs:
           $ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
           if ("v$ver" -ne $env:GITHUB_REF_NAME) { throw "the tag is $env:GITHUB_REF_NAME, app/package.json says $ver" }
           "VER=$ver" >> $env:GITHUB_ENV
-          # a version that only mends the one before has no words of its own: those of the newest entry stand for it
-          $note = Get-Content release-notes.json -Raw | ConvertFrom-Json | Select-Object -First 1
+          $note = Get-Content release-notes.json -Raw | ConvertFrom-Json | Where-Object version -eq $ver
           if (!($note.en -and $note.ru)) { throw "app/release-notes.json has no words about $ver" }
-          if ($note.version -ne $ver) { "::notice::no words of its own about $ver, those about $($note.version) stand" }
       - run: npm ci
       - run: npm run build
       - run: npm run i18n-check
@@ -53,7 +51,7 @@ jobs:
           # The block maps of earlier versions stay beside the latest one: an update downloads only what has changed.
           $prev = gh release list --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName'
           if ($prev -and $prev -ne 'null') { gh release download $prev --pattern '*.blockmap' --dir $out --skip-existing }
-          $note = Get-Content release-notes.json -Raw | ConvertFrom-Json | Select-Object -First 1
+          $note = Get-Content release-notes.json -Raw | ConvertFrom-Json | Where-Object version -eq $env:VER
           $note.en | ForEach-Object { "- $_" } | Set-Content (Join-Path $env:RUNNER_TEMP 'notes.md')
           $files = Get-ChildItem $out -File | ForEach-Object FullName
           gh release create $env:GITHUB_REF_NAME @files --title "Focus $env:VER" --notes-file (Join-Path $env:RUNNER_TEMP 'notes.md') --latest
