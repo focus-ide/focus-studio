@@ -108,7 +108,7 @@ export class BackList {
     this.deeds.onSize();
   }
   private line(key: string, mark: HTMLElement, text: string, cls: string, x?: FlowPassed["points"][number]): HTMLElement {
-    const el = h("div", `flow-bline ${cls}`.trim()), what = h("span", "", text), tick = named(h("button", "flow-tick"), text);
+    const el = h("div", `flow-bline ${cls}`.trim()), what = h("span", "", text), tick = named(h("button", "flow-btick"), text);
     tick.setAttribute("role", "checkbox");
     const tell = () => { const on = this.on(key); tick.classList.toggle("on", on); tick.setAttribute("aria-checked", String(on)); tick.innerHTML = on ? sign("pick") : ""; };
     tick.addEventListener("click", (e) => { e.stopPropagation(); this.ticks.set(key, !this.on(key)); tell(); });
