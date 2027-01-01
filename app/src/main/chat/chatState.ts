@@ -46,6 +46,8 @@ export interface TabState {
   /** Where the tab's tools looked last. */
   place?: Partial<Place>;
   models?: Record<string, ModelPick | undefined>;
+  /** What a Grok's conversation was last started with ("<model> <effort>"): going on it keeps that, unless told of another. */
+  ranWith?: Record<string, string>;
   /** The task's name: the user's first message, shortened, until an AI names it (duo_title) or the user renames the tab. */
   title?: string;
   /** Each AI's read cursor: it has taken every message up to #n (chat_history, a delivery); nothing up to it is

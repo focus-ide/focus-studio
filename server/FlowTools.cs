@@ -110,8 +110,9 @@ public sealed class FlowTools(TabContext ctx)
         [Description("ChatGPT, at most so many at once.")] int? chatgpt = null,
         [Description("Claude, at most so many at once.")] int? claude = null,
         [Description("Gemini, at most so many at once.")] int? gemini = null,
+        [Description("Grok, at most so many at once.")] int? grok = null,
         [Description("Programs the scheme's own squares run (a render, a build), at most so many at once.")] int? programs = null) =>
-        Ask("workflow_places", new JsonObject { ["chatgpt"] = chatgpt, ["claude"] = claude, ["gemini"] = gemini, ["programs"] = programs });
+        Ask("workflow_places", new JsonObject { ["chatgpt"] = chatgpt, ["claude"] = claude, ["gemini"] = gemini, ["grok"] = grok, ["programs"] = programs });
 
     [McpServerTool(Name = "workflow_resume"), Description(
         "Go on with a run of the open workflow that is interrupted (workflow_state says so): what was given stays, the calls that were under way are taken " +

@@ -63,12 +63,19 @@ export function autoWhen(unix: number, lang = "en-GB"): string {
   return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString(lang, { weekday: "short" })} ${hm}`;
 }
 
+/** Stops Grok's turn: Ctrl+C, which would end its program when it is free. With a message waiting in it the first one only takes that up. */
+function stopGrok(m: Member) {
+  const p = m.pty, press = () => { if (m.pty === p && m.busy) p?.write("\x03"); };
+  press();
+  setTimeout(press, 1500);
+}
 /** Stops an AI's turn (Esc) and its helpers: Claude's by its own "stop all agents" keys, pressed twice as it asks. */
 export function stopTurn(m: Member, sure = false) {
   const p = m.pty;
   if (!p) return;
   const works = autoWorking(m) || m.state === "busy";
-  if (works || (sure && (m.kind === "claude" || !helpersOf(m)))) p.write("\x1b"); // (a free one of the others takes Esc for "edit the last message")
+  if (m.kind === "grok") stopGrok(m);
+  else if (works || (sure && (m.kind === "claude" || !helpersOf(m)))) p.write("\x1b"); // (a free one of the others takes Esc for "edit the last message")
   if (m.kind !== "claude" && helpersOf(m)) setTimeout(() => { if (m.pty === p && !autoWorking(m) && helpersOf(m)) stopHelpers(m); }, works ? 4500 : 0); // once its own turn has ended
   if (m.kind !== "claude" || !subagentsRun(m)) return;
   for (const ms of [600, 1100]) setTimeout(() => { if (m.pty === p) p.write("\x18\x0b"); }, ms);
@@ -76,7 +83,7 @@ export function stopTurn(m: Member, sure = false) {
   setTimeout(() => { if (m.pty === p) { m.subagents = m.helperRuns = undefined; showMember(m); } }, 4000);
 }
 
-/** The helpers of ChatGPT and Gemini have no stop from outside: Esc reaches only the conversation on the screen. They end with
+/** The helpers of the others have no stop from outside: the key reaches only the conversation on the screen. They end with
  *  its program, and being free itself it loses nothing by that: it starts again at once with its conversation. */
 function stopHelpers(m: Member) {
   const id = m.tab.id;

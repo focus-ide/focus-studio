@@ -1,6 +1,6 @@
 // Settings -> AI subscriptions: those of Claude and of ChatGPT, a row each (the computer's own login first), the name and the
 // icon of one as a form, the sign-in to one more (the AI's program opens the page in the browser, the person signs in there).
-import type { SubInfo, SubLogin, SubStatus } from "../tabTypes.js";
+import type { MemberKind, SubInfo, SubLogin, SubStatus } from "../tabTypes.js";
 import { confirmYesNo, showError } from "./confirmDialogs.js";
 import type { FilesApi } from "./filesPanel.js";
 import { h } from "./helpers.js";
@@ -59,11 +59,11 @@ export async function subsPage(api: PageApi, body: HTMLElement, open?: Open) {
     });
     body.append(add);
   }
-  body.append(head("gemini"), h("p", "dlg-note", t("subs.gemini")));
+  for (const kind of ["gemini", "grok"] as const) body.append(head(kind), h("p", "dlg-note", t(`subs.${kind}`)));
   body.querySelector(".acc-form")?.scrollIntoView({ block: "nearest" });
 }
 
-function head(kind: Kind | "gemini"): HTMLElement {
+function head(kind: MemberKind): HTMLElement {
   const el = h("div", "sub-head");
   el.append(llmIcon(kind), familyName(kind));
   return el;

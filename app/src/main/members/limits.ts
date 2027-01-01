@@ -16,7 +16,7 @@ export let limits: AllLimits = {};
 export function loadLimits() {
   try {
     const j = JSON.parse(fs.readFileSync(newest(limitsFile()), "utf8"));
-    limits = j?.five || j?.week ? { claude: j } : Object.fromEntries(Object.entries(j ?? {}).filter(([k]) => /^(claude|codex|gemini)(:[a-z0-9]+)?$/.test(k))) as AllLimits;
+    limits = j?.five || j?.week ? { claude: j } : Object.fromEntries(Object.entries(j ?? {}).filter(([k]) => /^(claude|codex|gemini|grok)(:[a-z0-9]+)?$/.test(k))) as AllLimits;
   } catch { limits = {}; }
 }
 

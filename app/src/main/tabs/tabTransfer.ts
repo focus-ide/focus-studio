@@ -130,7 +130,7 @@ async function exportToZip(dir: string, withMemory: boolean, parts: PartChoice[]
     const notes: string[] = [];
     if (x.left.length) notes.push(tr("transfer.runsLeft", { names: x.left.join(", ") }));
     if (x.skipped) notes.push(tr("transfer.skipped", { n: x.skipped }));
-    const left = x.ais.filter((a) => !a.memory).map((a) => `${{ claude: "Claude", codex: "GPT", gemini: "Gemini" }[a.kind]} ${a.name}`.trim());
+    const left = x.ais.filter((a) => !a.memory).map((a) => `${{ claude: "Claude", codex: "GPT", gemini: "Gemini", grok: "Grok" }[a.kind]} ${a.name}`.trim());
     if (withMemory && left.length) notes.push(tr("transfer.noMemoryOf", { who: left.join(", ") }));
     log(`a tab exported: ${d} -> ${out} (${x.bytes} bytes, ${x.files} files${parts.some((p) => !p.on) ? `, without ${parts.filter((p) => !p.on).map((p) => p.path).join(", ")}` : ""}, workflow runs: ${runs}${withMemory ? `, memory: ${x.ais.map((a) => `${a.kind} ${a.memory}`).join(", ")}` : ""})`);
     return { file: out, bytes: x.bytes, notes };

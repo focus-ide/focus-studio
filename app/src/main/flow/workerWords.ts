@@ -19,6 +19,8 @@ const PICTURES: Record<MemberKind, (home: string) => string> = {
   gemini: () => "PICTURES: open them with read_file by their full paths, ImageOptions: { MediaResolution: \"high\" }, several in one step so that you see them " +
     "side by side (it opens png, jpeg, webp, heic). You draw with your built-in image-generator helper, not by code; copy its result into the folder " +
     "of the call and open the copy before you give it.",
+  grok: () => "PICTURES: open each one with read_file by its full path before you judge it. You draw with your built-in tools that generate a picture from words or from " +
+    "other pictures, not by code; the user is asked before each one, so draw no more of them than the job needs. Copy the result into the folder of the call and open the copy before you give it.",
   codex: (home) => "PICTURES: open the ones that came with view_image by their full paths first. You draw with your built-in image_gen tool, one call of " +
     "it for each picture you are to give; pass the references as referenced_image_paths and say in the prompt what each one is for ('image 1: " +
     "the costume, keep its materials'). After each picture wait for the result, copy its file into the folder of the call at once and open the " +
@@ -52,6 +54,7 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block:
     "added later; pick is for a parcel that chooses among files: their numbers; points are remarks on the work, a call that has to do with them says how. 'Not taken' names what to correct: correct it and give again. " +
     "'Taken', or 'the call is over': end your turn, no summary, no further work; the next call comes by itself.",
     ...(ai.kind === "gemini" ? ["Among your tools workflow_give is called mcp_focus_focus_workflow_give and workflow_say mcp_focus_focus_workflow_say, tool_help and tool_run" + (mine.some((q) => q.advice) ? ", ask_expert, expert_answer, expert_help and release_expert" : "") + " likewise: call them by those names directly."] : []),
+    ...(ai.kind === "grok" ? ["Focus's tools are those of the MCP server focus: focus__workflow_give, focus__workflow_say, focus__tool_help, focus__tool_run" + (mine.some((q) => q.advice) ? ", focus__ask_expert, focus__expert_answer, focus__expert_help, focus__release_expert" : "") + "; the namespace to look them up in is focus."] : []),
     "THE CHAT: every square has one, the user sees it on the scheme and may write there to you. workflow_say(call, text) puts your words into it: a line or two in the language of your job, " +
     "only what matters (what you decided and why, what you doubt), not a report of every step; without a text it shows you the whole chat. What is written to you there is typed in here by itself. " +
     "The user's words in it weigh as much as the task: follow them in this call and, when they speak of the next time, from then on. " +
@@ -91,7 +94,7 @@ const from = (s: FlowScheme, g: FlowGiven) => (g.from === "start" ? "the task" :
 const parcel = (s: FlowScheme, g: FlowGiven) => `[${g.parcel}], ${from(s, g)}${g.unadvised ? ` (it had to be made with the advice of ${g.unadvised.map((x) => `${x.expert}, but there was none: ${x.why}`).join("; ")})` : ""}${g.absent ? ` (made without ${g.absent.join(", ")}, who could not take part)` : ""}${textOf(g) ? `:\n${textOf(g)}` : ""}${g.files.length ? `\n  files${g.fresh ? ", only the new ones have changed" : ""}:\n${files(g.files, g.fresh)}` : ""}`;
 const arrowOf = (s: FlowScheme, c: FlowCame): FlowArrow | undefined => s.arrows.find((a) => a.id === c.arrow);
 
-const KIND: Record<MemberKind, string> = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
+const KIND: Record<MemberKind, string> = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini", grok: "Grok" };
 /** Messages of a square's chat as an AI reads them. */
 /** It comes to the limit of its account in the middle of a call. */
 export const limitWords = (c: FlowCall, w: { kind: LimitKind; pct: number }, when: string, helpers: boolean) => `[Focus] Your ${w.kind === "five" ? "5-hour" : "weekly"} usage limit is at ${Math.round(w.pct)}%. Bring call ${c.id} to its end: finish what you are on and give its parcel. ` +

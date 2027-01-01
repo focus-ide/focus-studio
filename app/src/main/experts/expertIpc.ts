@@ -23,7 +23,7 @@ const show = () => void expertList().then(tell).catch((e) => log(`experts: ${e}`
 /** Which programs are there, as the window was told last: one that was installed or removed changes who can be asked. */
 let programs = "";
 function lookAtPrograms() {
-  const now = JSON.stringify([programOf("claude"), programOf("codex"), programOf("gemini"), claudeVersionNow()]);
+  const now = JSON.stringify([programOf("claude"), programOf("codex"), programOf("gemini"), programOf("grok"), claudeVersionNow()]);
   if (programs && now !== programs) show();
   programs = now;
 }

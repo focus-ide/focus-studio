@@ -55,7 +55,7 @@ async function open(t: Tab, wanted: string): Promise<string> {
 
 /** workflow_places: how many work at once from now on; what cannot be, and why, for the user to hear. */
 function placesCall(id: string, msg: any): string {
-  const asked = { codex: msg.chatgpt, claude: msg.claude, gemini: msg.gemini, program: msg.programs }, want = Object.fromEntries(Object.entries(asked).filter(([, n]) => Number.isInteger(n)));
+  const asked = { codex: msg.chatgpt, claude: msg.claude, gemini: msg.gemini, grok: msg.grok, program: msg.programs }, want = Object.fromEntries(Object.entries(asked).filter(([, n]) => Number.isInteger(n)));
   if (!flowNow(id)) return "No workflow is open in this tab: workflow_open(name) first, the numbers go by its scheme.";
   const few = setPlaces(id, want), now = placesNow(id);
   return [...few.map((k) => { const p = now.find((x) => x.kind === k); return `NOT set: ${SORT[k]} ${want[k]}. ${p && p.least > 1 ? `The least is ${p.least}: ${leastWords(p)}. An AI lives in the block it is declared in and in all that lies inside of it, so those of the blocks around count together with a block's own. ` +

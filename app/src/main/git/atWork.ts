@@ -23,7 +23,7 @@ const worksIn = (m: Member) => m.worker?.dirs?.() ?? [m.tab.project];
 export interface AtWork { wait: WayWait; ai?: Member }
 
 /**
- * all: the tabs of the project. The command of a Claude or a Gemini counts when it changes files and names the main folder, whatever
+ * all: the tabs of the project. The command of a Claude, a Gemini or a Grok counts when it changes files and names the main folder, whatever
  * tab it is of. A ChatGPT's turn counts when its work lies in the main folder, or in the folder the moving tab X leaves.
  * by: the AI whose call for the move still waits for its answer.
  */

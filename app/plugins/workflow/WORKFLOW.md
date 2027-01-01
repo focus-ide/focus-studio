@@ -75,7 +75,7 @@ block.start, block.end                          // the two edges: start gives th
 block.input(name, content?): Parcel             // one; what workflow_start must bring. Default: text and any files
 block.parcel(name, content?): Parcel            // default: the name alone, a bare "Good"
 block.review(name, { of, files?, kind? }): Parcel   // what is said of a work: words, and remarks one by one, see "The case"
-block.ai(kind, { name, prompt, model?, effort?, tier?, memory?, allow?, mcp? }): Participant   // kind: "claude" | "codex" (ChatGPT) | "gemini"; stage.ai and one.ai: one that lives in a stage or in one thing of a "for each", see "Where an AI lives"
+block.ai(kind, { name, prompt, model?, effort?, tier?, memory?, allow?, mcp? }): Participant   // kind: "claude" | "codex" (ChatGPT) | "gemini" | "grok"; stage.ai and one.ai: one that lives in a stage or in one thing of a "for each", see "Where an AI lives"
 block.team([a, b, ...], { gives?, messages?, enough? }): Participant   // 2 to 6 AIs that do a square together, see "Together"
 block.person: Participant                       // the user
 block.code.does(what, { run })                  // a square without an AI: your code; or { command, exit, in?, timeout? }: a program; or { tool, files, set?, fault, pass }: one of the precise tools of Focus
@@ -122,7 +122,7 @@ Name the sorts in the prompt of the one who gives such a parcel: what each file 
 
 The file has one `export default (flow) => { ... }`: no `import`, not `async`. It declares the scheme and does nothing else.
 
-- Painted pictures are made by `codex` and `gemini`; `claude` draws by code only (SVG, a script).
+- Painted pictures are made by `codex`, `gemini` and `grok` (this one asks the user before each of them: not for a run that goes on alone); `claude` draws by code only (SVG, a script).
 - `code` is any text: sources, `.md`, `.txt`, `.json`, `.csv`. `model` is `.glb`, `.fbx`, `.obj`, `.blend` and the like. An extension Focus does not
   know (`.po`, `.srt`, `.pdf`) needs `kind: "any"`.
 - A file may be up to 500 MB. An empty file is not taken.
@@ -650,7 +650,7 @@ const builds = block.code.does("builds the page", {
 - **Several tasks for one scheme** ("a lamp, a chair and a table"): one `workflow_start` for each, with a `title` of one to three words. They go on side by side as copies of the scheme, each with its AIs, its files, its place among the tabs above the
   scheme; the user sees the AIs with the number of the copy (Elsa-2). They all begin at once; how many AIs work at the same time is another matter, see the next point. Copies do not see each other: a common sample or style goes into the task of each. A start with the title of a copy that is over takes its place.
   In the chat say which copy you speak of: "Boots: ...". For parts of one work that come together at the end take "for each" instead.
-- **How many AIs work at once**, over all the runs of the tab, is counted by program: 3 ChatGPT, 3 Claude, 3 Gemini and 2 programs of the scheme's own squares when nobody said another number; `workflow_places(chatgpt, claude, gemini, programs)`
+- **How many AIs work at once**, over all the runs of the tab, is counted by program: 3 ChatGPT, 3 Claude, 3 Gemini, 3 Grok and 2 programs of the scheme's own squares when nobody said another number; `workflow_places(chatgpt, claude, gemini, grok, programs)`
   changes it, without numbers it tells how it stands. A square takes a place for each of its AIs while they work, all of them or none, and gives them back with its parcel; what waits for the user takes none. Who finds no place waits, and whoever
   asked first goes first.
   - With less than 2 GB of memory free on the computer a call that becomes due while others are at work waits too, and begins by itself. What becomes due while nobody is at work always goes: all such calls together, each with all the AIs it needs.

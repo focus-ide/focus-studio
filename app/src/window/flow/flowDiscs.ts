@@ -12,6 +12,7 @@ const AIS: Record<string, readonly Hue[]> = {
   claude: [["#ffb489", "#cc5426"], ["#ffa9b6", "#c23d55"], ["#ffd98a", "#b98312"], ["#f2b9a6", "#a8573f"]],
   codex: [["#5cf0c4", "#118a68"], ["#b4ee86", "#4c8c22"], ["#7be6f2", "#137f90"], ["#e2ec8c", "#7c8a1e"]],
   gemini: [["#cdbcff", "#6a45d6"], ["#f0b6f2", "#9a3fa6"], ["#b9c4ff", "#4557c4"], ["#dccbe8", "#7d5a94"]],
+  grok: [["#e9edf3", "#5f6773"], ["#eddcbf", "#85704e"], ["#c6dbea", "#4d6f88"], ["#ecc9cf", "#8a5a64"]],
 };
 export const YOU: Hue = ["#8dc0ff", "#2566dd"], CODE: Hue = ["#9db4cc", "#3c4a5e"], STAGE_HUE: Hue = ["#a9c4e4", "#4a6488"], DONE: Hue = ["#6fe6ae", "#1f8a5c"];
 export const hueOf = (x: Pick<MemberInfo, "kind" | "tint">): Hue => { const l = AIS[x.kind] ?? AIS.claude; return l[Math.max(0, x.tint || 0) % l.length]; };

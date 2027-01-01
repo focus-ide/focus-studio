@@ -1,0 +1,139 @@
+// Grok: what is read off its screen, what its hooks mean, what its launch leaves behind, what one that advises may read.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { before, test } = require("node:test");
+const { addTab, main, tmp } = require("./setup");
+
+const program = main("members/grokProgram"), { grokHook, takeGrokScreen } = main("members/grokState"), { grokPlugin, grokTools } = main("members/startGrok"), turn = main("experts/turn");
+const { memberState, helpersOf, isBusy } = main("members/memberState"), { stopTurn } = main("members/autopause");
+let grokScreen, parseGrokAsk;
+before(async () => { // the window reads the screen: a module of its own that imports nothing
+  const text = fs.readFileSync(path.join(__dirname, "..", "out", "grokScreen.js"), "utf8");
+  ({ grokScreen, parseGrokAsk } = await import(`data:text/javascript,${encodeURIComponent(text)}`));
+});
+
+const HEAD = ["", "  master D:\\P\\f\\home2                                                 26k / 256k │ [Dashboard]", "", "     > Run ping -n 25 127.0.0.1                2:43 PM", ""];
+const INPUT = (model) => ["  ┌──────────────────────────────────────────────┐", "  │ >                                            │", `  └──────────── ${model} · auto-review ─┘`, "", "  Shift+Tab:mode  │  Ctrl+x:shortcuts                 [unified]", ""];
+
+test("its screen tells the model, the effort and how full its context is", () => {
+  assert.deepEqual(grokScreen([...HEAD, ...INPUT("Grok 4.7 (high)")]), { asks: false, ctx: 10.2, model: "Grok 4.7", effort: "high" });
+  assert.deepEqual(grokScreen([...HEAD.map((l) => l.replace("26k", "0")), ...INPUT("Composer 2.5")]), { asks: false, ctx: 0, model: "Composer 2.5" });
+  assert.deepEqual(grokScreen(["", "  Resume session      ctrl+r", ""]), { asks: false });
+  assert.equal(grokScreen(["  a 1.5m / 2M │ x"]).ctx, 75);
+});
+
+test("its question: what it is about, the answers by their numbers; the one that lets everything go is left to its console", () => {
+  const edit = [...HEAD, "     ♦ Create note.txt +1", "", "  │", "  │  >  Allow Edit to D:\\a\\note.txt?", "  │  A permission rule asks before this action.", "  │", "  │  2 (○) Yes, allow edits in home2/ and memory for this session", "  │  3 (•) Yes",
+    "  │  4 (○) No, reject (type to add feedback)", "  │    (○) Yes, and don't ask again for anything (always-approve mode)", "  │", "", "  2/4:select  │  Tab:next option  │  Ctrl+c:cancel  │  Esc:scrollback       [unified]"];
+  const p = parseGrokAsk(edit);
+  assert.equal(p.title, "Allow Edit to D:\\a\\note.txt?");
+  assert.equal(p.about, "A permission rule asks before this action.");
+  assert.deepEqual(p.options.map((o) => [o.num, o.label, !!o.no]), [[2, "Yes, allow edits in home2/ and memory for this session", false], [3, "Yes", false], [4, "No, reject", true]]);
+  assert.equal(p.cursor, 1);
+  assert.equal(grokScreen(edit).asks, true);
+  const command = parseGrokAsk(["  │", "  │  >  Initialize git repo in sub2", "  │  │ git init sub2", "  │", "  │  1 (○) Always allow: git init", "  │  3 (•) Yes, proceed", "  │  4 (○) No, reject (type to add feedback)", "  │  5 (○) Never allow: git init", "", "  1/5:select"]);
+  assert.deepEqual([command.title, command.about, command.cursor], ["Initialize git repo in sub2", "git init sub2", 1]);
+  assert.deepEqual(command.options.filter((o) => o.no).map((o) => o.num), [4, 5]);
+  assert.equal(parseGrokAsk([...HEAD, "  │  ♦ Thinking…", "  │", "  │  1. one", "  │  2. two", ...INPUT("Grok 4.7 (high)")]), null);
+});
+
+test("its models: its maker's own, with the efforts each has; its plan: the week", () => {
+  const p = (id, values) => ({ id, parameterType: { enumParameter: { values: values.map((value) => ({ value })) } } });
+  const list = program.modelsFrom({ models: { a: { name: "grok-4.7", clientDisplayName: "Grok 4.7", parameterDefinitions: [p("context", ["256k"]), p("reasoning_effort", ["low", "high"])] }, b: { name: "claude-x", clientDisplayName: "X" }, c: { name: "composer-2.5", clientDisplayName: "Composer 2.5", parameterDefinitions: [{ id: "fast", parameterType: { booleanParameter: {} } }] }, d: { name: "grok-4.6", parameterDefinitions: [p("effort", ["low"])] } } });
+  assert.deepEqual(list.map((x) => [x.slug, x.name, x.efforts]), [["grok-4.7", "Grok 4.7", ["low", "high"]], ["composer-2.5", "Composer 2.5", ["auto"]], ["grok-4.6", "grok-4.6", ["low"]]]);
+  assert.deepEqual(program.modelsFrom(null), []);
+  assert.deepEqual(program.usageFrom('{"status":"ok","plan":"Premium","period":"weekly","usedPercent":12.5,"resetsAt":"2027-01-08T12:35:31Z"}'), { k: "week", pct: 12.5, resets: Date.parse("2027-01-08T12:35:31Z") / 1000 });
+  assert.equal(program.usageFrom("not signed in"), undefined);
+});
+
+test("the person's own model comes back after a launch that named another; any other change of theirs stays", () => {
+  const was = "[cli]\nchannel = \"unified\"\n", named = `${was}\n[models]\ndefault = "grok-4.6"\ndefault_reasoning_effort = "low"\n`;
+  assert.equal(program.ownModelBack(was, named), was);
+  assert.equal(program.ownModelBack(named, named.replace("4.6", "4.7")), named);
+  assert.equal(program.ownModelBack(was, was), undefined);
+  assert.equal(program.ownModelBack(was, `${named}\n[ui]\ntheme = "day"\n`), undefined);
+});
+
+test("Focus's tools stand in the settings of its folder beside what is there; its hooks are the same for every one of them", () => {
+  const home = path.join(tmp, "home"), file = path.join(home, ".grok", "config.toml");
+  grokTools(home, "http://127.0.0.1:${FOCUS_PORT}/mcp", { "X-Focus-Tab": "${FOCUS_TAB}" });
+  const first = fs.readFileSync(file, "utf8");
+  assert.match(first, /\[mcp_servers\.focus\]\nurl = "http:\/\/127\.0\.0\.1:\$\{FOCUS_PORT\}\/mcp"\nheaders = \{ "X-Focus-Tab" = "\$\{FOCUS_TAB\}" \}/);
+  fs.writeFileSync(file, `[plugins]\na = 1\n${first}\n[permission]\nb = 2\n`);
+  grokTools(home, "http://new");
+  const now = fs.readFileSync(file, "utf8");
+  assert.ok(now.startsWith("[plugins]\na = 1\n") && now.trimEnd().endsWith("[permission]\nb = 2"));
+  assert.equal(now.match(/mcp_servers\.focus/g).length, 1);
+  assert.match(now, /url = "http:\/\/new"/);
+  const dir = grokPlugin("trial", { Stop: ["stop", 7] }, (e) => `hook?tab=\${FOCUS_TAB}&e=${e}`);
+  assert.equal(grokPlugin("trial", { Stop: ["stop", 7] }, (e) => `hook?tab=\${FOCUS_TAB}&e=${e}`), dir);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "hooks", "hooks.json"), "utf8")).hooks.Stop[0].hooks, [{ type: "http", url: "http://127.0.0.1:${FOCUS_PORT}/hook?tab=${FOCUS_TAB}&e=stop", timeout: 7 }]);
+});
+
+let n = 0;
+function grok() {
+  const t = addTab(`grok${++n}`, [["m1", "grok", "Ivy"]]), [m] = t.members, keys = [];
+  Object.assign(m, { pty: { write: (s) => keys.push(s), kill() {} }, up: true, started: Date.now(), state: "", eventAt: 0 });
+  return { m, keys, hook: (e, j = {}) => grokHook(m, e, JSON.stringify({ sessionId: "s1", cwd: t.home, ...j })) };
+}
+
+test("a turn of it: begins, does, asks, is answered, ends; what a helper of its does is not its own", async () => {
+  const { m, hook } = grok(), st = () => memberState(m);
+  await hook("start", { source: "new" });
+  assert.deepEqual([m.session, st().state], ["s1", ""]);
+  await hook("prompt");
+  assert.deepEqual([st().state, st().doing.k], ["busy", "think"]);
+  await hook("pre", { toolName: "search_replace", toolUseId: "1", toolInput: { file_path: "a/b.txt" } });
+  assert.deepEqual([st().doing.k, st().doing.what], ["edit", "b.txt"]);
+  await hook("post", { toolName: "search_replace", toolUseId: "1", toolInput: { file_path: "a/b.txt" } });
+  await hook("pre", { toolName: "focus__chat_post", toolUseId: "2", toolInput: { tool_name: "focus__chat_post", tool_input: {} } });
+  assert.equal(st().doing.k, "chat");
+  await hook("post", { toolName: "focus__chat_post", toolUseId: "2" });
+  await hook("pre", { toolName: "GenerateImage", toolUseId: "3", toolInput: {} });
+  assert.equal(st().doing.what, "Generate image");
+  await hook("notify", { notificationType: "idle_prompt" });
+  assert.equal(st().state, "busy");
+  await hook("notify", { notificationType: "permission_prompt" });
+  assert.equal(st().state, "wait");
+  takeGrokScreen(m, { asks: true, ctx: 12, model: "Grok 4.7", effort: "high" });
+  assert.deepEqual([st().state, st().ctx, st().model.id, st().model.effort], ["wait", 12, "grok-4.7", "high"]);
+  takeGrokScreen(m, { asks: false });
+  assert.equal(st().state, "busy"); // answered; its tool runs on
+  await hook("substart", { subagentId: "kid", subagentType: "general-purpose" });
+  await hook("prompt", { sessionId: "kid", subagentType: "general-purpose" });
+  await hook("pre", { sessionId: "kid", subagentType: "general-purpose", toolName: "focus__open_branch", toolUseId: "k1" });
+  assert.deepEqual([m.session, helpersOf(m), st().doing.what, [...m.subCalls]], ["s1", 1, "Generate image", ["focus__open_branch"]]);
+  await hook("stop", { sessionId: "kid", subagentType: "general-purpose", lastAssistantMessage: "x" });
+  assert.equal(st().state, "busy");
+  await hook("substop", { sessionId: "kid", subagentId: "kid" });
+  assert.equal(helpersOf(m), 0);
+  await hook("stop", { reason: "end_turn", lastAssistantMessage: "done" });
+  assert.deepEqual([st().state, isBusy(m)], ["done", false]);
+  await hook("notify", { notificationType: "permission_prompt" }); // of a turn that is over
+  assert.equal(st().state, "done");
+  clearTimeout(m.flushTimer);
+});
+
+test("its turn is stopped with Ctrl+C, and a free one is left alone: there that would end its program", async () => {
+  const { m, keys, hook } = grok();
+  stopTurn(m, true);
+  assert.deepEqual(keys, []);
+  await hook("prompt");
+  stopTurn(m);
+  assert.deepEqual(keys, ["\x03"]);
+  await hook("cut", { reason: "user_interrupt" });
+  assert.equal(memberState(m).state, "done");
+  await new Promise((r) => setTimeout(r, 1600));
+  assert.deepEqual(keys, ["\x03"]);
+  clearTimeout(m.flushTimer);
+});
+
+test("one that advises reads within the folders of its question, and neither writes nor runs anything", () => {
+  const ask = (toolName, toolInput) => turn.expertHook(JSON.stringify({ toolName, toolInput }), ""), room = turn.room();
+  for (const [name, input] of [["web_search", { query: "a" }], ["GetDynamicTools", { namespace: "focus" }], ["focus__git", { tool_name: "focus__git" }], ["use_tool", { tool_name: "focus__git" }]]) assert.equal(ask(name, input), "{}", name);
+  for (const [name, input] of [["write", { file_path: "a" }], ["run_terminal_command", { command: "dir" }], ["spawn_subagent", {}], ["use_tool", { tool_name: "other__git" }], ["other__git", {}], ["GenerateImage", {}], ["", {}]]) assert.match(ask(name, input), /"deny"/, name);
+  // (no turn is at work: no folder is open at all)
+  for (const input of [{ target_file: path.join(room, "a.txt") }, { target_file: "../a.txt" }, { target_file: "~/.ssh/id" }, { target_file: "file:///etc/passwd" }]) assert.match(ask("read_file", input), /"deny".*outside/, input.target_file);
+  assert.match(ask("list_dir", { pattern: "../../**" }), /"deny"/);
+});

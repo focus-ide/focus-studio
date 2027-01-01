@@ -11,6 +11,7 @@ import type { VoiceApi } from "./window/voiceModels.js";
 import type { ResultApi, ResultInfo } from "./window/resultFrame.js";
 import type { BoardApi } from "./window/boardFrame.js";
 import type { ExpertsApi } from "./expertTypes.js";
+import type { GrokScreen } from "./grokScreen.js";
 import type { FlowApi } from "./window/flow/flowApi.js";
 import type { SkinInfo } from "./window/skins.js";
 import type { YtState } from "./window/youtube.js";
@@ -76,7 +77,7 @@ export interface ChatMsg {
   /** The person put this question aside without an answer. */
   aside?: boolean;
   /** Focus's word that the program of this family is not on the computer: help is offered under it. */
-  help?: "claude" | "codex" | "gemini";
+  help?: MemberKind;
   /** An alarm's work (its id): the person's text it brought, or Focus's word of what it did. */
   alarm?: string;
   /** How a workflow goes on: only the AIs read it here, the person sees it on the scheme. */
@@ -163,6 +164,7 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   claudeModels(sub?: string): Promise<CodexModel[]>;
   codexModels(sub?: string): Promise<CodexModel[]>;
   geminiModels(): Promise<CodexModel[]>;
+  grokModels(): Promise<CodexModel[]>;
   memberModels(id: string): Promise<Record<string, { model: string; effort: string } | undefined>>;
   memberSetModel(id: string, mid: string, model: string, effort: string): void;
   /** Whom the person disconnected from the chat (they work on; nothing of the chat reaches them). */
@@ -201,6 +203,8 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   chatAside(id: string, n: number): void;
   /** The AIs showing a menu or question for the person on their screens (nothing is typed into those). */
   membersWaiting(id: string, who: string[]): void;
+  /** What the screen of a Grok tells (grokScreen.ts). */
+  grokScreen(id: string, mid: string, s: GrokScreen): void;
   tabTitle(id: string, text: string): Promise<string>;
   tabSetTitle(id: string, text: string): void;
   onTabTitle(cb: (id: string, title: string) => void): void;

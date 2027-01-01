@@ -71,9 +71,9 @@ export function flush(m: Member) {
   const wait = (m.sentAt ?? 0) + (steer || m.sentCmd ? 1500 : 4000) - Date.now();
   if (wait > 0) { flushLater(m, wait); return; }
   const more = () => { if (m.inbox.length || m.switchTo || chat()) flushLater(m, m.sentCmd ? 1600 : 4500); };
-  // Gemini would keep a model named in its console as the person's own setting: it starts again with it, its conversation goes on
-  if (!steer && m.switchTo && m.kind === "gemini" && !helpersOf(m)) { void startOver(m, true); return; }
-  if (!steer && m.switchTo && m.kind !== "gemini") {
+  // Gemini and Grok would keep a model named in their console as the person's own setting: they start again with it, the conversation goes on
+  if (!steer && m.switchTo && m.kind !== "codex" && !helpersOf(m)) { void startOver(m, true); return; }
+  if (!steer && m.switchTo && m.kind === "codex") {
     const s = m.switchTo;
     m.switchTo = undefined;
     m.sentAt = Date.now();

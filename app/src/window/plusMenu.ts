@@ -22,7 +22,7 @@ function openHome(home: string) {
 export const tabHost: EarlierTabHost = { open: (p) => openHome(p.dir), close: async (p) => { await pageOf(p.dir)?.close(true); }, busy: (p) => pageOf(p.dir)?.busyNames() ?? "", page: (p) => pageOf(p.dir)?.exporting,
   changed: () => { /* the list is read anew the next time it opens */ } };
 
-const TIP: Record<MemberKind, string> = { claude: "menu.claudeTip", codex: "menu.codexTip", gemini: "menu.geminiTip" };
+const TIP: Record<MemberKind, string> = { claude: "menu.claudeTip", codex: "menu.codexTip", gemini: "menu.geminiTip", grok: "menu.grokTip" };
 /** What a new tab can start with. teams: the AIs that worked together, one of each kind or subscription; ais: one AI. */
 export function newTabItems(c: StartChoices): { teams: MenuItem[]; ais: MenuItem[] } {
   return {

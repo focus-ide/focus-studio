@@ -288,7 +288,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     public async Task<string> OpenChat(UiHub hub,
         [Description("The message for the new tab's AIs: the task, and whether and how to report back.")] string message,
         [Description("Optional short tab name, e.g. 'PR 123' (default: the usual chat name).")] string? title = null,
-        [Description("Optional: the AIs that start there, one entry each: claude, codex (ChatGPT) or gemini, e.g. ['claude','codex']; " +
+        [Description("Optional: the AIs that start there, one entry each: claude, codex (ChatGPT), gemini or grok, e.g. ['claude','codex']; " +
             "default: one, the same as you. More than one only when the user asked for several.")] string[]? kinds = null)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
@@ -305,7 +305,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         "needed - say in the chat which and why (needs_user=true) and wait for the answer. The chat shows whose word it was. " +
         "Then tell the new ones their part with chat_post, by name. Returns their names.")]
     public async Task<string> AddAi(UiHub hub,
-        [Description("One entry for each AI: claude, codex (ChatGPT) or gemini, e.g. ['codex','gemini'].")] string[] kinds,
+        [Description("One entry for each AI: claude, codex (ChatGPT), gemini or grok, e.g. ['codex','gemini'].")] string[] kinds,
         [Description("The user's own words that ask for it or agree to it, short; passed on by someone - also by whom. Shown in the chat.")] string request)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject

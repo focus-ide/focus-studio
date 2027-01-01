@@ -10,7 +10,7 @@ import { tr } from "../core/strings";
 
 export type SubKind = SubInfo["kind"];
 const SUB_KINDS: SubKind[] = ["claude", "codex"];
-export const hasSubs = (kind: unknown): kind is SubKind => kind === "claude" || kind === "codex"; // Gemini's program keeps one login on a computer
+export const hasSubs = (kind: unknown): kind is SubKind => kind === "claude" || kind === "codex"; // the programs of Gemini and Grok keep one login on a computer
 /** An id of an added one, as Focus makes them: it names a folder. */
 export const isSubId = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9]{8}$/.test(v);
 const isIcon = (v: unknown): v is string => typeof v === "string" && /^(blue|gold)-[a-z]+$/.test(v);

@@ -59,7 +59,7 @@ test("the schemes that come with Focus are built without a remark and come to an
 test("a file with faults: all of them at once, each with its line", () => {
   const b = scheme(`  const a = block.input("A");
   const p = block.parcel("P", { file: 1 });
-  const x = block.ai("grok", { name: "X" });
+  const x = block.ai("nobody", { name: "X" });
   block.arrow(block.start, x, a);`);
   assert.equal(b.scheme, undefined);
   assert.deepEqual(errors(b).map((f) => f.line), [4, 5, 5, 6]);

@@ -82,7 +82,7 @@ type JoinOptions = { some: Parcel; none: Parcel; shows?: Parcel[] } & ({ reject?
 interface Stage {
   readonly name: string;
   /** An AI that lives here: it works in this stage and in those inside of it, nowhere else. */
-  ai(kind: "claude" | "codex" | "gemini", options: AiOptions): Participant<AiSquare>;
+  ai(kind: "claude" | "codex" | "gemini" | "grok", options: AiOptions): Participant<AiSquare>;
   /** A stage inside of this one, told as block.stage is. Up to three deep. */
   stage(name: string, options?: Sees): Stage;
   stage<T>(name: string, tell: (stage: Stage) => T): T extends void ? Stage : T;
@@ -149,7 +149,7 @@ interface One {
   parcel(name: string, content?: Content): Parcel;
   review(name: string, options: ReviewOptions): Parcel;
   /** Each thing has this AI for itself. */
-  ai(kind: "claude" | "codex" | "gemini", options: AiOptions): Participant<AiSquare>;
+  ai(kind: "claude" | "codex" | "gemini" | "grok", options: AiOptions): Participant<AiSquare>;
   arrow(from: Square, to: Square, parcel: Parcel, options?: ArrowOptions): void;
 }
 interface Block {
@@ -171,7 +171,7 @@ interface Block {
   /** Remarks on a work: whoever judges it gives them, each is followed until it is settled. */
   review(name: string, options: ReviewOptions): Parcel;
   /** An AI that lives in the outer block: it works everywhere. */
-  ai(kind: "claude" | "codex" | "gemini", options: AiOptions): Participant<AiSquare>;
+  ai(kind: "claude" | "codex" | "gemini" | "grok", options: AiOptions): Participant<AiSquare>;
   /** 2 to 6 AIs that solve ONE task together, each of them all of it: they talk every point over in the square's chat, one of them gives the common result. */
   team(members: Participant<AiSquare>[], options?: TeamOptions): Participant<AiSquare>;
   arrow(from: Square, to: Square, parcel: Parcel, options?: ArrowOptions): void;

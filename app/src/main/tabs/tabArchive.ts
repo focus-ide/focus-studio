@@ -98,15 +98,16 @@ export function findCodexRollout(codexHome: string, id: string): string | undefi
 /** The AIs in a tab's state (those who left are not carried) and their conversations' ids. */
 function aisOf(st: Record<string, unknown>): { kind: MemberKind; name: string; id?: string; sub?: string }[] {
   if (!Array.isArray(st.members)) return [{ kind: "claude", name: "", id: validId(st.claudeSession) }, { kind: "codex", name: "", id: validId(st.codexSession) }];
-  return (st.members as Record<string, unknown>[]).filter((m) => m && !m.gone && (m.kind === "claude" || m.kind === "codex" || m.kind === "gemini"))
+  return (st.members as Record<string, unknown>[]).filter((m) => m && !m.gone && (m.kind === "claude" || m.kind === "codex" || m.kind === "gemini" || m.kind === "grok"))
     .map((m) => ({ kind: m.kind as MemberKind, name: typeof m.name === "string" ? m.name : "", id: validId(m.session), ...(typeof m.sub === "string" ? { sub: m.sub } : {}) }));
 }
-/** The conversations an archive can carry: Claude's and Codex's are files of their own; Gemini's stay in its own database. */
+/** The conversations an archive can carry: Claude's and Codex's are files of their own; Gemini's and Grok's stay with their programs. */
+const carried = (kind: MemberKind): kind is Kind => kind === "claude" || kind === "codex";
 function sessionsOf(st: Record<string, unknown>): { kind: Kind; id: string; sub?: string }[] {
-  return aisOf(st).filter((x): x is { kind: Kind; name: string; id: string } => !!x.id && x.kind !== "gemini");
+  return aisOf(st).filter((x): x is { kind: Kind; name: string; id: string } => !!x.id && carried(x.kind));
 }
 /** ... and those of the participants of its unfinished workflow runs whom the work may still come to. */
-const stillTalk = (runs: ReturnType<typeof runsOf>) => runs.talks.filter((x) => !x.done).filter((x): x is { kind: Kind; id: string; sub?: string } => !!validId(x.id) && x.kind !== "gemini");
+const stillTalk = (runs: ReturnType<typeof runsOf>) => runs.talks.filter((x) => !x.done).filter((x): x is { kind: Kind; id: string; sub?: string } => !!validId(x.id) && carried(x.kind));
 /** Finds the conversations' files. Where the AIs keep them is read through once, at the first that is not in the folder's own place: a tab may have dozens of participants. */
 function sessionFinder(homes: AgentHomes, dir: string): (s: { kind: Kind; id: string; sub?: string }) => Promise<string | undefined> {
   const lists = new Map<string, Promise<string[]>>(), all = (root: string, deep: number) => {
@@ -290,7 +291,7 @@ export async function exportInfo(dir: string, homes: AgentHomes, o: { stop?: Abo
   tell({ has: { ais: all.map(({ kind, name }) => ({ kind, name })), ...(fs.existsSync(path.join(dir, RUNS)) ? { runs: mine.names } : {}) } });
   const seen = { files: 0, bytes: 0 };
   const talks = async () => {
-    const ais = await Promise.all(all.map(async ({ kind, name, id, sub }) => ({ kind, name, memory: !!id && kind !== "gemini" && !!await find({ kind, id, sub }) })));
+    const ais = await Promise.all(all.map(async ({ kind, name, id, sub }) => ({ kind, name, memory: !!id && carried(kind) && !!await find({ kind, id, sub }) })));
     const own = await memoryFiles(find, sessionsOf(st)), others = (await memoryFiles(find, stillTalk(mine))).filter((x) => !own.some((y) => y.memory.file === x.memory.file));
     const weigh = (list: typeof own) => sizeOf(list.flatMap((x) => x.files)), goes = (await Promise.all(stillTalk(mine).map(find))).filter(Boolean).length;
     tell({ ais, memory: weigh(own) });

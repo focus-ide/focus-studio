@@ -183,7 +183,7 @@ export class ExportWindow {
     const memory = () => (this.info.memory ?? 0) + (take !== "none" ? this.info.runs?.memory ?? 0 : 0);
     const any = () => !this.info.ais || this.info.ais.some((a) => a.memory) || (take !== "none" && !!this.info.runs?.goes);
     const mem = line(t("transfer.exportMemory"), { on: true, set: (on) => { want = on; draw(); } }), who = h("div", "export-ais"), notes = h("div", "export-notes");
-    const lines = ais.map((a) => ({ a, ...oneOf("span", "", [t("transfer.aiGoes"), t("transfer.aiWithout"), t(a.kind === "gemini" ? "transfer.aiCannot" : "transfer.aiNone")]) }));
+    const lines = ais.map((a) => ({ a, ...oneOf("span", "", [t("transfer.aiGoes"), t("transfer.aiWithout"), t(a.kind === "gemini" || a.kind === "grok" ? "transfer.aiCannot" : "transfer.aiNone")]) }));
     who.append(...lines.flatMap(({ a, el }) => [llmIcon(a.kind), h("b", "", a.name || familyName(a.kind)), el]));
     const note = oneOf("p", "dlg-note", [t("transfer.exportMemoryNote"), t("transfer.exportMemoryOff"), t("transfer.exportNoMemory")]);
     let runsNote: ReturnType<typeof oneOf> | undefined;

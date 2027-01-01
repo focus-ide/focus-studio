@@ -17,12 +17,14 @@ import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type
 import { autoCheck } from "./autopause";
 import { claudeSessionAt, resumable } from "./claudeSessions";
 import { geminiSessionAt } from "./geminiProgram";
+import { grokSessionAt } from "./grokProgram";
 import { freeName } from "./memberNames";
 import { asksPerson, helpersOf, isBusy, setMemberState, showMember, subagentsRun } from "./memberState";
 import { startClaude } from "./startClaude";
 import { startCodex } from "./startCodex";
 import { cannotStart } from "./startCommon";
 import { startGemini } from "./startGemini";
+import { startGrok } from "./startGrok";
 import { codexHome, lastPick, noteLast, subGone, subOf, subs } from "./subscriptions";
 
 /** Processes Focus stopped itself: their exit is not shown. */
@@ -52,7 +54,7 @@ export function startMember(m: Member, keep = false) {
   if (m.pty || m.gone) return;
   if (tabState(m.tab.id).off?.[m.id]) { showMember(m); return; } // switched off: the window hears so
   if (subGone(m)) { cannotStart(m, tr("main.subGone")); return; } // never under another one: its work may not belong there
-  ({ claude: startClaude, codex: startCodex, gemini: startGemini })[m.kind](m, keep);
+  ({ claude: startClaude, codex: startCodex, gemini: startGemini, grok: startGrok })[m.kind](m, keep);
 }
 
 /** When its conversation was last worked in; undefined: it has none, or its program does not have it (deleted, left on another computer). */
@@ -60,6 +62,7 @@ export function conversationAt(m: Member): number | undefined {
   if (!m.session) return undefined;
   if (m.kind === "claude") return claudeSessionAt(m.session, m.sub);
   if (m.kind === "gemini") return geminiSessionAt(m.session);
+  if (m.kind === "grok") return grokSessionAt(m.session);
   const f = TabArchive.findCodexRollout(codexHome(m.sub), m.session);
   try { return f ? fs.statSync(f).mtimeMs : undefined; } catch { return undefined; } // gone
 }
@@ -82,7 +85,7 @@ export function memberRestart(id: string, mid: string): string {
   if (m.again) return "";
   let calm = 0;
   m.again = setInterval(() => {
-    const working = isBusy(m) || asksPerson(m) || (m.kind === "claude" ? subagentsRun(m) : m.kind === "gemini" && helpersOf(m) > 0) || Date.now() - (m.sentAt ?? 0) < 4000;
+    const working = isBusy(m) || asksPerson(m) || (m.kind === "claude" ? subagentsRun(m) : (m.kind === "gemini" || m.kind === "grok") && helpersOf(m) > 0) || Date.now() - (m.sentAt ?? 0) < 4000;
     calm = working ? 0 : calm + 1;
     if (calm < 2) return;
     log(`${m.kind} [${id}:${mid}]: restarted by the person, for its update`);
@@ -180,7 +183,7 @@ export function memberInvite(id: string, by: string, asked: unknown, request: st
   const t = tabs.get(id), host = memberOf(id, by);
   if (!t || !host) return TAB_GONE;
   const kinds = kindsOf(asked), said = request.replace(/\s+/g, " ").trim();
-  if (!kinds) return "Nobody was added. kinds: one entry for each AI, claude, codex or gemini.";
+  if (!kinds) return "Nobody was added. kinds: one entry for each AI, claude, codex, gemini or grok.";
   if (!said) return "Nobody was added: the user decides who joins. Ask in the chat (chat_post with needs_user=true: which AI and why); " +
     "after their yes call add_ai again with their words in request.";
   const room = INVITE_TILL - presentIn(t).length;
@@ -196,7 +199,7 @@ export function memberInvite(id: string, by: string, asked: unknown, request: st
 /** The kinds an AI named in a tool's call; undefined: none, or a word that is not a kind. */
 function kindsOf(list: unknown): MemberKind[] | undefined {
   const words = (Array.isArray(list) ? list : []).map((x) => String(x).trim().toLowerCase());
-  return words.length && words.every((x): x is MemberKind => x === "claude" || x === "codex" || x === "gemini") ? words : undefined;
+  return words.length && words.every((x): x is MemberKind => x === "claude" || x === "codex" || x === "gemini" || x === "grok") ? words : undefined;
 }
 
 /** An AI leaves the tab: its process stops, its messages stay. */

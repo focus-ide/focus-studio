@@ -226,7 +226,7 @@ function change(id: string, a: AlarmInfo, p: Partial<AlarmInfo>) {
 }
 function pickOf(v: unknown): AiPick | undefined {
   const x = v as AiPick | undefined;
-  if (x?.kind !== "claude" && x?.kind !== "codex" && x?.kind !== "gemini") return undefined;
+  if (x?.kind !== "claude" && x?.kind !== "codex" && x?.kind !== "gemini" && x?.kind !== "grok") return undefined;
   return { kind: x.kind, ...(hasSubs(x.kind) && isSubId(x.sub) ? { sub: x.sub } : {}) };
 }
 /** On: from now, or for the moment it had before (ms). */

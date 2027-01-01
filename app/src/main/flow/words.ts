@@ -4,7 +4,7 @@ import { begin, give, givenOf, holds, squareOf, toAsk, waysOut } from "./engine"
 import { above, allAis, allSquares, doneBy, seatOf, stagesAround, stagesInOrder, watchedBy } from "./graph";
 import { partNames } from "./goBack";
 
-const KIND = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
+const KIND = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini", grok: "Grok" };
 export const SORT = { ...KIND, program: "programs" };
 /** A square by its participant and what it does. */
 export const label = (s: FlowScheme, id: string) => { const q = squareOf(s, id); return q ? `"${q.each ? "for each" : doneBy(q) || "user"}: ${q.what}"` : id; };

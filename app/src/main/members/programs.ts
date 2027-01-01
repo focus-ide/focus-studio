@@ -8,12 +8,13 @@ import { commonBinDirs, findExecutable } from "../core/processes";
 import { type Member, presentIn, tabs } from "../tabs/tabs";
 import { codexIsHere } from "./codexProgram";
 import { findGemini } from "./geminiProgram";
+import { findGrok } from "./grokProgram";
 import { showMember } from "./memberState";
 
 /** The kinds whose programs are on the computer now. Only files are looked at, nothing is started: asked each time a menu
  *  opens. (Outside Windows a claude not found this way may still be known to the login shell: startClaude.) */
 export const installedKinds = (): Record<MemberKind, boolean> => ({
-  claude: !isWin || !!findExecutable("claude", commonBinDirs), codex: codexIsHere(), gemini: !!findGemini(),
+  claude: !isWin || !!findExecutable("claude", commonBinDirs), codex: codexIsHere(), gemini: !!findGemini(), grok: !!findGrok(),
 });
 
 /** A program's file as it is now: another one in its place is an installed update. */

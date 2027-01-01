@@ -165,7 +165,7 @@ const sourcesOf = (g: Graph, order: Step[], s: Step): (Step | "start")[] =>
 
 // ---- the text ----
 
-const FAMILY: Record<MemberKind, string> = { claude: "Claude", codex: "Gpt", gemini: "Gemini" };
+const FAMILY: Record<MemberKind, string> = { claude: "Claude", codex: "Gpt", gemini: "Gemini", grok: "Grok" };
 /** So wide the code of one line is at most when several programs are to stand in it; the remarks begin no further to the right than that; those of the AIs. */
 const ROW = 128, NOTES = 96, AI_NOTES = 84;
 const TIMES = ["never", "once", "twice"], times = (n: number) => TIMES[n] ?? `${n} times`;

@@ -15,7 +15,7 @@ import { aiKey, aiMark, picksOf, subLine, subOf, subWord } from "./subs.js";
 /** Shades a family's messages take in turn (styles/members.css .fam-<kind>.tint-N). */
 const TINTS = 4;
 /** The words that add an AI. */
-const ADD: Record<MemberKind, string> = { claude: "member.addClaude", codex: "member.addCodex", gemini: "member.addGemini" };
+const ADD: Record<MemberKind, string> = { claude: "member.addClaude", codex: "member.addCodex", gemini: "member.addGemini", grok: "member.addGrok" };
 /** A question's words in a hint, at most. */
 const HINT_MAX = 240;
 
@@ -287,12 +287,12 @@ export function menuRows(items: MenuItem[], close: () => void): HTMLElement {
 }
 
 const asking: Record<string, Promise<CodexModel[]> | undefined> = {};
-/** The models an AI's program offers. ChatGPT's and Gemini's are asked of it once per run for each subscription (again after an
+/** The models an AI's program offers. Those of the others are asked of it once per run for each subscription (again after an
  *  empty answer); Claude's each time: main keeps them for a while, as Claude Code updates itself while Focus is open. */
 export function askModels(api: FocusApi, ai: AiPick): Promise<CodexModel[]> {
   const key = aiKey(ai), none = (): CodexModel[] => { delete asking[key]; return []; };
   if (ai.kind === "claude") return (asking[key] ??= api.claudeModels(ai.sub).catch(none).finally(() => { delete asking[key]; }));
-  return (asking[key] ??= (ai.kind === "codex" ? api.codexModels(ai.sub) : api.geminiModels()).then((l) => (l.length ? l : none()), none));
+  return (asking[key] ??= (ai.kind === "codex" ? api.codexModels(ai.sub) : ai.kind === "grok" ? api.grokModels() : api.geminiModels()).then((l) => (l.length ? l : none()), none));
 }
 /** An expert's "the best model there is now" (expertTypes.ts), and which of the list it is: Claude's alias, else the first one. */
 export const STRONGEST = "strongest";
@@ -616,7 +616,7 @@ export class Members {
   }
   private modelName(m: MemberInfo, id: string): string {
     if (m.kind === "codex") return this.modelsOf(m).find((x) => x.slug === id)?.name ?? niceSlug(id);
-    if (m.kind === "gemini") {
+    if (m.kind === "gemini" || m.kind === "grok") {
       const md = this.states.get(m.id)?.model;
       return this.modelsOf(m).find((x) => x.slug === id)?.name ?? (md?.id === id ? md.name : niceSlug(id).replace(/-/g, " "));
     }

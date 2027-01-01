@@ -10,6 +10,8 @@ import {
   memberAdd, memberInvite, memberOff, memberOn, memberRemove, memberReset, memberRestart, startMember,
 } from "./memberLifecycle";
 import { memberState } from "./memberState";
+import type { GrokScreen } from "../../grokScreen";
+import { takeGrokScreen } from "./grokState";
 import { isSubId } from "./subscriptions";
 
 export function registerMemberIpc() {
@@ -20,7 +22,7 @@ export function registerMemberIpc() {
     try { m.pty?.resize(m.cols, m.rows); } catch { /* exited */ }
   };
   ipcMain.handle("member-add", (_e, id: string, kind: string, sub?: string) =>
-    memberAdd(String(id), { kind: kind === "codex" || kind === "gemini" ? kind : "claude", ...(isSubId(sub) ? { sub } : {}) }));
+    memberAdd(String(id), { kind: kind === "codex" || kind === "gemini" || kind === "grok" ? kind : "claude", ...(isSubId(sub) ? { sub } : {}) }));
   ipcMain.handle("member-invite", (_e, id: string, by: string, kinds: string[], request: string) => memberInvite(String(id), String(by), kinds, String(request ?? "")));
   ipcMain.handle("member-remove", (_e, id: string, mid: string) => memberRemove(String(id), String(mid)));
   ipcMain.handle("member-states", (_e, id: string) => {
@@ -42,6 +44,7 @@ export function registerMemberIpc() {
     m.inputAt = Date.now();
     m.pty?.write(String(data ?? ""));
   });
+  ipcMain.on("grok-screen", (_e, id: string, mid: string, s: GrokScreen) => { const m = aiOf(String(id), String(mid)); if (m && s && typeof s === "object") takeGrokScreen(m, s); });
   ipcMain.on("member-resize", (_e, id: string, mid: string, cols: number, rows: number) => { const m = aiOf(String(id), String(mid)); if (m) size(m, cols, rows); });
   ipcMain.handle("member-reset", (_e, id: string, mid: string) => memberReset(String(id), String(mid)));
   ipcMain.handle("member-restart", (_e, id: string, mid: string) => memberRestart(String(id), String(mid)));

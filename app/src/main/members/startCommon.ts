@@ -23,7 +23,7 @@ export function cliEnv(ai: AiPick): Record<string, string> {
   for (const k of Object.keys(env)) if (k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_")) delete env[k];
   return underSub(env, ai);
 }
-/** Folders ChatGPT and Gemini may write in besides the tab's own: for an AI of the chat the projects' main folders, Focus's work folder
+/** Folders ChatGPT, Gemini and Grok may write in besides the tab's own: for an AI of the chat the projects' main folders, Focus's work folder
  *  (branch copies) and the person's workflows; for a participant of a workflow the project its run works in, no other (of a branch's copy git's own folder too, a commit is written there). */
 export function workDirs(m: Member): string[] {
   const uniq = new Map<string, string>();

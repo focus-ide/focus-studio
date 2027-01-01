@@ -45,8 +45,8 @@ export interface Tab extends Place {
 }
 
 /**
- * An AI of a tab: Claude Code, ChatGPT (Codex) or Gemini (the Antigravity CLI) in its own terminal, started once in the tab's own folder and never
- * restarted by anything the tab does. Its working state comes from Claude's hooks, Codex's session file, the states Gemini writes into its terminal.
+ * An AI of a tab: Claude Code, ChatGPT (Codex) Gemini (the Antigravity CLI) or Grok (Grok Build) in its own terminal, started once in the tab's own folder and never
+ * restarted by anything the tab does. Its working state comes from Claude's and Grok's hooks, Codex's session file, the states Gemini writes into its terminal.
  */
 export interface Member extends MemberInfo {
   tab: Tab;
@@ -79,7 +79,7 @@ export interface Member extends MemberInfo {
   ctx?: number | null;
   model?: MemberState["model"];
   ask?: string;        // what it asks the person to approve (Codex, Gemini)
-  switchTo?: ModelPick; // a picked model waiting until it is free (Codex refuses /model mid-turn, Gemini starts again with it)
+  switchTo?: ModelPick; // a picked model waiting until it is free (Codex refuses /model mid-turn, Gemini and Grok start again with it)
   shown?: string;      // its state as the window has it (JSON)
   exe?: string;        // the program it was started from, that file's size and time then, its version
   exeSign?: string;
@@ -96,8 +96,8 @@ export interface Member extends MemberInfo {
   inputAt?: number;    // when the person last typed into it
   subagents?: Map<string, number>; // running subagents (SubagentStart..SubagentStop): agent_id -> last event
   subEnd?: number;     // when the last of them stopped
-  subCalls?: Set<string>; // their calls of Focus's tools under way (tool_use_id)
-  // Codex, Gemini
+  subCalls?: Set<string>; // their calls of Focus's tools under way (tool_use_id; Grok: the tool's name)
+  // Codex, Gemini, Grok
   started: number;
   busy?: boolean;      // a turn is running (its session file, its state)
   blocked?: boolean;   // it waits for the person in its terminal (an approval, a question): nothing is typed into it

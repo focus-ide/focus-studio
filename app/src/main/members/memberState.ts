@@ -1,4 +1,4 @@
-// What an AI does right now: its state and its live line, from Claude's hooks, Codex's session files, Gemini's own states (no tokens spent).
+// What an AI does right now: its state and its live line, from Claude's hooks, Codex's session files, Gemini's own states, Grok's hooks (no tokens spent).
 import * as path from "path";
 import type { MemberDoing, MemberState } from "../../tabTypes";
 import { screenAsks } from "../chat/chatDelivery";
@@ -90,7 +90,7 @@ export function screenMoved(m: Member) {
 
 /** A subagent not heard of for this long counts as gone (its SubagentStop was lost). */
 const SUBAGENT_SILENT_MS = 30 * 60_000;
-/** Claude's subagents still run (background ones go on after its turn's Stop). */
+/** Claude's (Grok's) subagents still run (background ones go on after its turn's Stop). */
 export function subagentsRun(m: Member): boolean {
   const now = Date.now();
   for (const [id, at] of m.subagents ?? []) if (now - at > SUBAGENT_SILENT_MS) { m.subagents!.delete(id); helperOver(m, id); }
@@ -100,7 +100,7 @@ export function subagentsRun(m: Member): boolean {
 /** How many helpers of the AI are at work now. */
 export function helpersOf(m: Member): number {
   if (!m.pty) return 0;
-  if (m.kind === "claude") { subagentsRun(m); return m.subagents?.size ?? 0; }
+  if (m.kind === "claude" || m.kind === "grok") { subagentsRun(m); return m.subagents?.size ?? 0; }
   if (m.kind === "gemini") return m.team ?? 0;
   return [...(m.kids?.values() ?? [])].filter((k) => k.busy && Date.now() - k.at < SUBAGENT_SILENT_MS).length;
 }

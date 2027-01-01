@@ -77,7 +77,7 @@ export function beginWith(name: string, st: TabState, home: string): AiPick[] | 
       for (const f of came) fs.rmSync(f, { recursive: true, force: true });
     }
   }
-  const list = (Array.isArray(ais) ? ais : []).filter((a) => ["claude", "codex", "gemini"].includes(a?.kind));
+  const list = (Array.isArray(ais) ? ais : []).filter((a) => ["claude", "codex", "gemini", "grok"].includes(a?.kind));
   list.forEach((a, i) => { if (a.model) (st.models ??= {})[`m${i + 1}`] = { model: String(a.model), effort: String(a.effort ?? "auto") }; });
   return list.length ? list.map(({ kind, sub }) => ({ kind, ...(isSubId(sub) ? { sub } : {}) })) : undefined;
 }

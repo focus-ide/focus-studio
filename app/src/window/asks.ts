@@ -8,6 +8,7 @@ import { whoLine } from "./llmIcons.js";
 import { t } from "./i18n.js";
 import { helperView, parseHelperAsk, parsePrompt, sameAsk, type CliPrompt, type PromptOption } from "./cliPrompt.js";
 import { h } from "./helpers.js";
+import { grokScreen, parseGrokAsk } from "../grokScreen.js";
 
 /** The AIs whose screens are read: those of the chat and the ones a workflow's run has started. */
 export interface AskPeople {
@@ -35,6 +36,8 @@ interface AskState {
   el?: HTMLElement;
   key?: string;
   notified?: string;
+  /** What its screen told last (Grok). */
+  told?: string;
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** A program that has not drawn a key by then (ms) has not taken it. */
@@ -86,17 +89,18 @@ export class Asks {
   }
 
   private read(mid: string): CliPrompt | null {
-    // Gemini says itself when it waits; its sign-in and first run (Google's terms) are gone through in its console
+    // Gemini and Grok say themselves when they wait; its sign-in and first run (the terms) are gone through in the console
     const st = this.members.state(mid);
-    const gemini = this.members.get(mid)?.kind === "gemini";
-    if (gemini && (st?.state !== "wait" || st.byHand)) return null;
-    try { const lines = this.screen(mid); return (gemini && parseHelperAsk(lines)) || parsePrompt(lines); } catch { return null; }
+    const kind = this.members.get(mid)?.kind, gemini = kind === "gemini";
+    if ((gemini || kind === "grok") && (st?.state !== "wait" || st.byHand)) return null;
+    try { const lines = this.screen(mid); if (kind === "grok") return parseGrokAsk(lines); return (gemini && parseHelperAsk(lines)) || parsePrompt(lines); } catch { return null; }
   }
 
   /** The menu read again; the card, the list of AIs and the tab follow it. */
   scan(mid: string) {
     if (!this.members.here().some((m) => m.id === mid)) return;
     const s = this.of(mid);
+    if (this.members.get(mid)?.kind === "grok") this.tellScreen(mid, s);
     if (s.steps) return;
     const was = s.prompt?.sig ?? "";
     s.prompt = this.read(mid);
@@ -108,6 +112,14 @@ export class Asks {
     s.on = on;
     this.onDraw?.();
     this.tellWait(mid);
+  }
+
+  /** What only the screen of a Grok tells, for main. */
+  private tellScreen(mid: string, s: AskState) {
+    const now = grokScreen(this.screen(mid)), told = JSON.stringify(now);
+    if (told === s.told) return;
+    s.told = told;
+    this.api.grokScreen(this.id, mid, now);
   }
 
   /** The tab hears who waits; a new question (not one already told) goes out once as a notification. */

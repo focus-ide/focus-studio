@@ -6,6 +6,7 @@ import { calledSo } from "../flow/microskills";
 import { claudeModels } from "../members/claudeModels";
 import { type CodexModel, codexModels } from "../members/codexProgram";
 import { geminiModels } from "../members/geminiProgram";
+import { grokModels } from "../members/grokProgram";
 import { since } from "../members/memberState";
 import { claudeVersionNow } from "../members/programs";
 import { type Card, card, cardTexts, expertIds, isBuiltin, isOn, STRONGEST } from "./cards";
@@ -14,7 +15,7 @@ import { programOf } from "./turn";
 export interface Seat { kind: MemberKind; name: string; model?: string; effort?: string; missing?: string }
 /** What an adviser on Claude stands on is there from this version on (2.1.x): --restricted and --permission-prompts. */
 const CLAUDE_LEAST = 259;
-const KIND_NAME: Record<MemberKind, string> = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
+const KIND_NAME: Record<MemberKind, string> = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini", grok: "Grok" };
 const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]; // from the least
 
 /** Why its program cannot be taken at all, by a look at the computer alone. */
@@ -40,9 +41,9 @@ async function seatOf(m: ExpertMember, sub?: string): Promise<Seat> {
   const missing = noProgram(m.kind), seat = (name: string, model?: CodexModel, why?: string, id = model?.slug): Seat => ({ kind: m.kind, name, ...(id ? { model: id } : {}), ...(why ? { missing: why } : {}), ...(m.effort ? { effort: effortOf(model?.efforts, m.effort) } : {}) });
   const wants = m.model === STRONGEST ? KIND_NAME[m.kind] : m.model ?? KIND_NAME[m.kind];
   if (missing) return seat(wants, undefined, missing);
-  const list = await { claude: () => claudeModels(sub), codex: () => codexModels(sub), gemini: geminiModels }[m.kind]();
+  const list = await { claude: () => claudeModels(sub), codex: () => codexModels(sub), gemini: geminiModels, grok: grokModels }[m.kind]();
   if (!m.model) return seat(wants);
-  // Claude Code has a name that is always its strongest; the other two list their models from the strongest down
+  // Claude Code has a name that is always its strongest; the others list their models from the strongest down
   const id = m.model !== STRONGEST ? m.model : m.kind === "claude" ? "opus" : list[0]?.slug, model = list.find((x) => x.slug === id) ?? list.find((x) => x.runs && x.runs === id);
   if (model) return seat(model.name, model);
   if (m.kind === "claude" && !list.length) return seat(m.model === STRONGEST ? "Opus" : wants, undefined, undefined, id); // (its list did not come: the program itself will say)

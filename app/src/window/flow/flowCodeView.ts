@@ -30,7 +30,7 @@ interface Spot { tab: CodeTab["id"]; top: number; left: number; line?: number }
 const TICK_MS = 20_000;
 /** What is gone to stands so far down in the view; so many places are remembered. */
 const DOWN = 0.22, TRAIL = 50;
-const FAMILIES = ["claude", "codex", "gemini"];
+const FAMILIES = ["claude", "codex", "gemini", "grok"];
 
 export class FlowCodeView {
   readonly root = h("div", "flow-code");

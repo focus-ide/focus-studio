@@ -5,7 +5,7 @@ import { castOf } from "./engine";
 import { aiAt, allSquares, stagesAround } from "./graph";
 
 /** So many when nobody said another number, and the most that can be said. */
-export const USUAL: Record<FlowSlot, number> = { claude: 3, codex: 3, gemini: 3, program: 2 };
+export const USUAL: Record<FlowSlot, number> = { claude: 3, codex: 3, gemini: 3, grok: 3, program: 2 };
 export const MOST = 12;
 export const SORTS = Object.keys(USUAL) as FlowSlot[];
 

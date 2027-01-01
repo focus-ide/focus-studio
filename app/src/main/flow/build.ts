@@ -22,8 +22,8 @@ export interface Handlers { call: Map<string, OnCall>; give: Map<string, OnGive>
 export interface Built extends FlowBuild { handlers: Handlers }
 
 const SCRIPT = "focus-scheme.ts", KINDS: FlowKind[] = ["image", "model", "video", "audio", "code", "any"];
-const AIS: Record<string, MemberKind> = { claude: "claude", codex: "codex", gpt: "codex", chatgpt: "codex", gemini: "gemini" };
-const AI_NAMES: Record<MemberKind, string> = { claude: "Claude", codex: "GPT", gemini: "Gemini" };
+const AIS: Record<string, MemberKind> = { claude: "claude", codex: "codex", gpt: "codex", chatgpt: "codex", gemini: "gemini", grok: "grok" };
+const AI_NAMES: Record<MemberKind, string> = { claude: "Claude", codex: "GPT", gemini: "Gemini", grok: "Grok" };
 const MANY = 50;
 /** Paths are one in capitals and small letters, but not on Linux (asked here: the scheme's code must not find a way to process, so it is gone later). */
 const SAME = process.platform === "linux" ? "g" : "gi";
@@ -384,7 +384,7 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
   /** Declares an AI that lives in this block: sc: the whole, or the scheme inside of a "for each"; home: a stage of the whole. */
   const aiIn = (sc: FlowScheme, home: string | undefined, called: string) => (kind: unknown, o?: unknown) => {
     const where = `${called}.ai`, k = AIS[String(kind).toLowerCase()], v = options(o, ["name", "prompt", "model", "effort", "tier", "memory", "allow", "mcp", "copies"], where), here = around(sc, sc === s ? home : stage);
-    if (!k) bad(`${where}: the first word is one of claude, codex, gemini; got ${quote(kind)}.`);
+    if (!k) bad(`${where}: the first word is one of claude, codex, gemini, grok; got ${quote(kind)}.`);
     const str = (key: string) => { if (v[key] !== undefined && typeof v[key] !== "string") bad(`${where}: ${key} is a string; got ${quote(v[key])}.`); return typeof v[key] === "string" ? (v[key] as string).trim() : ""; };
     const own = str("name").replace(/\s+/g, " ") || AI_NAMES[k ?? "claude"], prompt = str("prompt");
     const one = (key: string, of: string[]) => { const x = v[key]; if (x === undefined || of.includes(String(x))) return x as string | undefined; bad(`${where}: ${key} is one of ${of.map((y) => `"${y}"`).join(", ")}; got ${quote(x)}.`); return undefined; };

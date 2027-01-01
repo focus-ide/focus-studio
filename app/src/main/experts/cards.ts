@@ -18,7 +18,7 @@ export interface Card extends Spec { dir: string; builtin: boolean; words: strin
 
 /** In place of a model's name: the best one its program offers now. */
 export const STRONGEST = "strongest";
-const KINDS: MemberKind[] = ["claude", "codex", "gemini"], TEAM = 5;
+const KINDS: MemberKind[] = ["claude", "codex", "gemini", "grok"], TEAM = 5;
 const readyRoot = () => path.join(builtinPluginsDir(), "expert"), ownRoot = () => path.join(ownPlugins(), "expert");
 const idsIn = (root: string): string[] => { try { return fs.readdirSync(root).filter((n) => isId(n) && isDir(path.join(root, n))).sort(); } catch { return []; } };
 /** Those of Focus first; one of the user's by the same id does not stand in for it. */

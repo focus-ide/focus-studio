@@ -1,7 +1,7 @@
 // Shapes shared by the main process and the window (types only: nothing of this file is left after compilation).
 
-/** What an AI of a tab is: Claude Code, ChatGPT (Codex), or Gemini (the Antigravity CLI). */
-export type MemberKind = "claude" | "codex" | "gemini";
+/** What an AI of a tab is: Claude Code, ChatGPT (Codex), Gemini (the Antigravity CLI), or Grok (Grok Build). */
+export type MemberKind = "claude" | "codex" | "gemini" | "grok";
 
 /** An AI to settle: its kind and the subscription it works under (none: the login that is on the computer). */
 export interface AiPick { kind: MemberKind; sub?: string }

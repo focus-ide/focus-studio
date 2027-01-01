@@ -41,7 +41,7 @@ const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec %
 
 /** Who in the tab can hear a clip (Claude cannot), as a note for one that cannot. */
 function hearer(id: string): string {
-  const m = tabs.get(id) && presentIn(tabs.get(id)!).find((x) => x.kind !== "claude");
+  const m = tabs.get(id) && presentIn(tabs.get(id)!).find((x) => x.kind === "codex" || x.kind === "gemini");
   return m ? `you cannot hear its sound, ${fullName(m)} can` : "you cannot hear its sound; a ChatGPT or a Gemini in the tab could";
 }
 /** The line about a message's clips as an AI gets it: what there is and how to get it. */

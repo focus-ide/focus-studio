@@ -14,7 +14,9 @@ import { commonBinDirs, findExecutable, killAll } from "../core/processes";
 import { tr } from "../core/strings";
 import { codexIsHere, codexOwnGround, findCodex } from "../members/codexProgram";
 import { findGemini, GEMINI_SERVER } from "../members/geminiProgram";
+import { findGrok } from "../members/grokProgram";
 import { ruleDir } from "../members/startClaude";
+import { grokPlugin, grokTools } from "../members/startGrok";
 import { cliEnv } from "../members/startCommon";
 import { statusPort } from "../servers/toolAddress";
 
@@ -29,14 +31,14 @@ export interface Thinking { done: Promise<Said>; stop(): void }
 interface Heard { talk?: string; text?: string; over?: true; why?: string; hint?: string }
 interface Launch { args: string[]; input: string; env?: Record<string, string>; hear(j: any): Heard }
 
-/** Those at work, by the number their programs call Focus with. dirs: what is open to them; reads: where a Gemini may read. */
+/** Those at work, by the number their programs call Focus with. dirs: what is open to them; reads: where a Gemini or a Grok may read. */
 const turns = new Map<string, { dirs: string[]; reads: string[] }>();
 let count = 0;
 /** What is open to a turn; undefined: it is over. */
 export const openTo = (no: string): string[] | undefined => turns.get(no)?.dirs;
 const gitAt = (no: string) => `http://127.0.0.1:${statusPort}/expert-git?t=${no}`;
 
-const EXE: Record<MemberKind, () => string | null | undefined> = { claude: () => findExecutable("claude", commonBinDirs), codex: () => (codexIsHere() ? findCodex() : undefined), gemini: () => findGemini() };
+const EXE: Record<MemberKind, () => string | null | undefined> = { claude: () => findExecutable("claude", commonBinDirs), codex: () => (codexIsHere() ? findCodex() : undefined), gemini: () => findGemini(), grok: () => findGrok() };
 export const programOf = (kind: MemberKind): string | undefined => EXE[kind]() ?? undefined;
 
 /** An empty folder where all of them start: no settings, hooks, servers or rules of a project lie there, and their conversations are not among those of the tab. */
@@ -93,12 +95,33 @@ const pathsIn = (v: unknown): string[] => (typeof v === "string" ? (path.isAbsol
  *  nobody to ask: so the folders are looked at here too. */
 export function expertHook(body: string, turn: string): string {
   let name = "", args: unknown;
-  try { ({ name = "", args } = JSON.parse(body)?.toolCall ?? {}); } catch { /* no name: refused */ }
+  try {
+    const j = JSON.parse(body);
+    if (typeof j?.toolName === "string") return grokAnswer(j.toolName, j.toolInput, turn);
+    ({ name = "", args } = j?.toolCall ?? {});
+  } catch { /* no name: refused */ }
   const call = args as { ServerName?: string; ToolName?: string } | undefined;
   if (name === `mcp_${GEMINI_GIT.server}_${GEMINI_GIT.tool}` || (name === "call_mcp_tool" && call?.ServerName === GEMINI_GIT.server && call.ToolName === GEMINI_GIT.tool)) return "{}"; // (it looks at the folders itself)
-  if (!GEMINI_TOOLS.test(String(name))) return deny("You advise here: you may read files, git with its tool, and the web, nothing else. Nobody can be asked. Go on without it.");
-  const dirs = turns.get(turn)?.reads ?? [], far = pathsIn(args).find((p) => !dirs.some((d) => inFolder(d, p)));
+  if (!GEMINI_TOOLS.test(String(name))) return deny(ONLY_READS);
+  return within(pathsIn(args), turn);
+}
+const ONLY_READS = "You advise here: you may read files, git with its tool, and the web, nothing else. Nobody can be asked. Go on without it.";
+function within(paths: string[], turn: string): string {
+  const dirs = turns.get(turn)?.reads ?? [], far = paths.find((p) => !dirs.some((d) => inFolder(d, p)));
   return far ? deny(`${far} is outside of what you may read here: ${dirs.join(", ")}. Go on without it; if it matters, say in your answer that you have not seen it.`) : "{}";
+}
+/** What an adviser on Grok may use: its tools that read, those that look up others, git of Focus. */
+const GROK_TOOLS = /^(read_file|list_dir|glob|grep|web_search|web_fetch|search_tool|use_tool|GetDynamicTools)$/;
+/** The same for Grok, whose own rules do not hold its reading within folders: this hook alone does (without its answer no tool runs). */
+function grokAnswer(name: string, input: unknown, turn: string): string {
+  const inner = (input as { tool_name?: unknown })?.tool_name;
+  if (name === "focus__git" || (name === "use_tool" && inner === "focus__git")) return "{}";
+  if (!GROK_TOOLS.test(name) || name === "use_tool") return deny(ONLY_READS);
+  if (!/^(read_file|list_dir|glob|grep)$/.test(name)) return "{}";
+  const all = Object.entries(input && typeof input === "object" ? input : {}).filter((x): x is [string, string] => typeof x[1] === "string");
+  if (name !== "grep" && all.some(([k, v]) => /pattern/i.test(k) && /(^|[\\/])\.\.([\\/]|$)/.test(v))) return deny(ONLY_READS); // (a pattern that leaves its folder)
+  const named = all.filter(([k]) => /(file|path|directory|dir|folder)$/i.test(k)).map(([, v]) => (/^file:/i.test(v) ? v : path.resolve(room(), v.replace(/^~(?=[\\/]|$)/, () => os.homedir()))));
+  return within([...named, ...(name === "grep" ? [] : pathsIn(input))], turn);
 }
 /** Gemini (the Antigravity CLI). Its settings for this launch take the place of the user's: their modes and their lists of what is allowed and asked about do not count; deny goes before everything else. */
 function gemini(t: Turn, tmp: string, no: string): Launch {
@@ -118,6 +141,25 @@ function gemini(t: Turn, tmp: string, no: string): Launch {
     input: `${JSON.stringify({ event: "user", message: { content: t.talk ? t.text : `${t.rules}\n\n${t.text}` } })}\n`,
     hear: (j) => (j.event === "init" ? { talk: j.conversation_id }
       : j.event === "result" ? { over: true, ...(j.result?.conversation_id ? { talk: j.result.conversation_id } : {}), ...(j.result?.status === "SUCCESS" ? { text: String(j.result.response ?? "") } : { why: String(j.result?.error || j.result?.status || "?") }) } : {}),
+  };
+}
+
+/** Grok (Grok Build). It gets only its reading tools; the folders they may look into its hook holds (expertHook). What its run would have to ask about is not done. */
+function grok(t: Turn, tmp: string, no: string): Launch {
+  const told = path.join(tmp, "told.md");
+  fs.writeFileSync(told, t.talk ? t.text : `${t.rules}\n\n${t.text}`);
+  turns.get(no)!.reads.push(room());
+  grokTools(room(), "http://127.0.0.1:${FOCUS_PORT}/expert-git?t=${FOCUS_TURN}");
+  let last = "";
+  return {
+    args: ["--prompt-file", told, "--output-format", "streaming-json", "--permission-mode", "dontAsk", "--tools", "read_file,list_dir,grep,web_search,web_fetch", "--trust",
+      "--plugin-dir", grokPlugin("expert", { PreToolUse: ["pre", 15] }, () => "expert?t=${FOCUS_TURN}", true), ...["MCPTool(focus__git)", "WebSearch", "WebFetch"].flatMap((x) => ["--allow", x]), "--deny", "Edit", "--deny", "Bash",
+      "--no-subagents", "--no-memory", "--no-plan", ...(t.model ? ["--model", t.model] : []), ...(t.effort && t.effort !== "auto" ? ["--effort", t.effort] : []), ...(t.talk ? ["--resume", t.talk] : [])],
+    input: "", env: { FOCUS_PORT: String(statusPort), FOCUS_TURN: no, GROK_SHARED_DAEMON: "0", GROK_DISABLE_AUTOUPDATER: "1", GROK_CLAUDE_MCPS_ENABLED: "0", GROK_CURSOR_MCPS_ENABLED: "0" },
+    hear: (j) => (j.type === "text" ? { text: (last += String(j.data ?? "")) }
+      : j.type === "tool_call" ? ((last = ""), {}) // (words on the way are not the answer)
+      : j.type === "end" ? { over: true, talk: j.sessionId, ...(j.stopReason === "end_turn" ? { text: last } : { why: String(j.stopReason || "?") }) }
+      : j.type === "error" ? { hint: String(j.message ?? "") } : {}),
   };
 }
 
@@ -161,7 +203,7 @@ export function think(t: Turn): Thinking {
     try {
       tmp = fs.mkdtempSync(path.join(os.tmpdir(), "focus-"));
       turns.set(no, { dirs: t.dirs, reads: [...t.dirs] });
-      const how = { claude, codex, gemini }[t.kind](t, tmp, no);
+      const how = { claude, codex, gemini, grok }[t.kind](t, tmp, no);
       p = start(exe, how.args, { ...cliEnv({ kind: t.kind, sub: t.sub }), ...how.env });
       log(`expert, ${t.kind}${t.model ? ` ${t.model}` : ""}: ${t.talk ? `goes on with ${t.talk}` : "a new conversation"}, pid ${p.pid}`);
       const line = (s: string) => {

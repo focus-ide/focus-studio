@@ -23,6 +23,7 @@ import { memberMark } from "../members/agentRules";
 import { autoStop, autoWhen, autoWindows, overSoft, pauseLines, worksInFact } from "../members/autopause";
 import { findCodex } from "../members/codexProgram";
 import { findGemini } from "../members/geminiProgram";
+import { findGrok, grokPictures } from "../members/grokProgram";
 import { conversationAt, pickFor, startMember, stopMember } from "../members/memberLifecycle";
 import { asksPerson, helpersOf, isBusy } from "../members/memberState";
 import { after, reckoned, spend } from "./clock";
@@ -403,10 +404,10 @@ export async function flowSeen(id: string): Promise<FlowShot | undefined> {
 
 // ---- a run ----
 
-const program = { claude: () => findExecutable("claude", commonBinDirs), codex: findCodex, gemini: findGemini };
-export const installed = (): MemberKind[] => (["claude", "codex", "gemini"] as const).filter((k) => !!program[k]());
+const program = { claude: () => findExecutable("claude", commonBinDirs), codex: findCodex, gemini: findGemini, grok: findGrok }, PROGRAMS = Object.keys(program) as MemberKind[];
+export const installed = (): MemberKind[] => PROGRAMS.filter((k) => !!program[k]());
 /** Which of these AIs have no program on this computer, by their names; "": none. */
-const notHere = (of: Takes) => (["claude", "codex", "gemini"] as const).filter((k) => of[k] && !program[k]()).map((k) => SORT[k]).join(", ");
+const notHere = (of: Takes) => PROGRAMS.filter((k) => of[k] && !program[k]()).map((k) => SORT[k]).join(", ");
 
 const headAt = (dir: string) => { const gd = gitDirAt(dir); return gd && commitAt(gd, "HEAD"); };
 /** The folders of a project with their branches; when git's files do not tell it (kept in a way Focus does not read), as git itself said before the last step. */
@@ -795,11 +796,12 @@ const write = (l: Live, c: FlowCall, m: Member, text: string) => memberSend(m, p
 const plainTo = (l: Live, c: FlowCall, text: string) => (only(l, c) ? noPaths(c, text, l.tab.home, dirsOf(l)) : text);
 /** Words of the scheme's author, or such as are meant for this very call: the files they name come along. */
 const named = (l: Live, c: FlowCall, text: string) => noPaths(c, text, l.tab.home, dirsOf(l), ownFolder(l));
-/** What "fast", "balanced" and "strong" are in each program: Claude has a model for each, the other two think less or more with their usual one. */
+/** What "fast", "balanced" and "strong" are in each program: Claude has a model for each, the others think less or more with their usual one. */
 const TIERS: Record<MemberKind, Record<NonNullable<FlowAi["tier"]>, { model?: string; effort?: string }>> = {
   claude: { fast: { model: "haiku" }, balanced: { model: "sonnet" }, strong: { model: "opus" } },
   codex: { fast: { effort: "low" }, balanced: { effort: "medium" }, strong: { effort: "high" } },
   gemini: { fast: { effort: "low" }, balanced: { effort: "medium" }, strong: { effort: "high" } },
+  grok: { fast: { effort: "low" }, balanced: { effort: "medium" }, strong: { effort: "high" } },
 };
 
 /** The usage windows of an AI's account that are over a line, those of the AIs of the chat: 0 - they pause, 1 - they are stopped in the middle of a turn, 2 - they are switched off. */
@@ -1495,7 +1497,7 @@ function spent(l: Live) {
   spend(l.s, l.r, on, k.at, now);
   k.at = now;
   if (!on.size) return;
-  if (now - k.told >= TELL_MS) { k.told = now; win?.webContents.send("flow-time", l.tab.id, l.r.no, l.r.time); }
+  if (l.r.time && now - k.told >= TELL_MS) { k.told = now; win?.webContents.send("flow-time", l.tab.id, l.r.no, l.r.time); }
   if (now - k.kept >= KEEP_MS && !l.unsaved && !l.behind) { k.kept = now; save(l); }
 }
 function look(l: Live) {
@@ -1767,7 +1769,7 @@ async function giveIt(id: string, by: string, call: number, g: Parameters<typeof
   if (quiet.length) return `Not taken yet. In this call each of you first says what it sees itself. ${aloneWords(c, quiet, as(m))}`;
   const unknown = late(l, c, as(m)) || notAgreed(l, c) || notHeard(l, c); // nothing is given past what was just said
   if (unknown) return unknown;
-  const { home } = l.tab, painted = m.kind === "codex" ? [path.join(codexHome(m.sub), "generated_images")] : [], apart = only(l, c) ? apartDir(c) : undefined, x = apart ? parcelOf(p.s, g.parcel) : undefined;
+  const { home } = l.tab, painted = m.kind === "codex" ? [path.join(codexHome(m.sub), "generated_images")] : m.kind === "grok" ? [grokPictures(m.session) ?? ""] : [], apart = only(l, c) ? apartDir(c) : undefined, x = apart ? parcelOf(p.s, g.parcel) : undefined;
   // (what it gives out of its folder apart is kept in the folder of the call: its words name it there)
   const gift = !apart ? g : { ...g, text: g.text.split(apart).join(callDir(l, c)), files: givenBack(c, g.files, callDir(l, c), x && asked(p.s, p.r, x, c)?.was.files) };
   const why = await take(l, c, gift, { only: [...(apart ? [apart, callDir(l, c), ...c.apart!.files.map((f) => f.path)] : [home, ...dirsOf(l)]), ...painted].filter(Boolean), who: as(m), ...(apart ? { from: apart } : {}) });

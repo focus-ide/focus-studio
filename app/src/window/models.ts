@@ -1,4 +1,4 @@
-// The models an AI of a tab can be given: each program says itself which it offers (Claude Code, Codex, Gemini's CLI).
+// The models an AI of a tab can be given: each program says itself which it offers (Claude Code, Codex, Gemini's CLI, Grok Build).
 
 /** A model a program offers: what it is asked for by, full name with version, its effort levels and default; runs: the id its
  *  status line then names (Claude's alias "opus" runs claude-opus-5-6). */

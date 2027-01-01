@@ -17,6 +17,7 @@ import { claudeHook } from "../members/claudeHooks";
 import { takeStatusLine } from "../members/claudeStatusLine";
 import { helperMoves } from "../members/codexSessions";
 import { geminiHook, takeGeminiLine } from "../members/geminiState";
+import { grokHook } from "../members/grokState";
 import { tellPlace } from "../tabs/tabPlace";
 import { aiOf, homeOf, type Member, projectDirs, type Tab, tabs } from "../tabs/tabs";
 import { acquireServer, type Server, servers } from "./servers";
@@ -26,7 +27,7 @@ export let statusPort = 0;
 /**
  * An AI is started once, with this address in its settings: whatever folder the tab's tools look at now, its calls find
  * the server of that folder. /mcp - the 'focus' tools (the tab in the X-Focus-Tab header); /hook?tab=&m=&e= - the hooks of
- * Claude and Gemini (JSON in, the answer back); /chat?tab= - the chat's and the workflow's calls, from the tab's server; /line?tab=&m= - their status line (its JSON; the empty answer leaves their own empty); /expert?t= - the hook of a Gemini that advises; /expert-git?t= - the one tool of those who advise; /experts - an AI outside of Focus that asks them (its own key).
+ * Claude, Gemini and Grok (JSON in, the answer back); /chat?tab= - the chat's and the workflow's calls, from the tab's server; /line?tab=&m= - their status line (its JSON; the empty answer leaves their own empty); /expert?t= - the hook of a Gemini or a Grok that advises; /expert-git?t= - the one tool of those who advise; /experts - an AI outside of Focus that asks them (its own key).
  */
 /** A call by a program of this computer to this very address. A web page always names its origin, and one that made its own
  *  name point here (DNS rebinding) comes with that name as the host. */
@@ -56,7 +57,7 @@ export function startStatusServer(): Promise<void> {
         if (u.pathname === "/expert") { res.writeHead(200, { "Content-Type": "application/json" }).end(expertHook(body, u.searchParams.get("t") ?? "")); return; } // (an adviser is no AI of a tab)
         if (!m || (u.pathname !== "/line" && u.pathname !== "/hook")) { res.writeHead(204).end(); return; }
         if (u.pathname === "/line") { res.writeHead(204).end(); (m.kind === "gemini" ? takeGeminiLine : takeStatusLine)(m, body); return; }
-        (m.kind === "gemini" ? geminiHook : claudeHook)(m, u.searchParams.get("e") ?? "", body).then((answer) => {
+        (m.kind === "gemini" ? geminiHook : m.kind === "grok" ? grokHook : claudeHook)(m, u.searchParams.get("e") ?? "", body).then((answer) => {
           if (answer) res.writeHead(200, { "Content-Type": "application/json" }).end(answer); else res.writeHead(204).end();
         }).catch((e) => { log(`hook: ${e}`); if (!res.headersSent) res.writeHead(204).end(); });
       });
@@ -102,8 +103,10 @@ async function proxyMcp(req: http.IncomingMessage, res: http.ServerResponse) {
   const call = calls?.size ? /"claudecode\/toolUseId"\s*:\s*"([^"]+)"/.exec(meta)?.[1] : undefined;
   // Gemini names the conversation of the call and the one it was begun in: a helper's differ
   const conv = (k: string) => new RegExp(`"antigravity\\.google/${k}"\\s*:\\s*"([^"]+)"`).exec(meta)?.[1];
+  // Grok says nothing of it: its hook for that very call has come just before
+  const named = m?.kind === "grok" && calls?.size && /"method"\s*:\s*"tools\/call"/.test(head) ? `focus__${/"name"\s*:\s*"(\w+)"/.exec(head)?.[1]}` : undefined;
   const moves = /"name"\s*:\s*"(open_branch|use_project|jump_here|review_branch)"/.test(head);
-  const helper = m?.kind === "gemini" ? conv("root_conversation_id") !== conv("conversation_id") : m?.kind === "codex" ? moves && (await helperMoves(m)) : !!call && calls!.has(call);
+  const helper = m?.kind === "gemini" ? conv("root_conversation_id") !== conv("conversation_id") : m?.kind === "codex" ? moves && (await helperMoves(m)) : named ? calls!.has(named) : !!call && calls!.has(call);
   if (moves) { tab.byHelper ??= new Set(); if (helper) tab.byHelper.add(agent); else tab.byHelper.delete(agent); }
   delete req.headers["x-focus-worker"];
   // x-focus-home: the tab's own folder - canvas_draw takes the window's picture only from there; x-focus-chat: where the server asks for
