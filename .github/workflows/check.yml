@@ -1,7 +1,10 @@
-# Every pull request: does it build, are its words in both languages, do the tests pass.
+# Every pull request and every push to master: does it build, are its words in both languages, do the tests pass.
 name: Check
 on:
   pull_request:
+  push:
+    branches: [master]
+    paths-ignore: ['site/**']
 permissions:
   contents: read
 jobs:
