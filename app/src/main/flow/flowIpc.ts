@@ -42,7 +42,7 @@ export function registerFlowIpc() {
   ipcMain.handle("flow-microskill", (_e, id: string, name: string) => flowMicroskill(String(id), String(name)));
   // the experts of the scheme: the card one came with, for the user to read; it becomes theirs; another one takes the place of one
   ipcMain.handle("flow-expert-card", (_e, id: string, expert: string) => carriedWords(flowFolder(String(id)), String(expert)));
-  ipcMain.handle("flow-expert-add", (_e, id: string, expert: string) => { const why = takeOver(flowFolder(String(id)), String(expert)); expertsChanged(); return why; });
+  ipcMain.handle("flow-expert-add", (_e, id: string, expert: string, print: string) => { const why = takeOver(flowFolder(String(id)), String(expert), String(print)); expertsChanged(); return why; });
   ipcMain.handle("flow-expert-swap", (_e, id: string, expert: string, by?: string) => swapExpert(String(id), String(expert), by ? String(by) : undefined));
   ipcMain.on("flow-reveal", (_e, id: string, file: string) => { const t = tabs.get(String(id)); if (t && inFolder(t.home, String(file))) shell.showItemInFolder(String(file)); });
   ipcMain.on("flow-strange", (_e, id: string, yes: boolean) => answerStrange(String(id), yes === true));

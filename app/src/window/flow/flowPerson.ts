@@ -1,7 +1,7 @@
 // The user's square of a scheme while it waits for them: first and large what they decide upon (flowOutcome.ts, mainAt), a model turned right here, or
 // pictures with a line for a remark under each; what is done with one of them has its button under that very one, so no mark has to say what is meant. Right
 // after it what they answer with: a field for words, files to add, one button per parcel it gives. All that was said and given besides stands below, folded. It is put together from the parcels alone, no scheme draws it.
-import type { FlowCall, FlowCasePoint, FlowFile, FlowGiven, FlowPassed, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes.js";
+import type { FlowCall, FlowCasePoint, FlowFile, FlowGiven, FlowPassed, FlowPut, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes.js";
 import { cacheGet, cachePut } from "../cache.js";
 import { h, named, words } from "../helpers.js";
 import { lang, t } from "../i18n.js";
@@ -38,6 +38,9 @@ export class PersonSquare {
   /** The numbers that are chosen, by the parcel they are chosen from: two buttons may choose from different ones. */
   private readonly picks = new Map<string, Set<number>>();
   private readonly added: AddedFile[] = [];
+  private readonly tiles = new Map<AddedFile, HTMLElement>();
+  /** Chooses these numbers instead of what was chosen, by the parcel they are of. */
+  private readonly choose = new Map<string, (nos: number[]) => void>();
   private readonly field?: FlowField;
   private readonly note = h("div", "flow-why");
   private busy = false;
@@ -66,6 +69,9 @@ export class PersonSquare {
   private readonly notes = new Map<string, { no: number; name: string; path: string; field: FlowField }>();
   /** Its height changed: the scheme is laid out anew. */
   onSize?: () => void;
+  /** Something is being said here, or lies in the field of the way back, or not any more: neither is a part of the draft. */
+  onBegun?: () => void;
+  get begun(): boolean { return !!this.fieldOfBack?.written || [this.field, this.fieldOfBack, ...[...this.notes.values()].map((n) => n.field)].some((f) => f?.speaks); }
 
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FlowApi,
     private readonly s: FlowScheme, private readonly r: FlowRun, private readonly q: FlowSquare, private call: FlowCall, was: Draft = {}, private readonly keep: (d?: Draft) => void = () => undefined) {
@@ -123,6 +129,7 @@ export class PersonSquare {
       this.remarks.push(...was.remarks ?? []);
       f.onSize = () => this.onSize?.();
       f.onChange = () => this.store();
+      f.onSpeak = () => this.onBegun?.();
       f.input.placeholder = this.notes.size > 1 ? t("flow.textAll") : text.length === 1 && outs.length > 1 && one.button ? t("flow.textAny", { parcel: one.name }) : one.name;
       ask.append(...f.parts);
       // files dropped on the square go beside the words, unless one of its parcels holds files
@@ -154,8 +161,10 @@ export class PersonSquare {
   back(passed: FlowPassed[], deeds: Omit<BackDeeds, "onSize">) {
     if (!this.list) {
       const own = this.field ? undefined : this.fieldOfBack = new FlowField(this.api, this.page, 2, 160, (x) => this.say(x)), b = h("button", "flow-give calm", t("flow.back")), box = h("div", "flow-backbox");
-      if (own) { own.input.placeholder = t("flow.backText"); own.onSize = () => this.onSize?.(); box.append(...own.parts); }
-      const list = this.list = new BackList(this.field ?? own!, { ...deeds, send: async (a) => { const why = await deeds.send({ ...a, text: [this.under(), a.text].filter(Boolean).join("\n\n") }); if (!why && !a.seek) { this.gone = true; this.keep(); } return why; }, onSize: () => this.onSize?.() });
+      if (own) { own.input.placeholder = t("flow.backText"); own.onSize = () => this.onSize?.(); own.onChange = own.onSpeak = () => this.onBegun?.(); box.append(...own.parts); }
+      // all that lies at the square goes with it, as it does by any other button
+      const f = this.field ?? own!, all = { input: f.input, take: async () => { const has = await this.taken(f); return has && { ...has, files: this.withAdded(has.files) }; }, clear: (sent: string[] = []) => this.sweep(f, sent) };
+      const list = this.list = new BackList(all, { ...deeds, send: async (a) => { const why = await deeds.send(a); if (!why && !a.seek) { this.sweep(f, a.files.map((x) => x.path)); this.keep(); } return why; }, onSize: () => this.onSize?.() });
       box.append(list.root);
       box.hidden = true;
       b.setAttribute("aria-expanded", "false");
@@ -166,8 +175,25 @@ export class PersonSquare {
     this.list.set(passed);
   }
   private fieldOfBack?: FlowField;
-  /** What stands under the pictures, each with its number. */
-  private under() { return [...this.notes.values()].filter((n) => n.field.input.value.trim()).map((n) => `${n.name}: ${n.field.input.value.trim()}`).join("\n"); }
+  /** All that is written here, once what is being said is written down and the clips are ready: what stands under the pictures, each with its number, then what stands in the field. None: nothing came of what was said. */
+  private async taken(f: FlowField): Promise<{ text: string; files: FlowPut[] } | undefined> {
+    const has = await f.take(), under: string[] = [];
+    if (!has) return undefined;
+    for (const n of this.notes.values()) {
+      const x = await n.field.take();
+      if (!x) return undefined;
+      if (x.text || x.files.length) under.push(`${n.name}: ${x.text || x.files.map((y) => y.path.split(/[\\/]/).at(-1)).join(", ")}`);
+      has.files.push(...x.files);
+    }
+    return { text: [under.join("\n"), has.text].filter(Boolean).join("\n\n"), files: has.files };
+  }
+  private withAdded(files: FlowPut[]): FlowPut[] { return [...files, ...this.added.filter((x) => !files.some((f) => f.path === x.path)).map(({ path }) => ({ path }))]; }
+  /** What was sent is taken away here; files that were put here since stay. */
+  private sweep(f: FlowField, sent: string[]) {
+    for (const x of [f, ...[...this.notes.values()].map((n) => n.field)]) x.clear(sent);
+    for (const x of this.added.filter((y) => sent.includes(y.path))) this.drop(x);
+    this.store();
+  }
 
   /** The opinion of the one who leads: a line beside the field, to read under the mouse, a click takes it over. While nobody has touched the square it counts down to the moment it goes in their place. */
   private leads(ms: number, button: (parcel: string) => string): HTMLElement {
@@ -190,7 +216,7 @@ export class PersonSquare {
       if (!o) return;
       if (o.text && this.field && !this.field.input.value.includes(o.text)) { this.field.input.value = [this.field.input.value.trim(), o.text].filter(Boolean).join("\n"); this.field.fit(); }
       const of = this.s.parcels.find((p) => p.name === o.parcel)?.content.of;
-      if (of && this.ticks && picked().length) for (const m of Array.from(this.root.querySelectorAll<HTMLElement>(".flow-pick > .flow-mark"))) { const no = Number(m.parentElement!.querySelector("i")?.textContent); if (picked().includes(no) !== (m.getAttribute("aria-pressed") === "true")) m.click(); }
+      if (of && picked().length) this.choose.get(of)?.(picked());
       this.store();
     });
     // they are here: from the first movement on it waits for them alone (a hand that is not there moves nothing: a card that slides under a resting mouse is no movement)
@@ -253,6 +279,7 @@ export class PersonSquare {
         if (n.input.value) requestAnimationFrame(() => n.fit());
         n.onSize = () => this.onSize?.();
         n.onChange = () => { cell.classList.toggle("noted", n.written); this.store(); };
+        n.onSpeak = () => this.onBegun?.();
         cell.classList.toggle("noted", n.written);
         this.notes.set(f.name, { no: i + 1, name, path: f.path, field: n });
         cell.append(...n.parts);
@@ -435,6 +462,7 @@ export class PersonSquare {
     const draw = () => cells.forEach((c, i) => { const on = picked.has(i + 1); c.classList.toggle("on", on); c.querySelector(".flow-mark")!.setAttribute("aria-pressed", String(on)); });
     if (files.length === 1) { picked.add(1); this.only.add(parcel); }
     draw();
+    this.choose.set(parcel, (nos) => { this.say(""); picked.clear(); for (const no of nos) if (no <= files.length) picked.add(no); draw(); });
     return cells;
   }
 
@@ -448,7 +476,8 @@ export class PersonSquare {
       this.added.push(f);
       this.adds();
       const cell = h("div", "flow-pick"), x = named(h("button", "flow-x", "×"), t("flow.fileOff"));
-      x.addEventListener("click", () => { this.added.splice(this.added.indexOf(f), 1); this.adds(); cell.remove(); this.store(); this.onSize?.(); });
+      x.addEventListener("click", () => { this.drop(f); this.store(); this.onSize?.(); });
+      this.tiles.set(f, cell);
       cell.append(fileTile(this.id, this.page, this.api, { name: f.name, path: f.path, kind: f.image ? "image" : "any" }), x);
       list.append(cell);
     };
@@ -466,6 +495,7 @@ export class PersonSquare {
     box.append(list, b, pick);
     return box;
   }
+  private drop(f: AddedFile) { this.added.splice(this.added.indexOf(f), 1); this.tiles.get(f)?.remove(); this.tiles.delete(f); this.adds(); }
 
   /** Remarks put right on what is seen lie in the field until a button of the square sends them: the picture beside the words, a line for each. */
   private readonly remarks: Remark[] = [];
@@ -513,18 +543,10 @@ export class PersonSquare {
     // it goes on as it is, and something is written that nobody would mend: is that meant?
     if (one && !one.back && this.sure !== one.no && [this.field, ...[...this.notes.values()].map((n) => n.field)].some((f) => f?.written)) { this.sure = one.no; return t("flow.takeNoted"); }
     if (c.pick && (picked.length < c.pick[0] || (c.pick[1] === 1 && picked.length > 1))) return `${this.picks.size > 1 ? `${c.of}: ` : ""}${t(c.pick[0] === 1 ? "flow.pickOne" : "flow.pickSome", { no: c.pick[0] })}`;
-    const has = await this.field?.take();
+    const has = this.field && await this.taken(this.field);
     if (this.field && !has) return this.note.textContent!; // the microphone's own word stays
-    const under: string[] = [];
-    for (const n of this.notes.values()) {
-      const x = await n.field.take();
-      if (!x) return this.note.textContent!;
-      if (x.text || x.files.length) under.push(`${n.name}: ${x.text || x.files.map((f) => f.path.split(/[\\/]/).at(-1)).join(", ")}`);
-      has!.files.push(...x.files);
-    }
-    if (has) has.text = [under.join("\n"), has.text].filter(Boolean).join("\n\n");
     // all that lies here goes, whatever the button: words and files stand beside a parcel that holds none; of a parcel that holds files these are among them
-    const added = this.added.map((f) => f.path), beside = has?.files ?? [], along = c.files ? [] : [...beside, ...added.filter((x) => !beside.some((f) => f.path === x)).map((path) => ({ path }))], files = c.files ? [...new Set([...added, ...beside.map((f) => f.path)])] : [];
+    const beside = has?.files ?? [], along = c.files ? [] : this.withAdded(beside), files = c.files ? [...new Set([...this.added, ...beside].map((f) => f.path))] : [];
     if (c.text && !has!.text && !along.length) { this.field!.input.focus(); return t("flow.textFirst", { parcel }); }
     if (c.files && files.length < c.files[0]) return t("flow.filesFirst", { parcel, no: c.files[0] });
     const why = await this.api.flowGive(this.id, this.call.id, { parcel, ...(has ? { text: has.text } : {}), ...(along.length ? { along } : {}), ...(c.files ? { files } : {}), ...(c.pick ? { picked } : {}) });

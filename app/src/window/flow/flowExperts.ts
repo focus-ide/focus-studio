@@ -93,16 +93,16 @@ export class FlowExperts {
   }
   /** The card that came with the scheme: somebody else wrote it, so it is read first. */
   private async add(x: FlowExpert) {
-    const c = await this.api.flowExpertCard(this.id, x.id).catch(() => undefined);
-    if (!c) return void showError(t("flow.xNone"));
+    const c = await this.api.flowExpertCard(this.id, x.id).catch(words);
+    if (typeof c !== "object") return void showError(c || t("flow.xNone"));
     const more = h("div", "flow-xread"), part = (title: string, text: string) => more.append(h("h4", "", title), h("div", "", text)), team = h("div", "flow-xteam");
     for (const m of c.members) { const one = h("span"); one.append(llmIcon(m.kind), [m.model === STRONGEST ? t("exp.strongest") : m.model ?? t("exp.ownModel"), m.effort].filter(Boolean).join(", ")); team.append(one); }
     if (c.about) more.append(h("div", "", c.about));
     more.append(h("h4", "", t("flow.xWho")), team);
     part(t("flow.xWords"), c.words);
-    for (const s of c.skills) part(`${t("flow.xSkill", { name: s.id })}${s.kept ? ` (${t("flow.xKept")})` : ""}`, s.text);
+    for (const s of c.skills) { part(`${t("flow.xSkill", { name: s.id })}${s.kept ? ` (${t("flow.xKept")})` : ""}`, s.text); if (s.more) more.append(h("div", "", t("flow.xMore", { files: s.more.join(", ") }))); }
     if (!(await confirmYesNo(t("flow.xAddQ", { name: c.name }), t("flow.xAddText"), more))) return;
-    const why = await this.api.flowExpertAdd(this.id, x.id).catch(words);
+    const why = await this.api.flowExpertAdd(this.id, x.id, c.print).catch(words);
     if (why) void showError(why);
   }
   private async swap(expert: string, x: FlowExpert, at: HTMLElement) {

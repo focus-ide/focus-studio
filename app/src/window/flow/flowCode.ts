@@ -4,6 +4,7 @@
 import type { FlowAi, FlowArrow, FlowCall, FlowFile, FlowGiven, FlowRun, FlowScheme, FlowSquare, FlowSub } from "../../flowTypes.js";
 import type { MemberKind } from "../../tabTypes.js";
 import { stagesAround } from "./flowHomes.js";
+import { earlier } from "./flowStages.js";
 
 /** kw, ty, fn, id: a keyword, a type, a method, a name; arg: the name of an argument; pu: signs; com: a remark; sec: a heading; an AI's by its family. */
 export type CodeHue = "kw" | "ty" | "fn" | "id" | "arg" | "str" | "num" | "pu" | "com" | "sec" | "you" | "tool" | "sp" | MemberKind;
@@ -78,6 +79,8 @@ class Graph {
   /** What goes on from it, and what wakes it. */
   on(id: string) { return this.out(id).filter((a) => !a.back && !a.context); }
   into(id: string) { return this.s.arrows.filter((a) => a.to === id && !a.context); }
+  /** Who makes what one who only looks on looks at. */
+  seenBy(w: FlowSquare) { const of = this.s.parcels.find((p) => p.name === w.gives)?.content.review ?? w.watches; return this.s.squares.filter((q) => q.each?.all === of || this.out(q.id).some((a) => a.parcel === of)); }
 }
 /** Where an arrow leads past its full valve. */
 const past = (a: FlowArrow) => (a.then ? [a.then, ...(a.thenAlso ?? [])] : []);
@@ -136,10 +139,7 @@ function stepsOf(g: Graph): Step[] {
     if (squaresOf(steps[i - 1]).some((q) => g.on(q.id).some((a) => later.has(a.to)))) s.side = true;
   });
   // who looks on stands at the step that makes what they look at
-  for (const w of g.s.watchers ?? []) {
-    const of = g.s.parcels.find((p) => p.name === w.gives)?.content.review ?? w.watches;
-    steps.find((s) => squaresOf(s).some((q) => q.each?.all === of || g.out(q.id).some((a) => a.parcel === of)))?.beside.push(w);
-  }
+  for (const w of g.s.watchers ?? []) { const makers = g.seenBy(w); steps.find((s) => squaresOf(s).some((q) => makers.includes(q)))?.beside.push(w); }
   const names = new Set<string>();
   for (const s of steps) {
     const own = varName(s.head.who === "each" ? s.head.what : productOf(g, s) ?? s.head.what);
@@ -181,7 +181,8 @@ export function flowCode(scheme: FlowScheme): CodeText {
   const everybody = [...scheme.ais, ...scheme.squares.flatMap((q) => q.each?.scheme.ais ?? [])], vars = new Map<FlowAi, string>();
   const kinds = [...grouped(everybody, (a) => JSON.stringify([a.name, a.kind, a.model, a.effort, a.tier, a.memory, a.copies, a.allow, a.bare])).values()];
   for (const l of kinds) { let n = varName(l[0].name); for (let i = 1, own = n; [...vars.values()].includes(n); i++) n = own + (i === 1 && l[0].home ? typeName(l[0].home) : i + 1); for (const a of l) vars.set(a, n); }
-  const aiOf = (name: string, stage?: string) => [...stagesAround(scheme, stage), undefined].map((home) => everybody.find((a) => a.name === name && a.home === home)).find((a) => !!a) ?? everybody.find((a) => a.name === name);
+  /** Whom a name means: inside of a "for each" first the one who lives there. */
+  const aiOf = (name: string, stage?: string) => scheme.squares.find((q) => each && q.id === each)?.each?.scheme.ais.find((a) => a.name === name) ?? [...stagesAround(scheme, stage), undefined].map((home) => everybody.find((a) => a.name === name && a.home === home)).find((a) => !!a) ?? everybody.find((a) => a.name === name);
   const who = (q: FlowSquare): CodePiece[] => (q.expert ? [ty("Expert"), pu("("), str(q.expert, { sq: q.id }), pu(")")]
     : joined((q.team ?? [q.who]).map((name) => { const a = aiOf(name, q.stage), v = a ? vars.get(a)! : varName(name); return [{ s: v, c: a?.kind ?? "id", sq: q.id, to: `ai:${v}` }]; }), " + "));
   const whom = (q: FlowSquare) => (q.team ? [pu("("), ...who(q), pu(")")] : who(q));
@@ -550,9 +551,11 @@ export function codeStates(lines: CodeLine[], s: FlowScheme, r: FlowRun | undefi
 }
 /** in: the thing of a "for each" whose own run r is; top: the run of the whole. */
 function marksOf(s: FlowScheme, r: FlowRun, top: FlowRun, eyes: CodeEyes, inside?: { q: FlowSquare; sub: FlowSub }): (l: CodeLine) => CodeState {
-  const g = new Graph(s), calls = grouped(r.calls, (c) => c.square), last = (id: string) => calls.get(id)?.at(-1), old = new Set<string>();
-  // what was done before the work above it was done anew speaks of an earlier version
-  for (const q of s.squares) { const c = last(q.id); if (c?.state === "done" && g.into(q.id).some((a) => { const up = last(a.from); return !a.back && !!up && (up.id > c.id || old.has(a.from)); })) old.add(q.id); }
+  // (in a call that was called off nothing was done)
+  const g = new Graph(s), calls = grouped(r.calls.filter((c) => !c.off), (c) => c.square), last = (id: string) => calls.get(id)?.at(-1);
+  // what was done before the work above it was done anew speaks of an earlier version; so do those who look on, once what they look at is made anew
+  const old = earlier(s, r), since = new Map(r.calls.map((c) => [c.square, c.id]));
+  for (const w of s.watchers ?? []) { const c = last(w.id); if (c && g.seenBy(w).some((q) => old.has(q.id) || (since.get(q.id) ?? 0) > c.id)) old.add(w.id); }
   const one = (q: FlowSquare): CodeMark | undefined => {
     const c = last(q.id);
     if (!c) return undefined;

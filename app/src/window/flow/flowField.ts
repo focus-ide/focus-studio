@@ -18,6 +18,8 @@ export class FlowField {
   /** Its height changed; what it holds did. */
   onSize?: () => void;
   onChange?: () => void;
+  /** Something is being said into it, or not any more: what came of it stands in the field by then. */
+  onSpeak?: () => void;
 
   /** most: its greatest height; say: a word by the field, "" takes it away; send: with Send and Enter, without it the microphone and the
    *  paperclip stand inside of the field. */
@@ -28,6 +30,7 @@ export class FlowField {
     this.attached.onSize = () => { this.onSize?.(); this.onChange?.(); };
     this.voice = new VoiceInput(api, box, f, say, page);
     this.voice.onWords = () => this.fit(this.voice.ghost.full);
+    this.voice.onState = () => queueMicrotask(() => this.onSpeak?.()); // (the words are put in right after the end)
     f.addEventListener("input", () => { say(""); this.fit(); this.onChange?.(); });
     if (send) {
       const b = named(h("button", "chat-send"), t("flow.send"));
@@ -74,6 +77,7 @@ export class FlowField {
   }
   /** Something lies in it that is not sent yet. */
   get written() { return !!this.input.value.trim() || this.attached.files.length > 0; }
+  get speaks() { return this.voice.on; }
   /** The person has left it: what is being said is written down, the keyboard stays where it is. */
   leave() { if (this.voice.on) void this.voice.finish(true); }
   dispose() { this.voice.dispose(); }

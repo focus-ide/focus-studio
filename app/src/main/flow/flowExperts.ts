@@ -6,11 +6,11 @@ import type { FlowCarried, FlowExpert, FlowScheme } from "../../flowTypes";
 import { inFolder } from "../core/folders";
 import { log } from "../core/log";
 import { writeSafe } from "../core/safeFile";
-import { type Card, card, CARRIED, carriedCard, cardTexts, expertIds, goesAlong, isOn, known } from "../experts/cards";
+import { type Card, card, CARRIED, carriedCard, carriedFiles, cardTexts, expertIds, goesAlong, isOn, known } from "../experts/cards";
 import { teamNow } from "../experts/consults";
 import { noneHere } from "../experts/seats";
 import { expertsIn } from "./graph";
-import { microskill } from "./microskills";
+import { INSIDE, microskill } from "./microskills";
 import { filesIn, folderOf, isDir, ofTab, readyRoot, tabRoot } from "./places";
 import { openScheme } from "./scheme";
 
@@ -58,8 +58,10 @@ export const lackWords = (all: string[]) => (all.length ? [`The scheme needs exp
 
 /** A card that came with the scheme, for the user to read. */
 export function carriedWords(folder: string, id: string): FlowCarried | undefined {
-  const c = cameWith(folder, id);
-  return c && { id, ...cardTexts(c), words: c.words, members: c.members, skills: c.microskills.map((x) => { const kept = known(x); return { id: x, text: microskill(x, kept ? undefined : c.dir).text, ...(kept ? { kept: true as const } : {}) }; }) };
+  const held = carriedFiles(folder, id), c = held && cameWith(folder, id); // (the print first: what changes while the card is read is refused then)
+  /** What lies there beside its text; its name and its shape are in every microskill. */
+  const more = (x: string) => [...held!.files.keys()].filter((f) => f.toLowerCase().startsWith(`${INSIDE}/${x}/`)).map((f) => f.slice(INSIDE.length + x.length + 2)).filter((f) => !["microskill.md", "microskill.json", "texts.json"].includes(f.toLowerCase()));
+  return c && { id, ...cardTexts(c), words: c.words, members: c.members, print: held!.print, skills: c.microskills.map((x) => { const kept = known(x), files = kept ? [] : more(x); return { id: x, text: microskill(x, kept ? undefined : c.dir).text, ...(kept ? { kept: true as const } : {}), ...(files.length ? { more: files } : {}) }; }) };
 }
 
 /** The cards of the user's own experts that a scheme needs, by their places in its folder; the one that stands in for another too. */

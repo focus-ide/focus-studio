@@ -1,5 +1,6 @@
 // The experts: AIs that the AIs of a tab ask for advice, one or a team. One is a folder: expert.json (this shape), EXPERT.md (its instructions, for its AIs), texts.json (its name and the line by which it is
 // chosen, in the languages of Focus). Those that come with Focus can only be switched off; the user's own lie beside their microskills, an update never touches them.
+import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import type { ExpertDraft, ExpertMember } from "../../expertTypes";
@@ -58,18 +59,28 @@ function cardAt(id: string, dir: string, with_ = false): Card {
 /** experts/<id> of a scheme's folder; its microskills lie within it. */
 export const CARRIED = "experts";
 export const carriedCard = (folder: string, id: string): Card | undefined => { const dir = path.join(folder, CARRIED, id); return isId(id) && isDir(dir) ? cardAt(id, dir, true) : undefined; };
-/** It becomes one of the user's own. What they have by the same names stays as it is. "" or why not. */
-export function takeOver(folder: string, id: string): string {
+/** Its files by their places in it, and a print of them all. */
+export function carriedFiles(folder: string, id: string): { files: Map<string, Buffer>; print: string } | undefined {
+  const dir = path.join(folder, CARRIED, id), h = createHash("sha256");
+  if (!isId(id) || !isDir(dir)) return undefined;
+  const files = new Map(filesIn(dir).map((f) => [f, fs.readFileSync(path.join(dir, f))]));
+  for (const [f, what] of files) h.update(JSON.stringify([f, what.length])).update(what);
+  return { files, print: h.digest("hex") };
+}
+/** It becomes one of the user's own. What they have by the same names stays as it is. print: of its files as the user read them (flowExperts.ts, carriedWords): others are not taken. "" or why not. */
+export function takeOver(folder: string, id: string, print: string): string {
   if (expertIds().includes(id) || (isId(id) && fs.existsSync(path.join(ownRoot(), id)))) return tr("expertWhy.taken", { id });
   const to = path.join(ownRoot(), id), made: string[] = [];
   try {
-    const c = carriedCard(folder, id);
-    if (!c) return tr("expertWhy.none", { id });
+    const c = carriedCard(folder, id), held = carriedFiles(folder, id);
+    if (!c || !held) return tr("expertWhy.none", { id });
+    if (held.print !== print) return tr("expertWhy.changed");
     const spoilt = c.microskills.find((x) => !known(x) && fs.existsSync(path.join(ownMicroskills(), x)));
     if (spoilt) return tr("expertWhy.spoilt", { id: spoilt });
-    const copy = (from: string, dir: string, files: string[]) => { made.push(dir); for (const f of files) { const at = path.join(dir, f); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, fs.readFileSync(path.join(from, f))); } };
-    for (const x of c.microskills) if (!known(x)) { const from = path.join(c.dir, INSIDE, x); copy(from, path.join(ownMicroskills(), x), filesIn(from)); }
-    copy(c.dir, to, ["EXPERT.md", "texts.json", "expert.json"].filter((f) => fs.existsSync(path.join(c.dir, f))));
+    // what is written is what the print is of: the folder is not read once more
+    const copy = (dir: string, under: string, only?: string[]) => { made.push(dir); for (const [f, what] of held.files) { const low = f.toLowerCase(); if (low.startsWith(under) && (!only || only.includes(low))) { const at = path.join(dir, f.slice(under.length)); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, what); } } };
+    for (const x of c.microskills) if (!known(x)) copy(path.join(ownMicroskills(), x), `${INSIDE}/${x}/`);
+    copy(to, "", ["expert.md", "texts.json", "expert.json"]);
     if (!isOn(id)) switchExpert(id, true);
     return "";
   } catch (e) { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); return said(e); }

@@ -1069,7 +1069,7 @@ answer. They change nothing.
   has to ask and to read the answer before its parcel is taken, a dotted one - it may. While they are at it the card says for how long, a click on it shows the consultation, where it can be stopped. A participant that waits for an answer holds no place among those
   at work. No answer at all: the participant goes on without it and its parcel says "Without advice"; a step stands until the producer has it asked again. A run that is stopped stops its consultations.
 - **An expert a scheme needs and that is not here** (none by this name, switched off, none of its programs on this computer) is red in the scheme with the reason, and no run begins. "Add" shows the card that came with the scheme - its instructions are somebody else's
-  words, so they are read first - and makes it the user's own; "Switch on"; "Replace…" puts another expert in its place for this scheme, the scheme's file is not changed. A template and an exported tab take along the user's own experts their workflows name.
+  words, so they are read first - and makes it the user's own (files that changed since the card was opened are not taken: open it once more); "Switch on"; "Replace…" puts another expert in its place for this scheme, the scheme's file is not changed. A template and an exported tab take along the user's own experts their workflows name.
 
 ## Precise tools
 

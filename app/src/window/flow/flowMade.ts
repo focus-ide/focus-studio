@@ -17,19 +17,24 @@ const MODELS = 4, FAN = 5, TEXTS = 3, TILES = 4;
 /** A single model stands so much higher than its card, two of them nearly as high, more a little lower. */
 const TALL = [0, 1.2, 1, 0.88];
 
+interface Pic { src: string; a: number }
 /** The picture of a thing; seen: how broad it is, by its height. Pictures that were seen once, by the file: put anew with their card, they are there at once. */
-const known = new Map<string, { src: string; a: number }>();
+const known = new Map<string, Pic>();
 /** The same thing as it was the round before, by its name in its run: seen until the new one has come. */
-const kin = new Map<string, { src: string; a: number }>();
+const kin = new Map<string, Pic>();
+/** So many of them are kept: the one that was not seen for the longest goes first. */
+const KEPT = 400;
+function keep(all: Map<string, Pic>, key: string, x: Pic) { all.delete(key); all.set(key, x); if (all.size > KEPT) all.delete(all.keys().next().value!); }
 const kinOf = (key: string) => key.replace(/([\\/])call-\d+(?=[\\/])/, "$1");
 export function picture(key: string, get: () => Promise<string | undefined>, seen: (a: number) => void): HTMLImageElement {
-  const img = document.createElement("img"), has = known.get(key);
+  const img = document.createElement("img"), has = known.get(key), none = () => { known.delete(key); img.replaceWith(Object.assign(h("i", "flow-nopic"), { innerHTML: sign(key.startsWith("cut|") ? "model" : "image") })); };
   Object.assign(img, { alt: "", draggable: false, decoding: "sync" });
-  if (has) { img.src = has.src; seen(has.a); return img; }
+  if (has) { keep(known, key, has); img.addEventListener("error", none, { once: true }); img.src = has.src; seen(has.a); return img; }
   const same = kinOf(key), last = kin.get(same), next = last ? new Image() : img;
   if (last) { img.src = last.src; seen(last.a); } else img.classList.add("comes");
-  next.addEventListener("load", () => { const a = next.naturalWidth / Math.max(1, next.naturalHeight), x = { src: next.src, a }; known.set(key, x); kin.set(same, x); img.src = next.src; img.classList.remove("comes"); if (!last || Math.abs(a - last.a) > 0.02) seen(a); }, { once: true });
-  void get().then((src) => { if (src) next.src = src; else img.replaceWith(Object.assign(h("i", "flow-nopic"), { innerHTML: sign("model") })); });
+  next.addEventListener("load", () => { const a = next.naturalWidth / Math.max(1, next.naturalHeight), x = { src: next.src, a }; keep(known, key, x); keep(kin, same, x); img.src = next.src; img.classList.remove("comes"); if (!last || Math.abs(a - last.a) > 0.02) seen(a); }, { once: true });
+  next.addEventListener("error", none, { once: true });
+  void get().then((src) => { if (src) next.src = src; else none(); });
   return img;
 }
 

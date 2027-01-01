@@ -57,10 +57,11 @@ export function mainAt(s: FlowScheme, r: FlowRun, q: FlowSquare, c: FlowCall): F
   const work = workAt(s, r, c);
   return work && (all.includes(work.no) || !content(s, work.parcel)?.hidden) ? work : undefined;
 }
-/** What those who check said last, each of them once, the latest first: with no words of theirs it is what they gave that says it. but: the work itself. */
+/** What those who check said last, each of them once (two experts are two), the latest first: with no words of theirs it is what they gave that says it. but: the work itself. */
 export function lastWords(s: FlowScheme, r: FlowRun, but?: FlowGiven): Outcome["words"] {
+  const one = (q: FlowSquare) => (q.expert ? `${q.who} ${q.expert}` : q.who);
   return s.squares.filter((q) => checks(s, q) && !q.code).flatMap((q) => { const given = r.givens.filter((g) => g.from === q.id).at(-1); return given && given !== but ? [{ q, given }] : []; })
-    .sort((a, b) => b.given.no - a.given.no).filter((x, i, l) => l.findIndex((y) => y.q.who === x.q.who) === i);
+    .sort((a, b) => b.given.no - a.given.no).filter((x, i, l) => l.findIndex((y) => one(y.q) === one(x.q)) === i);
 }
 
 /** The words of a parcel without the signs of Markdown; of one that has none, its name. */
@@ -104,7 +105,7 @@ const nosOf = (r: FlowRun, g: FlowGiven): Step["picked"] => {
   return from && nos.length && from.files.length > 1 ? { nos, of: from.files.length } : undefined;
 };
 function step(s: FlowScheme, r: FlowRun, name: string, squares: FlowSquare[], stage?: Stage): Step | undefined {
-  const ids = new Set(squares.map((q) => q.id)), calls = r.calls.filter((c) => ids.has(c.square) && c.state === "done"), users = new Set(squares.filter((q) => !q.who).map((q) => q.id));
+  const ids = new Set(squares.map((q) => q.id)), calls = r.calls.filter((c) => ids.has(c.square) && c.state === "done" && !c.off), users = new Set(squares.filter((q) => !q.who).map((q) => q.id));
   if (!calls.length) return undefined;
   const own = r.givens.filter((g) => users.has(g.from)), sent = own.filter((g) => s.arrows.some((a) => a.from === g.from && a.parcel === g.parcel && a.back && !a.context));
   const chosen = own.filter((g) => content(s, g.parcel)?.pick && !content(s, g.parcel)?.revise).at(-1), picked = chosen && nosOf(r, chosen);

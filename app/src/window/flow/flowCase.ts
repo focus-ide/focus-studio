@@ -18,6 +18,15 @@ const CODE = "code";
 /** So far below the view pictures are asked for already. */
 const AHEAD = "400px";
 type Said = NonNullable<FlowEvent["points"]>[number];
+const checks = (e: FlowEvent) => e.kind === "review" && e.who[0] === CODE;
+/** The entries of the history: programs that looked at the same thing one after another stand in one. */
+export function entriesOf(events: FlowEvent[]): FlowEvent[][] {
+  const out: FlowEvent[][] = [];
+  for (const e of events) { const g = out.at(-1), at = g?.[0]; if (g && at && checks(e) && checks(at) && e.part?.call === at.part?.call && e.part?.key === at.part?.key) g.push(e); else out.push([e]); }
+  return out;
+}
+/** Something of it is not to be seen before the run is over. */
+const hides = (s: FlowScheme): boolean => s.parcels.some((p) => p.content.hidden) || s.squares.some((q) => !!q.each && hides(q.each.scheme));
 
 export interface CaseLook { no: number; title: string; s: FlowScheme; r: FlowRun; c: FlowCase; still: boolean; /** The numbers of all runs on view. */ all: number[] }
 export interface CaseDeeds extends Pick<RemarkDeeds, "let" | "drafts" | "begun"> {
@@ -59,6 +68,8 @@ export class CaseBox {
     this.root.hidden = true;
   }
 
+  dispose() { this.near.disconnect(); }
+
   /** What holds now is seen first, every time it is opened. */
   toTop() { this.scroll.scrollTop = 0; }
   set(look: CaseLook) {
@@ -83,11 +94,9 @@ export class CaseBox {
   }
   /** Only what is new or was changed is made anew: what is being read stays where it is. */
   private drawPast(events: FlowEvent[]) {
-    // programs that looked at the same version one after another stand in one entry
-    const groups: FlowEvent[][] = [], checks = (e: FlowEvent) => e.kind === "review" && e.who[0] === CODE, had = new Set<string>();
-    for (const e of events) { const g = groups.at(-1); if (g && checks(e) && checks(g[0])) g.push(e); else groups.push([e]); }
-    for (const [i, g] of groups.entries()) {
-      const key = g[0].key, look = JSON.stringify(g), was = this.entries.get(key), el = was?.look === look ? was.el : checks(g[0]) ? this.programs(g) : this.entry(g[0]);
+    const had = new Set<string>(), { s, r } = this.look!, shows = hides(s) && ["done", "stopped"].includes(r.state); // (what an entry had to leave out comes into it then)
+    for (const [i, g] of entriesOf(events).entries()) {
+      const key = g[0].key, look = JSON.stringify([g, shows]), was = this.entries.get(key), el = was?.look === look ? was.el : checks(g[0]) ? this.programs(g) : this.entry(g[0]);
       had.add(key);
       if (was && was.el !== el) was.el.replaceWith(el);
       this.entries.set(key, { look, el });
@@ -112,7 +121,7 @@ export class CaseBox {
     const { c, s, r } = this.look!, w = c.work, g = w && r.givens.find((x) => x.no === w.given), q = s.squares.find((x) => x.id === g?.from);
     if (!w || !g) return [];
     const el = h("div", "flow-nowwork"), all = thingsIn(g.files), x = all.find((y) => y.model) ?? all.find((y) => y.main.kind === "image") ?? all[0], pic = x && thingPicture(this.id, this.api, x), body = h("div", ""), by = h("div", "flow-evby");
-    if (pic) { const b = named(h("button", `flow-nowpic${x.model ? " model" : ""}`), t("flow.see", { file: x.name })); b.append(pic); b.addEventListener("click", () => openThing(this.id, this.page, this.api, x, packOf(s, g, r.givens))); el.append(b); }
+    if (pic) { const b = named(h("button", `flow-nowpic${x.model ? " model" : ""}`), t("flow.see", { file: x.name })); b.append(pic); b.addEventListener("click", () => { const { givens } = this.look!.r; openThing(this.id, this.page, this.api, x, packOf(s, givens.find((y) => y.no === g.no) ?? g, givens)); }); el.append(b); }
     by.append(...(q?.each ? [h("span", "", q.what)] : this.deeds.who(q?.team ?? [q?.who ?? ""], g.from).nodes), h("time", "", clock(g.at)));
     body.append(h("div", "flow-nowname", `${g.parcel} · ${t("flow.version", { no: w.version })}`), by, ...(g.text ? [h("div", "flow-nowtext", g.text.trim())] : []));
     el.append(body);
@@ -165,7 +174,8 @@ export class CaseBox {
     return el;
   }
   private things(all: Thing[], g: FlowGiven | undefined, e: FlowEvent): HTMLElement {
-    const { s, r } = this.runOf(e), row = h("div", "flow-evfiles"), pics = all.filter((x) => x.model || x.main.kind === "image"), rest = all.filter((x) => !pics.includes(x)), look = (x: Thing) => openThing(this.id, this.page, this.api, x, g ? packOf(s, g, r.givens) : undefined), key = `${e.key} files`;
+    const row = h("div", "flow-evfiles"), pics = all.filter((x) => x.model || x.main.kind === "image"), rest = all.filter((x) => !pics.includes(x)), key = `${e.key} files`;
+    const look = (x: Thing) => { const { s, r } = this.runOf(e); openThing(this.id, this.page, this.api, x, g ? packOf(s, r.givens.find((y) => y.no === g.no) ?? g, r.givens) : undefined); }; // (the run as it is by now: the entry may have been drawn rounds ago)
     const draw = () => {
       const most = this.whole.has(key) ? Infinity : MINI, left = Math.max(0, pics.length - most) + Math.max(0, rest.length - most);
       row.replaceChildren(...pics.slice(0, most).map((x) => {
@@ -200,9 +210,9 @@ export class CaseBox {
     const says = [fresh && left ? t("flow.caseFresh", { n: fresh }) : fresh ? t("flow.remN", { n: fresh }) : "", left ? t("flow.caseLeft", { n: left }) : "", let_ ? t("flow.caseLetBe", { n: let_ }) : "", e.verdict === "part" ? t("flow.casePart") : e.verdict === "none" ? t("flow.caseUnseen") : e.verdict === "clean" ? t("flow.caseClean") : ""];
     return { cls: fresh || left ? "bad" : e.verdict === "clean" ? "ok" : e.verdict || let_ ? "old" : "", text: says.filter(Boolean).join(", ") };
   }
-  /** Programs that only write what they found: a line each. */
+  /** Programs that only write what they found: a line each; the thing they looked at is named once. */
   private programs(all: FlowEvent[]): HTMLElement {
-    const n = all.filter((e) => this.verdict(e).cls).length, { el, card } = this.frameOf({ ...all[0], square: all.length > 1 ? undefined : all[0].square }, all.length > 1 && n ? t("flow.caseChecks", { n }) : ""); // (to take pictures is no check)
+    const n = all.filter((e) => this.verdict(e).cls).length, { el, card } = this.frameOf({ ...all[0], square: all.length > 1 ? undefined : all[0].square }, [all[0].part?.key, all.length > 1 && n ? t("flow.caseChecks", { n }) : ""].filter(Boolean).join(" · ")); // (to take pictures is no check)
     for (const e of all) {
       const { s } = this.runOf(e), g = this.givenOf(e)!, line = h("div", "flow-evcheck"), head = h("div", "flow-evcheckhead"), v = this.verdict(e), says = g.text.trim() || (typeof g.missed === "string" ? g.missed : "");
       head.append(h("i", v.cls), h("span", "", s.squares.find((q) => q.id === g.from)?.what ?? ""), h("small", "", v.text), ...(all.length > 1 ? this.way(e) : []));

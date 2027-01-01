@@ -254,7 +254,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   flowLines: (id: string, file: string) => ipcRenderer.invoke("flow-lines", id, file), // the first lines of a text
   flowMicroskill: (id: string, name: string) => ipcRenderer.invoke("flow-microskill", id, name), // the text of a microskill of the scheme
   flowExpertCard: (id: string, expert: string) => ipcRenderer.invoke("flow-expert-card", id, expert), // of an expert that came with the scheme
-  flowExpertAdd: (id: string, expert: string) => ipcRenderer.invoke("flow-expert-add", id, expert),
+  flowExpertAdd: (id: string, expert: string, print: string) => ipcRenderer.invoke("flow-expert-add", id, expert, print),
   flowExpertSwap: (id: string, expert: string, by?: string) => ipcRenderer.invoke("flow-expert-swap", id, expert, by),
   flowReveal: (id: string, file: string) => ipcRenderer.send("flow-reveal", id, file),
   onFlow: (cb: (id: string, shot: unknown, front: boolean) => void) => ipcRenderer.on("flow", (_e, id, shot, front) => cb(id, shot, front)),

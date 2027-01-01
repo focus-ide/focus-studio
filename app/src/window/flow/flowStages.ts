@@ -87,9 +87,10 @@ function above(s: FlowScheme, square: string): Set<string> {
 }
 
 const aboves = new WeakMap<FlowScheme, Map<string, Set<string>>>();
-/** The steps of a run that goes on which are of an earlier round: done, but the work above them has begun anew since. */
-export function overtaken(s: FlowScheme, r: FlowRun | undefined): Set<string> {
-  if (r?.state !== "running") return new Set();
+/** The steps of a run that goes on which are of an earlier round. */
+export const overtaken = (s: FlowScheme, r: FlowRun | undefined): Set<string> => (r?.state === "running" ? earlier(s, r) : new Set());
+/** Done, but the work above them has begun anew since. */
+export function earlier(s: FlowScheme, r: Pick<FlowRun, "calls">): Set<string> {
   const last = new Map(r.calls.map((c) => [c.square, c])), known = aboves.get(s) ?? new Map<string, Set<string>>();
   aboves.set(s, known);
   // (calls have their numbers in their order)

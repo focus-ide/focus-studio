@@ -27,6 +27,8 @@ export class VoiceInput {
   readonly ghost: VoiceGhost;
   /** More of the words is there to be seen. */
   onWords?: () => void;
+  /** It has begun to listen, or is done: with words or with none. */
+  onState?: () => void;
   private readonly bars = Array.from({ length: BARS }, () => h("i"));
   private readonly time = h("span", "voice-time");
   private readonly pop = h("div", "voice-pop");
@@ -78,7 +80,7 @@ export class VoiceInput {
     this.box.classList.toggle("voice-on", this.state !== "" && this.state !== "opens");
     this.strip.classList.toggle("reads", this.state === "reads");
   }
-  private go(s: VoiceInput["state"]) { this.state = s; this.draw(); }
+  private go(s: VoiceInput["state"]) { this.state = s; this.draw(); this.onState?.(); }
 
   private async start() {
     if (!voiceModels().some((m) => m.state === "ready")) return this.showList(this.pop.hidden);

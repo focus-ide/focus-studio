@@ -230,7 +230,7 @@ export class FlowFrame {
     this.ground.append(this.canvas);
     this.scroll.append(this.ground);
     this.strip = new TellStrip(id, page, api, this.drafts, () => this.showCase(this.kase.root.hidden));
-    this.kase = new CaseBox(id, page, api, { let: this.letBe, drafts: this.drafts, begun: this.timeStands, who: (names, square) => this.named(names, square), goTo: (square) => this.goTo(square), close: () => this.showCase(false) });
+    this.kase = new CaseBox(id, page, api, { let: this.letBe, drafts: this.drafts, begun: this.reasonBegun, who: (names, square) => this.named(names, square), goTo: (square) => this.goTo(square), close: () => this.showCase(false) });
     this.root.append(this.head, this.copies.root, this.strip.root, this.faults, this.scroll, this.code.root, this.strip.card, this.kase.root, this.aside, this.toNow);
     panByHand(this.scroll);
     for (const e of ["wheel", "pointerdown", "keydown"]) this.scroll.addEventListener(e, () => { this.sought = undefined; }, { passive: true, capture: true });
@@ -331,12 +331,14 @@ export class FlowFrame {
     this.drafts.set(key, d);
     if (!was && this.drafts.has(key)) this.api.flowBegun(this.id, call, true); else this.timeStands();
   }
-  /** The time of a step of the user stands while an answer is begun there: at the step itself, or a reason at one of its remarks. */
-  private readonly timeStands = () => {
-    for (const { q, c, r } of this.yours()) if (q.wait) {
-      const begun = this.drafts.has(`${r.no}.${c.id}`) || this.pointsOf(c.id).some((p) => this.drafts.has(reasonOf(this.at, p.id)));
-      if (!!c.term?.held !== begun) this.api.flowBegun(this.id, c.id, begun);
-    }
+  /** An answer is begun at a step of the user: at the step itself, in words that are written or just being said, or a reason at one of its remarks. */
+  private begunAt(key: string, call: number): boolean { return this.drafts.has(key) || !!this.you.get(key)?.begun || this.pointsOf(call).some((p) => this.drafts.has(reasonOf(this.at, p.id))); }
+  /** The time of a step of the user stands while an answer is begun there. */
+  private readonly timeStands = () => { for (const { q, c, r } of this.yours()) if (q.wait) { const begun = this.begunAt(`${r.no}.${c.id}`, c.id); if (!!c.term?.held !== begun) this.api.flowBegun(this.id, c.id, begun); } };
+  /** A reason was begun at a remark, or taken back. Where the one who leads would answer in the user's place the first word of it counts as their coming to the step: from then on it waits for them alone. */
+  private readonly reasonBegun = () => {
+    this.timeStands();
+    for (const { q, c, r } of this.yours()) if (q.lead && !c.term?.held && this.begunAt(`${r.no}.${c.id}`, c.id)) this.api.flowBegun(this.id, c.id, true);
   };
   private yours(): { q: FlowSquare; c: FlowCall; s: FlowScheme; r: FlowRun; sub?: FlowSub }[] {
     const s = this.shot?.scheme, r = this.shot?.run;
@@ -1344,8 +1346,8 @@ export class FlowFrame {
     if (waits) {
       const key = `${r!.no}.${on!.id}`;
       let y = this.you.get(key);
-      if (!y) { y = new PersonSquare(this.id, this.page, this.api, s, r!, q, on!, this.drafts.get(key), (d) => this.keepAnswer(key, on!.id, d)); this.you.set(key, y); } else y.renew(on!);
-      y.points(this.at, this.pointsOf(on!.id), { let: this.letBe, drafts: this.drafts, begun: this.timeStands, by: (who) => this.named([who]).nodes });
+      if (!y) { y = new PersonSquare(this.id, this.page, this.api, s, r!, q, on!, this.drafts.get(key), (d) => this.keepAnswer(key, on!.id, d)); y.onBegun = () => this.api.flowBegun(this.id, on!.id, this.begunAt(key, on!.id)); this.you.set(key, y); } else y.renew(on!);
+      y.points(this.at, this.pointsOf(on!.id), { let: this.letBe, drafts: this.drafts, begun: this.reasonBegun, by: (who) => this.named([who]).nodes });
       if (!thing && this.shot!.passed?.some((p) => !p.now || p.points.length)) y.back(this.shot!.passed, this.backDeeds);
       y.onSize = () => { if (!this.coded) this.fit(); }; // (beside the code it takes the room it needs)
       el.classList.add("wait");
@@ -1597,5 +1599,5 @@ export class FlowFrame {
     this.openCard(at, title, [h("div", "flow-by", [familyName(ai.kind), model || t("flow.ownModel"), effort].filter(Boolean).join(" · ")), ...(x.home ? [h("div", "flow-by", t("flow.livesIn", { block: x.home }))] : []), h("div", "flow-text prompt", ai.prompt), con], cls);
   }
 
-  dispose() { clearInterval(this.clock); clearInterval(this.hereClock); this.code.dispose(); this.experts.dispose(); for (const x of [...this.you.values(), ...this.talks.values()]) x.dispose(); this.closeCard(); this.places.close(); this.strip.dispose(); cancelAnimationFrame(this.frame); document.removeEventListener("pointerdown", this.outside, true); }
+  dispose() { clearInterval(this.clock); clearInterval(this.hereClock); this.code.dispose(); this.kase.dispose(); this.result?.dispose(); this.experts.dispose(); for (const x of [...this.you.values(), ...this.talks.values()]) x.dispose(); this.closeCard(); this.places.close(); this.strip.dispose(); cancelAnimationFrame(this.frame); document.removeEventListener("pointerdown", this.outside, true); }
 }

@@ -54,6 +54,8 @@ export function watchCards(s: FlowScheme, r: FlowRun | undefined, sc: Scene, fla
   });
 }
 
+/** What the user writes: a field, or all that lies at their square. */
+export type Written = Pick<FlowField, "input" | "take" | "clear">;
 /** What the list needs of the frame: mark - the face of one who looks on, me - the user's own; send - goes back, "" when it is done. */
 export interface BackDeeds { mark(from: string): HTMLElement; me(): HTMLElement; send(a: Omit<FlowReturn, "run">): Promise<string>; onSize(): void }
 
@@ -69,7 +71,7 @@ export class BackList {
   private busy = false;
 
   /** field: what the user writes, it stands over the list; at: the part that is chosen to begin with. */
-  constructor(private readonly field: FlowField, private readonly deeds: BackDeeds, private at?: string) {
+  constructor(private readonly field: Written, private readonly deeds: BackDeeds, private at?: string) {
     this.note.hidden = true;
     this.root.append(h("div", "flow-bq", t("flow.backWhere")), this.rows, this.note, this.acts);
   }
@@ -92,7 +94,7 @@ export class BackList {
       el.tabIndex = 0;
       el.setAttribute("role", "button");
       el.setAttribute("aria-pressed", String(p.to === this.at));
-      const choose = () => { this.at = this.at === p.to ? undefined : p.to; this.say(""); this.draw(); };
+      const choose = () => { if (this.busy) return; this.at = this.at === p.to ? undefined : p.to; this.say(""); this.draw(); };
       el.addEventListener("click", choose);
       el.addEventListener("keydown", (e) => { if (e.target === el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); choose(); } });
       list.append(...p.words.map((w) => this.line(`w${w.no}`, this.deeds.me(), w.text, "mine")), ...p.points.map((x) => this.line(`p${x.id}`, this.deeds.mark(x.from), x.what, "", x)));
@@ -111,7 +113,7 @@ export class BackList {
     const el = h("div", `flow-bline ${cls}`.trim()), what = h("span", "", text), tick = named(h("button", "flow-btick"), text);
     tick.setAttribute("role", "checkbox");
     const tell = () => { const on = this.on(key); tick.classList.toggle("on", on); tick.setAttribute("aria-checked", String(on)); tick.innerHTML = on ? sign("pick") : ""; };
-    tick.addEventListener("click", (e) => { e.stopPropagation(); this.ticks.set(key, !this.on(key)); tell(); });
+    tick.addEventListener("click", (e) => { e.stopPropagation(); if (this.busy) return; this.ticks.set(key, !this.on(key)); tell(); });
     tell();
     el.append(mark, what);
     if (x) {
@@ -128,8 +130,9 @@ export class BackList {
     if (this.busy) return;
     this.busy = true;
     this.root.classList.add("busy");
-    const has = await this.field.take(), picked = (k: string) => this.passed.flatMap((p) => (k === "w" ? p.words.map((w) => w.no) : p.points.map((x) => x.id))).filter((no) => this.on(`${k}${no}`));
-    const why = !has ? "" : seek && !has.text && !has.files.length ? t("flow.seekNothing") : await this.deeds.send({ to: seek ? "" : this.at!, text: has.text, files: has.files, must: picked("p"), words: picked("w"), ...(forget ? { forget } : {}), ...(seek ? { seek } : {}) }).catch(words);
+    // it goes where the button said as it was pressed: speech and files may take a while, and the parts can change meanwhile
+    const picked = (k: string) => this.passed.flatMap((p) => (k === "w" ? p.words.map((w) => w.no) : p.points.map((x) => x.id))).filter((no) => this.on(`${k}${no}`)), chosen = { to: seek ? "" : this.at!, must: picked("p"), words: picked("w") }, has = await this.field.take();
+    const why = !has ? "" : seek && !has.text && !has.files.length ? t("flow.seekNothing") : await this.deeds.send({ ...chosen, text: has.text, files: has.files, ...(forget ? { forget } : {}), ...(seek ? { seek } : {}) }).catch(words);
     this.busy = false;
     this.root.classList.remove("busy");
     if (why) { if (seek) this.field.input.focus(); this.say(why); } else if (has) { this.say(seek ? t("flow.seekSent") : ""); if (seek) this.field.clear(has.files.map((f) => f.path)); }

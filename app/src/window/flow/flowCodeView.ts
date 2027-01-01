@@ -49,6 +49,7 @@ export class FlowCodeView {
   private trail: Spot[] = [];
   private seen = false;
   private clock = 0;
+  private readonly sized = new ResizeObserver(() => requestAnimationFrame(() => { if (this.open && this.side.clientWidth && this.side.clientWidth !== this.wide) this.place?.(this.wide = this.side.clientWidth); }));
 
   constructor(private readonly deeds: CodeDeeds) {
     this.root.hidden = true;
@@ -69,9 +70,9 @@ export class FlowCodeView {
       else if (e.key === "Escape" && this.open && !writes) { e.stopPropagation(); this.close(); }
     });
     this.scroll.addEventListener("click", (e) => this.click(e));
-    new ResizeObserver(() => requestAnimationFrame(() => { if (this.open && this.side.clientWidth && this.side.clientWidth !== this.wide) this.place?.(this.wide = this.side.clientWidth); })).observe(this.side);
+    this.sized.observe(this.side);
   }
-  dispose() { clearInterval(this.clock); }
+  dispose() { clearInterval(this.clock); this.sized.disconnect(); }
 
   /** So high a card may be; which one is open. */
   get room() { return this.side.clientHeight; }
@@ -79,7 +80,7 @@ export class FlowCodeView {
 
   /** The scheme and its run as they are now. */
   set(s: FlowScheme, r: FlowRun | undefined, eyes: CodeEyes) {
-    const made = JSON.stringify([s.block, s.input, s.result, s.stages, s.parcels, s.ais.map((a) => ({ ...a, prompt: "" })), s.squares, s.arrows]);
+    const made = JSON.stringify([s.block, s.input, s.result, s.stages, s.parcels, s.ais.map((a) => ({ ...a, prompt: "" })), s.squares, s.watchers, s.arrows]);
     if (made !== this.made) {
       this.made = made;
       this.name = s.block;

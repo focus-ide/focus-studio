@@ -103,3 +103,30 @@ test("how a run stands beside the lines", async () => {
   assert.equal(at(run([call(1, "mends", { gave: 1 }), call(2, "runs the tests", { gave: 2 }), call(3, "mends", { n: 2, state: "open" })]), "runs the tests").k, "old");
   assert.deepEqual(codeStates(lines, scheme, undefined, eyes).filter((x) => Object.keys(x).length), []);
 });
+
+test("nothing was done in a call that was called off; who looks on spoke of an earlier version once that is made anew", async () => {
+  const { codeStates, flowCode } = await load(), { scheme, faults } = build(`export default (flow) => {
+  const block = flow.block("Cup"), task = block.input("Task", { text: true }), shape = block.parcel("Shape", { text: true }), done = block.parcel("Done");
+  const maker = block.ai("codex", { name: "Maker", prompt: "m" }), eye = block.ai("claude", { name: "Eye", prompt: "look" }), makes = maker.does("shapes"), takes = block.person.does("Accept the shape", { shows: [shape] });
+  eye.watches(shape, "looks at the shape");
+  block.arrow(block.start, makes, task); block.arrow(makes, takes, shape); block.arrow(takes, block.end, done);
+};`);
+  assert.deepEqual(faults.filter((f) => !f.warn), []);
+  const { lines } = flowCode(scheme).tabs[0], made = scheme.squares.find((q) => q.what === "shapes").id, [{ id: looks }] = scheme.watchers;
+  const at = (...calls) => codeStates(lines, scheme, { no: 1, state: "running", at: 0, givens: [], counts: {}, boxes: {}, calls: calls.map(([square, more], i) => ({ id: 101 + i, square, n: 1, came: [], shows: [], state: "done", at: 1, ...more })) }, { thing: () => undefined, things: () => [], asks: () => false })[lines.findIndex((l) => l.squares.includes(looks))].mark?.k;
+  assert.equal(at([made], [looks]), "ok");
+  assert.equal(at([made], [looks, { off: true }], [made, { state: "open" }]), undefined);
+  assert.equal(at([made], [looks], [made, { state: "open" }]), "old");
+});
+
+test("two of one name, each inside of a \"for each\" of its own, are two in the code", async () => {
+  const each = (name, of, kind, what) => `block.each("${name}", { of: ${of}, atOnce: 1 }, (one) => { const ann = one.ai("${kind}", { name: "Ann", prompt: "x" }), writes = ann.does("${what}"), text = one.parcel("${what} text", { text: true }); one.arrow(one.start, writes, one.item); one.arrow(writes, one.end, text); })`;
+  const { flowCode } = await load(), { scheme, faults } = build(`export default (flow) => {
+  const block = flow.block("Book"), task = block.input("Task", { text: true });
+  const first = ${each("Parts", "task", "claude", "drafts")}, second = ${each("Chapters", "first.all", "gemini", "polishes")};
+  block.arrow(block.start, first, task); block.arrow(first, second, first.all); block.arrow(second, block.end, second.all);
+};`);
+  assert.deepEqual(faults.filter((f) => !f.warn).map((f) => f.text), []);
+  const all = flowCode(scheme).tabs[0].lines.flatMap((l) => l.p).filter((p) => p.sq && ["claude", "gemini"].includes(p.c));
+  assert.deepEqual(all.map((p) => p.c), ["claude", "gemini"]);
+});

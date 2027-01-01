@@ -37,10 +37,11 @@ test("an expert of a scheme never goes over a microskill of the user's, a spoilt
   fs.writeFileSync(path.join(dir, "EXPERT.md"), "You know.");
   fs.mkdirSync(theirs, { recursive: true });
   fs.writeFileSync(path.join(theirs, "notes.txt"), "mine");
-  assert.match(cards.takeOver(folder, "guru"), /care.*cannot be read/);
+  const { print } = cards.carriedFiles(folder, "guru");
+  assert.match(cards.takeOver(folder, "guru", print), /care.*cannot be read/);
   assert.deepEqual(fs.readdirSync(theirs), ["notes.txt"]);
   fs.rmSync(theirs, { recursive: true });
-  assert.equal(cards.takeOver(folder, "guru"), "");
+  assert.equal(cards.takeOver(folder, "guru", print), "");
 });
 
 test("a batch file is started by the command line; what does not start is an answer, no exception", async () => {

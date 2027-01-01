@@ -26,8 +26,14 @@ export const shutIn = (s?: FlowScheme): string[] => (s?.squares ?? []).flatMap((
 /** shut: these steps never hear it, deaf: some of them are at work now. runs: those that go on, heard: up to which word their AIs have them; all: the numbers of all that are on view. */
 export interface TellLook { no: number; open: number; writes: boolean; here: Who[]; runs: { no: number; title: string; who: Who[]; heard: Record<string, number> }[]; all: number[]; shut: string[]; deaf: boolean }
 
-/** What is written to a run and not sent yet. left: only these have not got it, the others have. waits: who was at work as it was sent and has not heard it yet. */
-interface Desk { no: number; field: FlowField; note: HTMLElement; toAll: boolean; busy: boolean; left?: number[]; waits: Map<number, { word: number; who: Who[] }>; heard: Set<string> }
+/** What was written, and which runs have got it. */
+interface Had { what: string; runs: number[] }
+const whatOf = (text: string, files: { path: string }[]) => JSON.stringify([text.trim(), files.map((f) => f.path)]);
+/** To which of these runs something goes: none of them gets the very same twice; as soon as anything of it is another, it goes to all of them. */
+export const stillTo = (runs: number[], what: string, had?: Had) => (had?.what === what ? runs.filter((no) => !had.runs.includes(no)) : runs);
+
+/** What is written to a run and not sent yet. had: some have got it, it did not reach the others. waits: who was at work as it was sent and has not heard it yet. */
+interface Desk { no: number; field: FlowField; note: HTMLElement; toAll: boolean; busy: boolean; had?: Had; waits: Map<number, { word: number; who: Who[] }>; heard: Set<string> }
 
 export class TellStrip {
   readonly root = h("div", "flow-strip-bar");
@@ -69,7 +75,13 @@ export class TellStrip {
     d = { no, field, note, toAll: false, busy: false, waits: new Map(), heard: new Set() };
     note.hidden = true;
     field.restore(this.drafts.get(keyOf(no)) ?? {});
-    field.onChange = () => this.drafts.set(keyOf(no), field.draft);
+    field.onChange = () => {
+      this.drafts.set(keyOf(no), field.draft);
+      if (!d!.had || d!.had.what === whatOf(field.input.value, field.attached.files)) return;
+      d!.had = undefined;
+      say("");
+      if (this.here === d) this.fill(d!);
+    };
     field.input.placeholder = t("flow.tellHint");
     field.input.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); this.open(false); } });
     this.desks.set(no, d);
@@ -95,9 +107,9 @@ export class TellStrip {
     if (!this.card.hidden) this.fill(this.desk(look.no));
   }
   private fill(d: Desk) {
-    const { runs, here, no, writes } = this.look!, near = writes && (runs.length > 1 || (runs.length === 1 && runs[0].no !== no)), all = near && d.toAll, hears = d.left ? runs.filter((r) => d.left!.includes(r.no)).flatMap((r) => r.who) : all ? runs.flatMap((r) => r.who) : here;
+    const { runs, here, no, writes } = this.look!, near = writes && (runs.length > 1 || (runs.length === 1 && runs[0].no !== no)), all = near && d.toAll, left = stillTo(all ? runs.map((r) => r.no) : [no], whatOf(d.field.input.value, d.field.attached.files), d.had), hears = d.had && left.length ? runs.filter((r) => left.includes(r.no)).flatMap((r) => r.who) : all ? runs.flatMap((r) => r.who) : here;
     this.to.hidden = !near;
-    if (near) this.to.replaceChildren(...[false, true].map((x) => { const b = h("button", x === all ? "on" : "", t(x ? "flow.tellAll" : "flow.tellHere", { no: runs.length })); b.setAttribute("aria-pressed", String(x === all)); b.addEventListener("click", () => { d.toAll = x; d.left = undefined; d.note.hidden = true; this.fill(d); d.field.input.focus(); }); return b; }));
+    if (near) this.to.replaceChildren(...[false, true].map((x) => { const b = h("button", x === all ? "on" : "", t(x ? "flow.tellAll" : "flow.tellHere", { no: runs.length })); b.setAttribute("aria-pressed", String(x === all)); b.addEventListener("click", () => { d.toAll = x; d.note.hidden = true; this.fill(d); d.field.input.focus(); }); return b; }));
     const { shut, deaf } = this.look!, none = h("div", "flow-hears flow-deaf");
     none.innerHTML = sign("lock");
     none.append(h("span", "", t(shut.length > 1 ? "flow.hearNotMany" : "flow.hearNot", { steps: shut.map((x) => t("flow.quoted", { text: x })).join(", ") })));
@@ -137,22 +149,22 @@ export class TellStrip {
     if (d.busy || !l) return;
     d.busy = true;
     // to whom it goes is settled now, whatever is looked at when its files are ready
-    const to = d.left ?? (d.toAll && !this.to.hidden ? l.runs.map((r) => r.no) : [d.no]), titles = new Map(l.runs.map((r) => [r.no, r.title])), say = (text: string) => { d.note.textContent = text; d.note.hidden = !text; };
+    const runs = d.toAll && !this.to.hidden ? l.runs.map((r) => r.no) : [d.no], titles = new Map(l.runs.map((r) => [r.no, r.title])), say = (text: string) => { d.note.textContent = text; d.note.hidden = !text; };
     try {
       const has = await d.field.take();
       if (!has || (!has.text && !has.files.length)) return;
       d.field.input.readOnly = true; // (what is on its way stays as it is)
-      const at = new Map((this.look ?? l).runs.map((r) => [r.no, r.who])), got = await this.api.flowTell(this.id, to, has.text, has.files).catch((e): FlowTold[] => to.map((no) => ({ no, why: words(e) }))), bad = got.filter((x) => x.why);
-      d.heard.clear();
+      const what = whatOf(has.text, has.files), to = stillTo(runs, what, d.had), at = new Map((this.look ?? l).runs.map((r) => [r.no, r.who])), got = to.length ? await this.api.flowTell(this.id, to, has.text, has.files).catch((e): FlowTold[] => to.map((no) => ({ no, why: words(e) }))) : [], bad = got.filter((x) => x.why);
+      if (got.length) { d.heard.clear(); d.waits.clear(); } // (else all that go on have got it already)
       for (const x of got) if (x.word !== undefined) d.waits.set(x.no, { word: x.word, who: [...(at.get(x.no) ?? [])] });
-      const later = ![...d.waits.values()].some((w) => w.who.length);
+      const later = got.length > 0 && ![...d.waits.values()].some((w) => w.who.length);
       if (bad.length) {
-        d.left = to.length > 1 || d.left ? bad.map((x) => x.no) : undefined;
+        d.had = { what, runs: [...(d.had?.what === what ? d.had.runs : []), ...got.filter((x) => !x.why).map((x) => x.no)] };
         say(to.length > 1 ? t("flow.toldNot", { runs: bad.map((x) => `${titles.get(x.no) ?? x.no}: ${x.why}`).join(" "), n: got.length - bad.length }) : bad[0].why!);
         if (this.here === d) this.fill(d);
         return;
       }
-      d.left = undefined;
+      d.had = undefined;
       d.field.clear(has.files.map((x) => x.path));
       if (this.here !== d) return;
       if (!this.kept) this.open(false);

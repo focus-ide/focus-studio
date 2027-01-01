@@ -309,8 +309,14 @@ test("no such expert, or it is off: no run begins, and why is told; the card tha
   assert.deepEqual([shown().state, shown().name, shown().carried], ["none", "Git guru", true]);
   assert.match(await start(), /has its card with it/);
   assert.equal(cards.expertIds().includes("git-guru"), false);
-  const { carriedWords } = main("flow/flowExperts"), folder = run.flowFolder("fx8");
-  assert.deepEqual([carriedWords(folder, "git-guru").words, carriedWords(folder, "git-guru").skills], ["You know Git.", [{ id: "rebase", text: "Rebase with care." }]]);
+  const { carriedWords } = main("flow/flowExperts"), folder = run.flowFolder("fx8"), read = carriedWords(folder, "git-guru");
+  assert.deepEqual([read.words, read.skills], ["You know Git.", [{ id: "rebase", text: "Rebase with care." }]]);
+  // what was put there after it was read is not taken over unseen; read once more, the files beside a microskill's text are named
+  fs.mkdirSync(path.join(dir, "microskills", "rebase", "more"));
+  fs.writeFileSync(path.join(dir, "microskills", "rebase", "more", "steps.py"), "print(1)");
+  assert.match(cards.takeOver(folder, "git-guru", read.print), /^Nothing was added/);
+  assert.equal(cards.expertIds().includes("git-guru"), false);
+  assert.deepEqual(carriedWords(folder, "git-guru").skills[0].more, ["more/steps.py"]);
   // another one stands in for it: the file is as it was
   const file = path.join(places.tabRoot(t.home), "Shed.ts"), was = fs.readFileSync(file, "utf8");
   assert.equal(run.swapExpert("fx8", "git-guru", "tech-review"), "");
@@ -326,10 +332,12 @@ test("no such expert, or it is off: no run begins, and why is told; the card tha
   run.swapExpert("fx8", "git-guru");
   assert.equal(shown().state, "none");
   // the user takes it over: what they have of that name stays
-  assert.equal(cards.takeOver(folder, "git-guru"), "");
+  const { print } = carriedWords(folder, "git-guru");
+  assert.equal(cards.takeOver(folder, "git-guru", print), "");
+  assert.equal(fs.readFileSync(path.join(main("flow/microskills").microskill("rebase").dir, "more", "steps.py"), "utf8"), "print(1)");
   assert.equal(cards.card("git-guru").words, "You know Git.");
   assert.equal(main("flow/microskills").microskill("rebase").text, "Rebase with care.");
-  assert.match(cards.takeOver(folder, "git-guru"), /already/);
+  assert.match(cards.takeOver(folder, "git-guru", print), /already/);
   assert.equal(shown().state, "ok");
   cards.switchExpert("git-guru", false);
   assert.equal(shown().state, "off");
@@ -347,11 +355,11 @@ test("a card that came with a scheme never stands in for one of Focus; a templat
   assert.equal(run.flowShot("fx9").experts["tech-review"].carried, undefined);
   assert.equal(run.flowShot("fx9").experts["tech-review"].seats.length, 3);
   assert.doesNotMatch(cards.card("tech-review").words, /I am/);
-  assert.match(cards.takeOver(run.flowFolder("fx9"), "tech-review"), /already/);
+  assert.match(cards.takeOver(run.flowFolder("fx9"), "tech-review", ""), /already/);
   fs.rmSync(dir, { recursive: true });
   assert.ok(fs.existsSync(path.join(own(), "git-guru")));
   assert.equal(cards.saveExpert({ name: "law", about: "Contracts", words: "Read.", members: [{ kind: "claude" }], microskills: [] }), ""); // named in a comment only
-  const { templateCall } = main("tabs/templates"), { expertsAlong } = main("flow/flowExperts"), files = ["EXPERT.md", "expert.json", "microskills/rebase/MICROSKILL.md", "texts.json"];
+  const { templateCall } = main("tabs/templates"), { expertsAlong } = main("flow/flowExperts"), files = ["EXPERT.md", "expert.json", "microskills/rebase/MICROSKILL.md", "microskills/rebase/more/steps.py", "texts.json"];
   assert.match(templateCall("fx9", { action: "template_save", agent: "m1", name: "Sheds" }), /^Saved/);
   const at = path.join(places.ownPlugins(), "template", "Sheds", "Shed", "experts");
   assert.deepEqual([fs.readdirSync(at), files.every((f) => fs.existsSync(path.join(at, "git-guru", f)))], [["git-guru"], true]);
